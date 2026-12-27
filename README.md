@@ -2,7 +2,7 @@
 
 A customizable desktop bar and app dock for **Windows 11**. Group your apps, preview open windows and control music, audio and devices from the desktop.
 
-**[Download Drift Setup for Windows 11](https://github.com/Pabschmir/Drift/releases/download/v0.9.0/Drift-Setup.exe)** · [Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.9.0) · 0.9.0 preview · x64 and ARM64
+**[Download Drift Setup for Windows 11](https://github.com/Pabschmir/Drift/releases/download/v0.9.1/Drift-Setup.exe)** · [Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.9.1) · 0.9.1 preview · x64 and ARM64
 
 ## Install or update
 
@@ -23,9 +23,10 @@ Moving from a portable ZIP? Turn off its sign-in option and quit that copy first
 | **Desktop bar** | Drag widgets into place. Choose a screen edge for the bar and dock independently. Click the virtual desktop name to open Task View. |
 | **Second monitor** | Give the second bar its own size, position, clock and widget layout. |
 | **System tray** | Pin frequently used icons, open native app menus and choose a compact scrolling tray or an expanded view. |
-| **Control Center** | Add, resize and rearrange tiles. Check Ethernet or Wi-Fi, manage Bluetooth, change power modes, eject drives or pick a color from the screen and copy its HEX code. |
+| **Control Center** | Add, resize and rearrange tiles. Right-click Wi-Fi or Bluetooth to pin them to the bar. Check Ethernet or Wi-Fi, manage Bluetooth, change power modes, eject drives or pick a color from the screen and copy its HEX code. |
 | **Audio mixer** | Adjust individual app volumes, mute apps and switch audio inputs and outputs. |
-| **Mini player** | Click the current track for album art, playback controls and player volume. Seeking, shuffle and repeat depend on the player. |
+| **Crosshair** | Open Control Center → Edit → Add → Crosshair. Choose a cross, dot or ring and adjust color, size and opacity. The overlay starts off each session. |
+| **Mini player** | The second monitor has compact playback controls. Click the current track for album art, playback controls and player volume. Seeking, shuffle and repeat depend on the player. |
 | **Clocks & calendar** | Display up to three time zones, read events from a local `.ics` file and highlight Indonesian public holidays and joint leave dates. |
 | **System widgets** | Track CPU, GPU, RAM, disk usage and network speed. See local weather and wireless device battery levels. |
 | **Screen recording** | Choose desktop audio and microphone independently. Stop an OBS recording from either Drift bar. |
@@ -78,7 +79,7 @@ Drift creates separate OBS scene collections with a local Lua script for the sto
 **SHA-256 for Drift-Setup.exe**
 
 ```text
-f57d38de899205c9a09371f9cc7bf4cc137b4027f471c94bcff2853050ffe335
+57df1f522014e9c56a20a80a51519a79199368f3929966ca7f3254dcc7df16e0
 ```
 
 </details>
