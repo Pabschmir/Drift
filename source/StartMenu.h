@@ -1,45 +1,75 @@
 #pragma once
-struct MenuRow{Str label;wchar_t mark;bool warning;};
-bool menuPaint(UINT msg,LPARAM data){
-    if(msg==WM_MEASUREITEM){
-        auto item=(MEASUREITEMSTRUCT*)data;
-        if(item->CtlType!=ODT_MENU)return false;
-        item->itemHeight=px(38);item->itemWidth=px(233);return true;
-    }
-    if(msg!=WM_DRAWITEM)return false;
-    auto d=(DRAWITEMSTRUCT*)data;if(d->CtlType!=ODT_MENU||!d->itemData)return false;
-    auto& row=*(MenuRow*)d->itemData;
-    auto dc=d->hDC;auto rect=d->rcItem;int saved=SaveDC(dc);
-    SelectObject(dc,GetStockObject(DC_BRUSH));SelectObject(dc,GetStockObject(NULL_PEN));
-    SetDCBrushColor(dc,RGB(32,36,37));FillRect(dc,&rect,(HBRUSH)GetStockObject(DC_BRUSH));
-    if(d->itemState&ODS_SELECTED){
-        SetDCBrushColor(dc,row.warning?RGB(84,53,55):RGB(57,64,65));
-        RoundRect(dc,rect.left+px(4),rect.top+px(2),rect.right-px(4),rect.bottom-px(2),px(15),px(15));
-    }
-    SetBkMode(dc,TRANSPARENT);
-    auto draw=[&](bool icon){
-        auto f=CreateFontW(-px(icon?15:13),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,icon?L"Segoe Fluent Icons":L"Segoe UI");
-        auto old=SelectObject(dc,f);RECT r=rect;r.left+=px(icon?15:43);r.right-=px(12);
-        SetTextColor(dc,row.warning?RGB(255,170,168):icon?RGB(196,210,211):RGB(246,247,247));
-        DrawTextW(dc,icon?&row.mark:row.label.c_str(),icon?1:-1,&r,DT_NOPREFIX|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
-        SelectObject(dc,old);DeleteObject(f);
-    };
-    if(row.mark)draw(true);draw(false);RestoreDC(dc,saved);return true;
-}
-int choose(const vector<Str>& values,Str current){
-    if(values.size()>16)return ::choose(values,current);
-    auto menu=CreatePopupMenu();if(!menu)return -1;
-    MENUINFO info{sizeof(info),MIM_BACKGROUND};info.hbrBack=CreateSolidBrush(RGB(32,36,37));SetMenuInfo(menu,&info);
-    vector<MenuRow> rows;rows.reserve(values.size());
-    for(auto& s:values){
-        wchar_t mark=s==current?0xE73E:s.starts_with(L"Sign out")?0xF3B1:s.starts_with(L"Account")?0xE77B:
-            s==L"Restart"?0xE777:s==L"Shut down"?0xE7E8:s.starts_with(L"Remove")?0xE74D:
-            s.starts_with(L"Copy")?0xE8C8:s.starts_with(L"Pin")?0xE718:s.starts_with(L"Unpin")?0xE77A:
-            s.starts_with(L"Rename")?0xE70F:s.starts_with(L"New")?0xE710:s.starts_with(L"Open in")?0xE774:s.find(L"folder")!=Str::npos?0xE8B7:0;
-        rows.push_back({s,mark,s==L"Shut down"||s==L"Sign out"||s.starts_with(L"Remove")});
-        AppendMenuW(menu,MF_OWNERDRAW,rows.size(),(LPCWSTR)&rows.back());
-    }
-    POINT pt;GetCursorPos(&pt);inMenu=true;
-    auto id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON|(pt.x>screenW/2?TPM_RIGHTALIGN:0),pt.x,pt.y,0,pop,nullptr);
-    DestroyMenu(menu);DeleteObject(info.hbrBack);inMenu=false;return int(id)-1;
+// One transient compositor surface for choices. Keep the parent panel alive.
+int choose(const vector<Str>& options,Str current){
+    if(inMenu||test||options.empty())return -1;
+    auto values=options;
+    POINT pt{};GetCursorPos(&pt);
+    auto monitor=MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(monitor,&mi);
+    auto area=mi.rcWork;
+    int count=int(values.size()),shown=min(count,clamp(int((area.bottom-area.top)/dpi-42)/32,1,16));
+    int w=count>10?328:252,h=shown*32+16;
+    int left=clamp(int(pt.x)-(pt.x>(area.left+area.right)/2?px(w):0),int(area.left),max(int(area.left),int(area.right)-px(w)));
+    int top=clamp(int(pt.y)+(pt.y+px(h)>area.bottom?-px(h):0),int(area.top),max(int(area.top),int(area.bottom)-px(h)));
+    HWND owner=GetForegroundWindow();
+    HWND win=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_NOREDIRECTIONBITMAP|WS_EX_NOACTIVATE,
+        L"STATIC",L"Drift choices",WS_POPUP,left,top,px(w),px(h),nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+    if(!win)return -1;
+    inMenu=true;int answer=-1;
+    try{
+        Panel surface;surface.attach(win);
+        int first=clamp(int(find(values.begin(),values.end(),current)-values.begin())-shown/2,0,count-shown);
+        if(find(values.begin(),values.end(),current)==values.end())first=0;
+        int hot=-1;
+        auto paint=[&]{
+            surface.draw(w,h,[&](Paint& p){
+                p.light=plusui::adaptive&&plusui::light[(mi.dwFlags&MONITORINFOF_PRIMARY)?0:1];
+                p.glass(1,1,w-2,h-2,15,.97f);
+                for(int i=first;i<first+shown;i++){
+                    auto& s=values[i];int y=8+32*(i-first);
+                    bool danger=s==L"Shut down"||s==L"Sign out"||s.starts_with(L"Remove")||s.starts_with(L"Uninstall");
+                    UINT color=danger?(p.light?0xA61D25:0xFFABAC):white;
+                    wchar_t mark=s.starts_with(L"Sign out")?0xF3B1:s.starts_with(L"Account")?0xE77B:
+                        s==L"Restart"?0xE777:s==L"Shut down"?0xE7E8:danger?0xE74D:
+                        s.starts_with(L"Copy")?0xE8C8:s.starts_with(L"Pin")?0xE718:s.starts_with(L"Unpin")?0xE77A:
+                        s.starts_with(L"Rename")?0xE70F:s.starts_with(L"New")?0xE710:s.starts_with(L"Open in")?0xE774:
+                        s.find(L"folder")!=Str::npos?0xE8B7:0;
+                    if(hot==i)p.box(7,y,w-14,31,9,color,.12f);
+                    if(mark)p.glyph(mark,25,y+16,14,color);
+                    int x=mark?44:19;
+                    p.text(compact(s,(w-x-28)/7),x,y,w-x-30,32,13,color);
+                    if(current==s)p.glyph(0xE73E,w-23,y+16,12);
+                }
+                if(count>shown)p.box(w-6,8+first*32.f*shown/count,2,32.f*shown*shown/count,1,white,.3f);
+            });check(comp->Commit());
+        };
+        paint();ShowWindow(win,SW_SHOWNOACTIVATE);SetCapture(win);
+        MSG m{};
+        while(!closing&&IsWindow(win)&&GetCapture()==win){
+            if(GetMessageW(&m,nullptr,0,0)<=0){PostQuitMessage(int(m.wParam));break;}
+            if(m.message==WM_KEYDOWN){
+                if(m.wParam==VK_ESCAPE)break;
+                if(m.wParam==VK_RETURN){answer=hot;break;}
+                if(m.wParam==VK_DOWN||m.wParam==VK_UP){
+                    hot=hot<0?first:clamp(hot+(m.wParam==VK_DOWN?1:-1),0,count-1);
+                    first=clamp(first,max(0,hot-shown+1),min(hot,count-shown));paint();
+                }
+                continue;
+            }
+            if(m.message==WM_MOUSEWHEEL){
+                first=clamp(first-(GET_WHEEL_DELTA_WPARAM(m.wParam)>0?3:-3),0,count-shown);hot=-1;paint();continue;
+            }
+            if(m.message==WM_MOUSEMOVE||m.message==WM_LBUTTONDOWN||m.message==WM_RBUTTONDOWN){
+                int x=int((m.pt.x-left)/dpi),y=int((m.pt.y-top)/dpi)-8;
+                int i=x>=6&&x<w-6&&y>=0&&y<32*shown?first+y/32:-1;
+                if(m.message!=WM_MOUSEMOVE){if(m.message==WM_LBUTTONDOWN)answer=i;break;}
+                if(hot!=i){hot=i;paint();}
+                continue;
+            }
+            TranslateMessage(&m);DispatchMessageW(&m);
+            if(GetForegroundWindow()!=owner)break;
+        }
+    }catch(...){answer=-1;}
+    if(GetCapture()==win)ReleaseCapture();
+    DestroyWindow(win);inMenu=false;return answer;
 }

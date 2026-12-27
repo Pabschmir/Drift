@@ -6,6 +6,7 @@ struct Options {
         ui::Layout l;l.zone.fill(0);l.zone[ui::Bell]=1;l.zone[ui::Clock]=2;l.zone[ui::Music]=3;return l;
     }
     ui::Layout widgets,secondWidgets=minimal();
+    int lastZone[2][ui::WidgetCount]{};
     int secondEdge=1;
     tiles::Config center;
     bool seconds=false,secondSeconds=true;
@@ -67,6 +68,10 @@ struct Options {
         for(int i=0;i<ui::WidgetCount;i++)
             secondWidgets.zone[i]=number(i==ui::Picker?L"SecondPicker":L"SecondPlace"+to_wstring(i),secondWidgets.zone[i],0,3);
         secondWidgets.order=ui::decode(stringOpt(L"SecondOrder",ui::encode(secondWidgets.order)),ui::WidgetCount,true);
+        for(int screen=0;screen<2;screen++)for(int i=0;i<ui::WidgetCount;i++){
+            auto& last=lastZone[screen][i];
+            last=number((screen?L"SecondLastZone":L"LastZone")+to_wstring(i),last,0,3);
+        }
         secondBar=number(L"SecondBar",secondBar);
         secondSize=number(L"SecondBarSize",secondSize,80,180);
         holidays=number(L"IndonesiaHolidays",holidays);

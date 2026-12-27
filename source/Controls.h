@@ -256,6 +256,19 @@ void paint(Paint& p){
         p.text(outside()?L"Release to remove":names[held],x,y,140,40,13,outside()?0xFFB5AA:white,true,true);
     }
 }
+void removeTile(int id){
+    auto& order=opt.center.order;
+    int at=int(find(order.begin(),order.end(),id)-order.begin());
+    if(at>=int(order.size()))return;
+    plusui::push([id,at]{
+        auto& list=opt.center.order;
+        if(!opt.center.has(id)){
+            list.insert(list.begin()+min(at,int(list.size())),id);
+            opt.center.sortPins();scheduleSave();
+        }
+    });
+    erase(order,id);
+}
 void change(int id){
     vector<Str> options;vector<int> sizes;Str current;
     auto offer=[&](int width,Str label){
@@ -269,7 +282,7 @@ void change(int id){
     if(options.empty())return;
     int pick=choose(options,current);if(pick<0)return;
     if(sizes[pick]==-1){opt.center.pinned[id]=!opt.center.pinned[id];opt.center.sortPins();scroll=0;}
-    else if(sizes[pick])opt.center.resize(id,sizes[pick]);else erase(opt.center.order,id);
+    else if(sizes[pick])opt.center.resize(id,sizes[pick]);else removeTile(id);
     scheduleSave();
 }
 void move(int x,int y){
@@ -294,7 +307,7 @@ void finish(bool cancel){
     int id=held;held=-1;KillTimer(pop,63);
     if(GetCapture()==pop)ReleaseCapture();
     if(!cancel){
-        if(moved&&outside()){erase(opt.center.order,id);scheduleSave();}
+        if(moved&&outside()){removeTile(id);scheduleSave();}
         else if(moved&&target>=0&&target<int(opt.center.order.size())){
             if(id!=Brightness)opt.center.pinned[id]=opt.center.pinned[opt.center.order[target]];
             opt.center.move(id,target);opt.center.sortPins();scheduleSave();
@@ -322,7 +335,7 @@ void editClick(int x,int y,int id){
     }else if(id>=0){
         auto current=grid();
         for(auto b:current.cells)if(b.id==id&&x>=b.x+b.w-22&&y-header()+scroll<b.y+22){
-            hover(-1);erase(opt.center.order,id);scheduleSave();drawPanel();return;
+            hover(-1);removeTile(id);scheduleSave();drawPanel();return;
         }
         hover(-1);held=id;start={x,y};SetCapture(pop);SetTimer(pop,63,38,nullptr);
     }

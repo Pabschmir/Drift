@@ -25,7 +25,7 @@ Str radioLabel(int v){
 }
 void centerUI(Paint&);
 void powerUI(Paint& p){
-    p.text(L"Power",20,9,220,38,18,white,false,true);p.glyph(0xE711,315,28,13,dim);
+    p.text(L"Power",20,9,320,38,18,white,false,true);p.glyph(0xE711,315,28,13,dim);
     p.box(16,54,312,58,12,0x49494B,.66f);
     p.text(battery.level>=0?to_wstring(battery.level)+L"%":L"AC",30,54,85,58,24,accent,false,true);
     p.text(battery.left,115,54,202,58,14,white,false,true);

@@ -8,9 +8,9 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
 [assembly: AssemblyTitle("Drift Setup")]
-[assembly: AssemblyVersion("0.9.2.0")]
+[assembly: AssemblyVersion("0.9.3.0")]
 class Setup {
-    const string Version="0.9.2";
+    const string Version="0.9.3";
     const string AppId=@"shell:AppsFolder\Drift.Desktop_sdwnykv89he3t!Drift";
     const string Uninstall=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DriftDesktop";
     static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Drift");
@@ -64,6 +64,9 @@ class Setup {
         }
         if(registered){
             File.Delete(Link);
+        File.Delete(Target(@"Previous\Drift-Setup.exe"));
+        if(Directory.Exists(Target("Previous"))&&Directory.GetFileSystemEntries(Target("Previous")).Length==0)
+            Directory.Delete(Target("Previous"));
             using(var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true)){
                 if(run!=null&&(string)run.GetValue("Drift")=="\""+Target("Drift.exe")+"\"")run.SetValue("Drift","explorer.exe "+AppId);
             }
@@ -93,6 +96,13 @@ class Setup {
                 done.Add(f);
             }
             if(!test){
+                string oldSetup=Path.Combine(stage,"Drift-Setup.exe.old");
+                string previous=Target(@"Previous\Drift-Setup.exe");
+                if(File.Exists(oldSetup)&&!String.Equals(Self,previous,StringComparison.OrdinalIgnoreCase)&&
+                   FileVersionInfo.GetVersionInfo(oldSetup).FileVersion!=FileVersionInfo.GetVersionInfo(Self).FileVersion){
+                    Directory.CreateDirectory(Target("Previous"));
+                    File.Copy(oldSetup,previous,true);
+                }
                 dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
                 dynamic shortcut=shell.CreateShortcut(Link);
                 shortcut.TargetPath=Target("Drift.exe");shortcut.WorkingDirectory=Root;shortcut.Save();
@@ -122,6 +132,9 @@ class Setup {
             if(run!=null&&((string)run.GetValue("Drift")=="\""+Target("Drift.exe")+"\""||(string)run.GetValue("Drift")=="explorer.exe "+AppId))run.DeleteValue("Drift");
         }
         File.Delete(Link);
+        File.Delete(Target(@"Previous\Drift-Setup.exe"));
+        if(Directory.Exists(Target("Previous"))&&Directory.GetFileSystemEntries(Target("Previous")).Length==0)
+            Directory.Delete(Target("Previous"));
         foreach(string f in Files){
             if(String.Equals(Self,Target(f),StringComparison.OrdinalIgnoreCase))
                 File.Move(Self,Path.Combine(Path.GetTempPath(),"Drift-removed-"+Guid.NewGuid()+".exe"));

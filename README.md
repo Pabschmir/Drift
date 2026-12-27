@@ -4,6 +4,12 @@ A customizable desktop bar and app dock for **Windows 11**. Group your apps, pre
 
 **[Download Drift Setup for Windows 11](https://github.com/Pabschmir/Drift/releases/download/v0.9.2/Drift-Setup.exe)** · [Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.9.2) · 0.9.2 preview · x64 and ARM64
 
+**On main · 0.9.3 preview** — [Quick guide](Quick-guide.md) · [Build from source](CONTRIBUTING.md)
+
+Press **Ctrl+F** in Settings to find a control. In **Desktop bar**, enable a widget to reveal its placement options. Each bar remembers the widget’s last position. Find the clipboard manager, file stash and screenshot pinning in **Quick tools**, or type **>** in Start to browse commands.
+
+The download above is 0.9.2. In the 0.9.3 source build, launcher preferences have moved to **Start & search** and release notes are under **Updates**. Daily update checks contact GitHub and can be disabled there.
+
 **Want to work on Drift?** [Build from source and open a pull request](CONTRIBUTING.md). See [source](source), [tests](tests) and [installer](installer).
 
 ## Install or update

@@ -48,7 +48,7 @@ void hidePanel(bool switching){
     if(folderClosing){KillTimer(pop,95);folderClosing=false;}
     center::reset();motion::reset();folderMenu=-1;companion::opened=false;
     if(panel==PLAYER)mini::stop();
-    if(panel==START_APPS){launcher::resultsView::hide();KillTimer(pop,89);launcher::historyOpen=false;launcher::dragPin={};KillTimer(pop,91);launcher::origins.clear();launcher::motionStart=0;KillTimer(pop,87);launcher::cancelFiles();++launcher::generation;launcher::suggestions.clear();}
+    if(panel==START_APPS){launcher::resultsView::hide();KillTimer(pop,89);launcher::historyOpen=false;launcher::dragPin={};KillTimer(pop,91);launcher::origins.clear();launcher::motionStart=0;KillTimer(pop,87);launcher::hub::reset();launcher::cancelFiles();++launcher::generation;launcher::suggestions.clear();}
     hideTip();hidePreview();KillTimer(pop,29);
     bool collapse=panel==TRAY&&!closing;
     noticeOpen=false;
@@ -82,6 +82,10 @@ Str timeText(SYSTEMTIME st){
 #include "Bar.h"
 void paintBar(Paint& p){renderBar(p,false);}
 #include "Companion.h"
+int settingsRoom(){
+    if(companion::opened)return int((companion::monitor.bottom-companion::monitor.top-12)/companion::popupScale)-42;
+    return int((screenH-top-barHeightPx())/dpi)-26;
+}
 int trayIconCenter(const TrayItem& item){
     if(item.eject)for(const auto& b:buttons)if(b.id==EJECTDEV)return int(b.x+b.w/2);
     for(const auto& b:buttons){
@@ -189,7 +193,7 @@ RECT shortcutMenuBox(){
 }
 void folder(Paint& p){
     if(!validGroup(activeFolder))return;
-    p.text(audioLabel(folders[activeFolder].name,22),20,9,232,36,18,white,false,true);
+    p.text(audioLabel(folders[activeFolder].name,22),20,9,332,36,18,white,false,true);
     p.glyph(0xE70F,270,28,15,dim);
     if(folderApps().size()<12)p.glyph(0xE710,315,28,16,accent);
     if(folderApps().empty())p.text(L"Use + to add an app",10,57,324,51,14,dim,true);
@@ -219,6 +223,7 @@ void folder(Paint& p){
 }
 #include "WeatherPanel.h"
 void paintPanel(Paint& p){
+    p.light=plusui::adaptive&&plusui::light[companion::opened]&&(panel==START_APPS||panel==PREFS||panel==CENTER||panel==CALENDAR||panel==MIX);
     if(panel==RETICLE){crosshair::paint(p);return;}
     if(panel==FORECAST){forecastPanel(p);return;}
     if(panel==PLAYER){mini::paint(p);return;}

@@ -1,11 +1,12 @@
 constexpr int prefsWidth=658;
 int page=0,pageScroll=0,settingsHover=-1;
-int prefsHeight(){return clamp((int)((screenH-top-barHeightPx())/dpi)-26,380,544);}
+int settingsRoom();
+int prefsHeight(){return clamp(settingsRoom(),380,742);}
 int pageRows(){return max(1,(prefsHeight()-115)/44);}
-const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"Codex usage",L"System tray"};
-const wchar_t* captions[]={L"Startup, appearance and app tools.",L"Move widgets here or drag them along the bar.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond."};
-constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A};
-constexpr int navOrder[]={0,2,1,10,5,3,4,6,7,8,9};
+const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"Codex usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates"};
+const wchar_t* captions[]={L"Startup, appearance and performance.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.3   ·   Release notes, updates and recovery."};
+constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895};
+constexpr int navOrder[]={0,11,1,2,13,12,5,10,14,3,4,6,7,8,9};
 constexpr int pageCount=int(size(navOrder));
 static_assert(size(pages)==pageCount&&size(captions)==pageCount&&size(pageIcon)==pageCount);
 struct SettingRow{int id;Str title,value;bool toggle=false,on=false;};
@@ -24,7 +25,7 @@ Str zoneLabel(int id){
     if((editingSecond?opt.secondEdge%2==0:barSide())&&(id==1||id==3))return id==1?L"Top":L"Bottom";
     return ui::sides[id];
 }
-void settingsRows(){
+void buildRows(){
     rows.clear();
     auto row=[](int id,Str k,Str v=L""){rows.push_back({id,k,v});};
     auto toggle=[](int id,Str k,bool flag){rows.push_back({id,k,L"",true,flag});};
@@ -32,19 +33,45 @@ void settingsRows(){
     auto& widgets=page==1&&editingSecond?opt.secondWidgets:opt.widgets;
     if(page==0){
         toggle(7,L"Launch at sign-in",atLogin);
+        toggle(84,L"Gaming mode in full screen",plusui::game);
+        toggle(85,L"Adaptive glass",plusui::adaptive);
         row(4,L"Bar and dock opacity",sizeVal(opt.opacity));
-        row(79,L"Start grid columns",to_wstring(opt.startColumns));
-        row(77,L"Start suggestions",launcher::sources[opt.startSource]);
-        toggle(82,L"Web previews via Wikipedia",opt.webPreview);
-        row(78,L"Hidden suggestions",L"Restore all");
-        row(80,L"Get Drift updates",L"GitHub");
-        row(11,L"Check for app updates",L"WinGet");row(12,L"Task Manager",L"Open");
+        toggle(86,L"Reduce motion",plusui::reduced);
+        row(87,L"Animation speed",sizeVal(plusui::speed));
+        row(92,L"Undo last removal",plusui::undo.empty()?L"Nothing to undo":L"Restore");
         row(13,L"Exit Drift",L"Ctrl + Alt + Shift + D");
-    }else if(page==2){
+    }else if(page==11){
         toggle(74,L"Windows key opens Drift",opt.winStart);
         row(75,L"Start icon",opt.startImage.empty()?L"Import PNG…":L"Change PNG…");
         if(!opt.startImage.empty())row(76,L"Restore Start icon",L"Reset");
+        row(79,L"Start grid columns",to_wstring(opt.startColumns));
+        row(77,L"Start suggestions",launcher::sources[opt.startSource]);
+        row(78,L"Hidden suggestions",L"Restore all");
+        toggle(82,L"Web previews via Wikipedia",opt.webPreview);
+        toggle(83,L"Quick Look with Space",plusui::quick);
+    }else if(page==12){
+        row(200,L"Launcher commands",L"Browse all");
+        row(93,L"Clipboard manager",L"Search history");
+        row(94,L"File stash",to_wstring(plusui::stash.size())+L" items");
+        row(95,L"Pin screenshot",L"Select area");
+        row(201,L"Crosshair",L"Customize");
+        row(202,L"Volume mixer",L"Apps & outputs");
+        row(203,L"Control Center",L"Open");
+        toggle(68,L"Color picker in Control Center",opt.center.has(tiles::Picker));
+        row(12,L"Task Manager",L"Open");
+    }else if(page==13){
+        toggle(88,L"Shift + drag to snap",plusui::snap);
+        row(89,L"Screen layouts",L"Edit presets");
+        row(90,L"Export layout preset",L"Save…");
+        row(91,L"Import layout preset",L"Choose…");
+    }else if(page==14){
+        toggle(96,L"Check for updates daily",plusui::updates);
+        row(80,L"Updates & changelog",plusui::lastUpdate.empty()?L"Check now":plusui::lastUpdate);
+        row(97,L"Roll back Drift",L"Previous version");
+        row(11,L"Check for app updates",L"WinGet");
+    }else if(page==2){
         row(60,L"Dock position",edgeLabels[opt.dockEdge]);
+        toggle(98,L"Open Explorer in a new window",plusui::explorerNew);
         toggle(10,L"Replace Windows taskbar",wantTaskbar);
         toggle(8,L"Auto-hide dock",autoDock);
         if(!replaceBar)toggle(57,L"Lower dock to work area edge",lowDock);
@@ -58,12 +85,11 @@ void settingsRows(){
         row(58,L"Tray apps",L"Manage pins");
     }else if(page==1){
         toggle(64,L"Second monitor bar",opt.secondBar);
-        if(opt.secondBar)row(66,L"Customize",editingSecond?L"Second monitor":L"Main monitor");
+        if(opt.secondBar)row(66,L"Editing display",editingSecond?L"Second monitor":L"Main monitor");
         row(61,L"Bar position",edgeLabels[editingSecond?opt.secondEdge:opt.barEdge]);
         if(editingSecond)row(65,L"Second bar size",sizeVal(opt.secondSize));
         else row(1,L"Main bar size",sizeVal(opt.barSize));
         toggle(67,L"Show seconds",editingSecond?opt.secondSeconds:opt.seconds);
-        toggle(68,L"Color picker in Control Center",opt.center.has(tiles::Picker));
         for(int i:widgets.order)row(100+i,ui::labels[i],zoneLabel(widgets.zone[i]));
         row(15,L"Restore widget layout",L"Reset");
     }else if(page==3){
@@ -119,10 +145,88 @@ void settingsRows(){
         if(quota.empty())row(0,L"No local limits",L"Unavailable");
         for(auto& a:quota)row(0,a.name,a.value);
     }
+
+}
+Str prefQuery;
+bool prefFocus=false;
+int prefSelection=0,highlightRow=-1;
+struct PrefMatch {int target,index;Str title;};
+vector<PrefMatch> matches;
+void findSettings(){
+    matches.clear();prefSelection=pageScroll=0;highlightRow=settingsHover=-1;
+    if(prefQuery.empty())return;
+    int saved=page;auto key=lower(prefQuery);
+    for(int id:navOrder){
+        page=id;buildRows();
+        bool category=lower(pages[id]).find(key)!=Str::npos;
+        for(int i=0;i<int(rows.size());i++){
+            auto& r=rows[i];
+            Str haystack=lower(r.title);
+            if(r.id==83)haystack+=L" preview files";
+            if(r.id==89)haystack+=L" snapping zones monitors";
+            if(r.id==85)haystack+=L" theme light dark";
+            if(r.id==202)haystack+=L" audio sound";
+            if(r.id==4)haystack+=L" transparency";
+            if(category||haystack.find(key)!=Str::npos)matches.push_back({id,i,r.title});
+        }
+    }
+    page=saved;
+}
+void settingsRows(){
+    if(prefQuery.empty())buildRows();
+    else{
+        rows.clear();
+        for(auto& m:matches)rows.push_back({-1,m.title,pages[m.target]});
+    }
     pageScroll=clamp(pageScroll,0,max(0,(int)rows.size()-pageRows()));
 }
-int tabStep(){return min(39,(prefsHeight()-110)/pageCount);}
-int navTop(int i){return 72+i*tabStep()+(i>=5?30:0);}
+bool fullNav(){return prefsHeight()>=510;}
+int tabStep(){return min(40,(prefsHeight()-(fullNav()?144:90))/pageCount);}
+int navTop(int i){return (fullNav()?104:80)+i*tabStep()+(fullNav()&&i>=9?27:0);}
+constexpr int pillLeft=395,pillStep=58;
+int widgetChoice(int x,int current,int previous){
+    if(x>=576&&x<630)return current?0:previous;
+    if(current&&x>=pillLeft&&x<pillLeft+3*pillStep)return 1+(x-pillLeft)/pillStep;
+    return current;
+}
+constexpr wchar_t widgetSymbols[]={0xE8D6,0xE706,0xE9D9,0xE83F,0xE756,0xE774,0xE720,0xE8BD,0xE74A,
+    0xE713,0xE767,0xE83F,0xE823,0xEA8F,0xE737,0xE2B1,0xE7E8,0xE7F4,0xE9D9,0xE950,0xE950,0xEDA2,
+    0xE839,0xE7F4,0xE722,0xE8D2,0xE70B,0xF2B7,0xE8D6,0xE7F4,0xE718,0xE77F,0xE720,0xE8EF,0xE707,0xE701,0xE702};
+static_assert(size(widgetSymbols)==ui::WidgetCount);
+bool isBarWidget(int id){return id>=100&&id<100+ui::WidgetCount;}
+wchar_t settingSymbol(int id){
+    if(isBarWidget(id))return widgetSymbols[id-100];
+    switch(id){
+        case 7:return 0xE7E8;case 13:return 0xE8BB;case 84:return 0xE7FC;
+        case 4:case 85:return 0xE790;case 86:case 87:return 0xE916;
+        case 92:case 97:case 15:case 78:return 0xE7A7;
+        case 74:return 0xE765;case 75:case 76:case 34:return 0xEB9F;
+        case 79:case 89:return 0xE8A9;case 82:return 0xE774;case 83:case 6:return 0xE890;
+        case 90:return 0xE74E;case 91:return 0xE8B7;case 88:return 0xE7F4;
+        case 93:return 0xE77F;case 94:case 98:return 0xE8B7;case 95:return 0xE722;
+        case 200:return 0xE756;case 201:return 0xE707;case 202:return 0xE767;
+        case 203:return 0xE713;case 12:return 0xE9D9;
+        case 64:case 66:return 0xE7F4;case 67:return 0xE823;case 61:case 60:return 0xE8B0;
+        case 63:case 31:case 36:case 47:case 51:case 53:return 0xE72C;
+        default:return pageIcon[page];
+    }
+}
+motion::Value pillMotion[2][ui::WidgetCount];
+void widgetControl(Paint& p,int key,int y){
+    int zone=(editingSecond?opt.secondWidgets:opt.widgets).zone[key];
+    chrome::toggle(p,582,y+10,zone!=0,100+key+editingSecond*ui::WidgetCount);
+    if(!zone)return;
+    float index=pillMotion[editingSecond][key].display(float(zone-1));
+    p.box(pillLeft,y+6,3*pillStep,29,14.5f,white,.065f);
+    p.box(pillLeft+2+index*pillStep,y+8,pillStep-4,25,12.5f,white,.19f);
+    for(int i=0;i<3;i++){
+        bool selected=zone==i+1;
+        int left=pillLeft+i*pillStep;
+        if(!selected&&motion::pointer.x>=left&&motion::pointer.x<left+pillStep&&abs(motion::pointer.y-y-20)<15)
+            p.box(left+2,y+8,pillStep-4,25,12.5f,white,.085f);
+        p.text(zoneLabel(i+1),left,y,pillStep,41,12,selected?white:dim,true,selected);
+    }
+}
 int navAt(int y){
     for(int i=0;i<pageCount;++i)if(y>=navTop(i)&&y<navTop(i)+tabStep()-2)return navOrder[i];
     return -1;
@@ -140,6 +244,7 @@ SliderSpec sliderFor(int id){
     case 4:return {&opt.opacity,0,100};
     case 5:return {&zoom,100,170};
     case 65:return {&opt.secondSize,80,180};
+    case 87:return {&plusui::speed,50,200};
     case 79:return {&opt.startColumns,4,10};
     default:return {};
     }
@@ -151,10 +256,22 @@ void settingsUI(Paint& p){
     p.glass(1,1,prefsWidth-2,h-2,19,.94f);
     p.box(181,12,1,h-24,0,white,.10f);
     p.text(L"Settings",20,9,143,38,19,white,false,true);
-    p.text(L"DRIFT",20,47,130,22,11,dim,false,true);
-    p.text(L"WIDGETS",20,navTop(5)-26,130,22,11,dim,false,true);
+    bool finding=!prefQuery.empty();
+    p.box(11,46,159,30,10,white,prefFocus?.14f:.075f);
+    p.glyph(0xE721,27,61,13,prefFocus?white:dim);
+    auto visible=prefQuery;
+    while(!visible.empty()&&launcher::textWidth(visible,12)>102)visible.erase(0,1);
+    p.text(finding?visible:prefFocus?L"Type to search":L"Find a setting",41,46,107,30,12,finding?white:dim);
+    if(finding)p.glyph(0xE711,156,61,10,dim);
+    if(prefFocus)p.box(21,75,139,1,1,accent,.8f);
+    if(fullNav()){
+        p.text(L"DRIFT",20,79,130,22,11,dim,false,true);
+        p.text(L"WIDGETS",20,navTop(9)-25,130,22,11,dim,false,true);
+    }
     for(int i=0;i<pageCount;i++){
-        int id=navOrder[i],y=navTop(i);bool selected=id==page;
+        int id=navOrder[i],y=navTop(i);bool selected=id==page&&!finding;
+        if(!selected&&motion::pointer.x<181&&motion::pointer.x>=0&&navAt(motion::pointer.y)==id)
+            p.box(10,y,161,step-2,8,white,.055f);
         if(selected){
             p.box(10,y,161,step-2,8,white,.106f);
             p.box(10,y+step/2-8,3,14,1.5,accent);
@@ -162,20 +279,32 @@ void settingsUI(Paint& p){
         p.glyph(pageIcon[id],29,y+step/2-1,14,selected?white:dim);
         p.text(pages[id],45,y,125,step-2,13,selected?white:dim,false,selected);
     }
-    p.text(pages[page],204,10,385,38,21,white,false,true);p.glyph(0xE711,628,29,14);
-    p.text(captions[page],205,47,430,26,12,dim);
+    p.text(finding?L"Search results":pages[page],204,10,385,38,21,white,false,true);p.glyph(0xE711,628,29,14);
+    p.text(finding?L"Choose a result to jump to its page.":captions[page],205,47,430,26,13,dim);
+    if(finding&&rows.empty())p.text(L"No matching settings. Try another keyword.",207,99,420,32,14,dim);
     for(int i=0;i<pageRows()&&i+pageScroll<(int)rows.size();i++){
         auto& r=rows[pageScroll+i];int y=82+44*i;
-        p.box(201,y,435,41,11,white,rowGlow[i%16].display(settingsHover==i&&r.id?.125f:.059f,false,120));
-        p.text(compact(r.title,29),215,y,212,41,13,white,false,true);
+        int at=pageScroll+i;
+        bool marked=finding?at==prefSelection:at==highlightRow;
+        p.box(201,y,435,41,11,white,rowGlow[i%16].display(marked?.145f:settingsHover==i&&r.id?.112f:.052f,false,120));
+        if(marked)p.box(201,y+13,3,15,1.5,accent);
         auto slider=sliderFor(r.id);
+        p.glyph(finding?pageIcon[matches[at].target]:settingSymbol(r.id),221,y+20,15,dim);
+        int labelWidth=r.toggle?334:isBarWidget(r.id)?152:slider.field?160:finding?224:184;
+        Str label=r.title;
+        if(launcher::textWidth(label,13)>labelWidth-4){
+            int count=int(label.size());
+            while(count>4&&launcher::textWidth(label,13)>labelWidth-4)label=compact(r.title,--count);
+        }
+        p.text(label,239,y,labelWidth,41,13,white,false,true);
+        if(isBarWidget(r.id)){widgetControl(p,r.id-100,y);continue;}
         if(slider.field){
             chrome::slider(p,405,y+20,151,slider.ratio(),activeSlider==r.id);
             p.text(r.value,564,y,65,41,13,white,true,true);
         }else if(r.toggle){
             chrome::toggle(p,582,y+10,r.on,r.id);
         }else{
-            p.text(compact(r.value,25),427,y,170,41,13,dim,false,false,false,true);
+            p.text(compact(r.value,25),finding?466:427,y,finding?131:170,41,13,dim,false,false,false,true);
             if(r.id)p.glyph(0xE76C,615,y+20,11,dim);
         }
     }
@@ -188,6 +317,8 @@ void settingsUI(Paint& p){
 }
 void openPrefs(int target){
     if(test)return;
+    prefQuery.clear();matches.clear();prefFocus=false;highlightRow=-1;
+    if(!opt.secondBar)editingSecond=false;
     page=clamp(target,0,pageCount-1);pageScroll=0;settingsHover=-1;
     atLogin=launchValue()==launchCommand();
     if(page==7)samplePC(true);
@@ -198,22 +329,7 @@ void openPrefs(int target){
     if(panel==PREFS)drawPanel();else showPanel(PREFS);
 }
 void repaintStats(){if((panel==PREFS&&page==7)||panel==CENTER)drawPanel();}
-int choose(const vector<Str>& values,Str current){
-    if(values.size()<=16)return launcher::choose(values,current);
-    HMENU list=CreatePopupMenu();if(!list)return -1;
-    HMENU sub=list;
-    for(size_t i=0;i<values.size();i++){
-        if(values.size()>25&&i%18==0){
-            sub=CreatePopupMenu();
-            auto name=compact(values[i],18)+L"  –  "+compact(values[min(i+17,values.size()-1)],18);
-            AppendMenuW(list,MF_POPUP,(UINT_PTR)sub,name.c_str());
-        }
-        AppendMenuW(sub,MF_STRING|(values[i]==current?MF_CHECKED:0),i+1,values[i].c_str());
-    }
-    POINT pt;GetCursorPos(&pt);inMenu=true;
-    int id=TrackPopupMenu(list,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTALIGN,pt.x,pt.y,0,pop,nullptr);
-    DestroyMenu(list);inMenu=false;return id-1;
-}
+int choose(const vector<Str>& values,Str current){return launcher::choose(values,current);}
 void removeBar();
 bool bindStartKey(bool);
 void syncGlass();
@@ -227,7 +343,8 @@ void finishPreference(){
     int id=exchange(activeSlider,0);
     if(GetCapture()==pop)ReleaseCapture();
     if(!test){
-        if(id==5)WritePrivateProfileStringW(L"Layout",L"Zoom",to_wstring(zoom).c_str(),settings.c_str());
+        if(id==87)plusui::settingsIO(true);
+        else if(id==5)WritePrivateProfileStringW(L"Layout",L"Zoom",to_wstring(zoom).c_str(),settings.c_str());
         else opt.profile(true);
     }
     if(id==4){
@@ -235,14 +352,44 @@ void finishPreference(){
     }else if(id!=79)position();
     drawPanel();
 }
+void jumpSetting(int n){
+    if(n<0||n>=int(matches.size()))return;
+    auto match=matches[n];openPrefs(match.target);
+    highlightRow=match.index;pageScroll=max(0,match.index-pageRows()/2);drawPanel();
+}
+bool prefKey(WPARAM key){
+    if(key=='F'&&(GetKeyState(VK_CONTROL)&0x8000)){prefFocus=true;drawPanel();return true;}
+    if(!prefFocus)return false;
+    if(key==VK_ESCAPE){prefFocus=false;prefQuery.clear();findSettings();drawPanel();return true;}
+    if(key==VK_RETURN){jumpSetting(prefSelection);return true;}
+    if((key==VK_UP||key==VK_DOWN)&&!matches.empty()){
+        prefSelection=clamp(prefSelection+(key==VK_DOWN?1:-1),0,int(matches.size())-1);
+        pageScroll=clamp(pageScroll,max(0,prefSelection-pageRows()+1),prefSelection);drawPanel();return true;
+    }
+    return false;
+}
+void prefCharacter(wchar_t c){
+    if(!prefFocus||inMenu)return;
+    if(c==8){if(!prefQuery.empty())prefQuery.pop_back();}
+    else if(c>=32&&c!=127&&prefQuery.size()<64)prefQuery+=c;
+    else return;
+    findSettings();drawPanel();
+}
 void settingsClick(int x,int y){
+    if(x>=10&&x<171&&y>=46&&y<78){
+        prefFocus=true;
+        if(x>=145&&!prefQuery.empty()){prefQuery.clear();findSettings();}
+        drawPanel();return;
+    }
     if(x>595&&y<54){hidePanel();return;}
-    if(x<182&&y>=54){
+    if(x<182&&y>=78){
         int id=navAt(y);if(id>=0)openPrefs(id);return;
     }
     if(x<201||x>=636||y<82)return;
     int n=(y-82)/44;
     if(n>=pageRows()||n+pageScroll>=(int)rows.size())return;
+    if(!prefQuery.empty()){jumpSetting(n+pageScroll);return;}
+    prefFocus=false;highlightRow=-1;
     int id=rows[n+pageScroll].id;if(!id)return;
     auto& w=page==1&&editingSecond?opt.secondWidgets:opt.widgets;
     if(sliderFor(id).field){
@@ -250,10 +397,15 @@ void settingsClick(int x,int y){
         return;
     }
     bool resize=false;
-    if(id>=100){
+    if((id>=83&&id<=98)||id==80){plusui::action(id);return;}
+    if(isBarWidget(id)){
         int key=id-100;
-        int value=choose({zoneLabel(0),zoneLabel(1),zoneLabel(2),zoneLabel(3)},zoneLabel(w.zone[key]));
-        if(value>=0){
+        int& previous=opt.lastZone[editingSecond][key];
+        int value=widgetChoice(x,w.zone[key],previous?previous:3);
+        if(value==w.zone[key])return;
+        previous=value?value:w.zone[key];
+        {
+            if(!value)plusui::rememberWidget(editingSecond,key);
             w.zone[key]=value;
             if(key==ui::Desktops&&value)desktops::refresh();
             if((key==ui::WifiButton||key==ui::BluetoothButton)&&value)radios();
@@ -262,6 +414,10 @@ void settingsClick(int x,int y){
             if(key==ui::Monitor||key==ui::Privacy)samplePC();
         }
     }else switch(id){
+    case 200:plusui::openHub(L">");return;
+    case 201:showPanel(RETICLE);return;
+    case 202:showPanel(MIX);return;
+    case 203:showPanel(CENTER);return;
     case 77:{
         int j=choose(launcher::sources,launcher::sources[opt.startSource]);
         if(j>=0)opt.startSource=j;
@@ -286,7 +442,6 @@ void settingsClick(int x,int y){
     case 8:autoDock=!autoDock;resetEdge();break;
     case 9:sideGesture=!sideGesture;dockSides();break;
     case 10:swapShell();resize=true;break;
-    case 80:hidePanel();run(L"https://github.com/Pabschmir/Drift#install-or-update");return;
     case 11:checkUpdates();return;
     case 12:run(sysFile(L"Taskmgr.exe"));return;
     case 13:PostMessage(bar,WM_CLOSE,0,0);return;

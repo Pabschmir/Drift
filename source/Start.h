@@ -329,7 +329,27 @@ void loadIcons(){
         });
     });
 }
+#include "Hub.h"
+map<Str,int> launchCounts;
+Str launchKey(const Entry& e){
+    return to_wstring(hash<Str>{}(e.parent+L"/"+e.folded));
+}
+void recordLaunch(const Entry& e){
+    if(test||e.folder)return;
+    auto key=launchKey(e);int& count=launchCounts[key];count=min(9999,count+1);
+    WritePrivateProfileStringW(L"LaunchCounts",key.c_str(),to_wstring(count).c_str(),settings.c_str());
+}
+void rankMatches(vector<int>& matches){
+    if(launchCounts.empty())return;
+    map<int,int> scores;
+    for(int i:matches){
+        auto entry=launchCounts.find(launchKey(apps[i]));
+        scores[i]=entry==launchCounts.end()?0:entry->second;
+    }
+    stable_sort(matches.begin(),matches.end(),[&](int a,int b){return scores.at(a)>scores.at(b);});
+}
 void filter(){
+    if(hub::route())return;
     if(query.empty())querySelected=false;
     answer=convertQuery(query);
     if(answer.empty())answer=Calculation{query}.result();copied=false;caret=true;
@@ -343,11 +363,22 @@ void filter(){
         if(at==0)results.push_back(i);
         else if(at!=Str::npos)other.push_back(i);
     }
+    if(!key.empty()&&!showingPins()){rankMatches(results);rankMatches(other);}
     results.insert(results.end(),other.begin(),other.end());
     for(auto& glow:pinGlows)glow={};
     keyboardFocus=false;over=-1;selected=scroll=0;matchHistory();loadIcons();
 }
 void start(){
+    static bool ranked=false;
+    if(!test&&!ranked){
+        vector<wchar_t> data(32768);
+        GetPrivateProfileSectionW(L"LaunchCounts",data.data(),DWORD(data.size()),settings.c_str());
+        for(auto p=data.data();*p;p+=wcslen(p)+1){
+            Str row=p;auto at=row.find(L'=');
+            if(at!=Str::npos)launchCounts[row.substr(0,at)]=clamp(_wtoi(p+at+1),0,9999);
+        }
+        ranked=true;
+    }
     if(!test)SetTimer(pop,87,clamp(GetCaretBlinkTime(),250u,1200u),nullptr);
     historyOpen=false;readPins();category=0;pinFolder.clear();refreshSuggestions();location.clear();browseFolders=allApps=false;query.clear();filter();static ULONGLONG nextCatalog=0;
     if(loading||test||(!apps.empty()&&GetTickCount64()<nextCatalog))return;
@@ -369,6 +400,7 @@ void start(){
 }
 
 int hit(int x,int y){
+    if(hub::active)return hub::hitRow(x,y);
     if(y>=bodyHeight()||x<16||x>=width()-16)return -1;
     if(searching()){
         if(y<resultTop()||y>=resultTop()+capacity()*50)return -1;
@@ -397,6 +429,7 @@ void paintContent(Paint& p){
     if(caret&&!querySelected)p.box(66+tw+(visible.empty()?0:4),28,1.6f,25,.8f,accent);
     p.glyph(0xE81C,w-82,40,18,historyOpen?white:dim);
     p.glyph(0xE711,w-41,40,13,dim);
+    if(hub::active){hub::paint(p);return;}
     if(searching()){
         bool direct=!destination.empty(),math=!answer.empty();
         paintCard(p,online()?156:84);
@@ -521,7 +554,7 @@ void launch(int i){
     auto id=a.item;if(!id){utility::tell(L"App unavailable. Check the shortcut.");return;}hidePanel();
     SHELLEXECUTEINFOW info{sizeof(info)};info.fMask=SEE_MASK_IDLIST|SEE_MASK_FLAG_NO_UI;
     info.lpIDList=id.get();info.nShow=SW_SHOWNORMAL;
-    if(!ShellExecuteExW(&info))utility::tell(L"Windows could not open this Start menu app.");
+    if(!ShellExecuteExW(&info))utility::tell(L"Windows could not open this Start menu app.");else recordLaunch(a);
 }
 void back(){
     pinFolder.clear();allApps=false;
@@ -576,11 +609,18 @@ void click(int x,int y){
     launch(i);
 }
 void wheel(int step){
+    if(hub::active){hub::move(-step*2);return;}
     if(resultsView::active||historyOpen)return;
     keyboardFocus=false;over=-1;scroll=clamp(scroll-(searching()?2:cols())*step,0,last());selected=scroll;loadIcons();drawPanel();
 }
 void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
     if(resultsView::active){if(vk==VK_ESCAPE){resultsView::hide();drawPanel();}else if(ctrl&&vk==VK_RETURN)webSearch();return;}
+    if(ctrl&&vk=='Z'){plusui::undoLast();filter();drawPanel();return;}
+    if(!historyOpen&&hub::active){
+        if(vk==VK_ESCAPE&&hub::previewing){filter();drawPanel();return;}
+        if(vk==VK_RETURN){hub::execute(selected);return;}
+        if(vk==VK_UP||vk==VK_DOWN){hub::move(vk==VK_UP?-1:1);return;}
+    }
     if(vk==VK_F5&&searching()){refreshVersion=GetTickCount64()+1;filter();drawPanel();return;}
     if(historyOpen&&vk!=VK_ESCAPE){historyOpen=false;if(vk==VK_RETURN){drawPanel();return;}}
     if(ctrl){
@@ -627,6 +667,10 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
     drawPanel();
 }
 void character(wchar_t c){
+    if(c==L' '&&plusui::quick&&keyboardFocus&&searching()&&!historyOpen&&!hub::active){
+        int k=selected-firstApps()-int(picks.size());
+        if(k>=0&&k<int(files.size())){hub::preview(files[k].path);return;}
+    }
     if(resultsView::active)return;
     caret=true;
     if(querySelected&&(c==8||c==127)){replaceSelection();filter();drawPanel();return;}

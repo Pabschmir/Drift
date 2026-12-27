@@ -1,9 +1,9 @@
 // Hidden smoke test. Render a separate contact sheet using sample mixer values.
 // Only Drift's own surfaces are drawn. No desktop capture, launches or volume changes.
-void contactSheet(bool widgets=false){
+void contactSheet(bool widgets=false,bool settingsPreview=false){
     Ptr<ID2D1DeviceContext> dc;check(d2->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&dc));
     Ptr<ID2D1Bitmap1> surface,readback;
-    UINT w=widgets?2330:1120,h=widgets?1408:656;
+    UINT w=settingsPreview?690:widgets?2330:1120,h=settingsPreview?774:widgets?1610:656;
     auto format=D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
     auto desc=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,format);
     check(dc->CreateBitmap(D2D1::SizeU(w,h),nullptr,0,&desc,&surface));
@@ -52,7 +52,16 @@ void contactSheet(bool widgets=false){
     audio[0].levelNow=.47f;audio[1].levelNow=.39f;audio[2].levelNow=.21f;
     audio[1].art=alerts[2].logo;audio[2].art=alerts[0].logo;audio[3].art=alerts[1].logo;
     expanded=0;deviceScroll=0;audioStart=0;
-    if(widgets){
+    if(settingsPreview){
+        dc->Clear(D2D1::ColorF(0x414143));
+        int originalHeight=screenH;screenH=px(1050);
+        auto saved=opt.widgets;
+        opt.widgets=ui::Layout{};
+        opt.widgets.zone[ui::Monitor]=1;
+        opt.widgets.zone[ui::World]=2;
+        page=1;pageScroll=0;at(16,16);settingsUI(p);
+        opt.widgets=saved;screenH=originalHeight;
+    }else if(widgets){
         desktopArea={0,0,px(1200),px(1000)};bottom=px(1000);top=0;
         opt.center=tiles::Config{};
         for(int id:{15,9,14,10,11,12,13,23,16,17,18,19,20,21,22,24})opt.center.order.push_back(id);
@@ -141,7 +150,7 @@ void contactSheet(bool widgets=false){
     check(readback->CopyFromBitmap(nullptr,surface.Get(),nullptr));
     D2D1_MAPPED_RECT map{};check(readback->Map(D2D1_MAP_OPTIONS_READ,&map));
     Ptr<IWICStream> file;Ptr<IWICBitmapEncoder> encoder;Ptr<IWICBitmapFrameEncode> frame;
-    check(wic->CreateStream(&file));check(file->InitializeFromFilename(widgets?L"Drift-widgets.png":L"Drift-preview.png",GENERIC_WRITE));
+    check(wic->CreateStream(&file));check(file->InitializeFromFilename(settingsPreview?L"Drift-settings.png":widgets?L"Drift-widgets.png":L"Drift-preview.png",GENERIC_WRITE));
     check(wic->CreateEncoder(GUID_ContainerFormatPng,nullptr,&encoder));
     check(encoder->Initialize(file.Get(),WICBitmapEncoderNoCache));check(encoder->CreateNewFrame(&frame,nullptr));
     check(frame->Initialize(nullptr));check(frame->SetSize(w,h));auto fmt=GUID_WICPixelFormat32bppBGRA;
@@ -263,6 +272,18 @@ bool checkOcr(){
     });worker.join();return ok;
 }
 void selfCheck(){
+    {
+        namespace h=launcher::hub;
+        if(h::duration(L"15m")!=900||h::duration(L"2h")!=7200||h::duration(L"30s")!=30||
+           h::duration(L"-30s")||h::duration(L"999h")||h::duration(L"12sec"))throw E_FAIL;
+        for(auto q:{L">",L"timer 15m",L"> shutdown 30m",L"clip",L"stash",L"recent",L"wifi",L"bluetooth",L"audio",L"uninstall",L"weather Tokyo",L"spotify 30%",L"#ff5733",L"10pm london"}){
+            launcher::query=q;
+            if(!h::route()||h::rows.empty())throw E_FAIL;
+            if(launcher::query==L"#ff5733"&&h::rows.front().title!=L"rgb(255, 87, 51)")throw E_FAIL;
+        }
+        launcher::query=L"10 x 20";if(h::route())throw E_FAIL;
+        launcher::query.clear();
+    }
     if(GetEnvironmentVariableW(L"DRIFT_CHECK_ANSWER",nullptr,0)){
         auto item=launcher::lookup(L"harry potter actors");
         if(item.body.find(L"Daniel Radcliffe")==Str::npos||!item.url.starts_with(L"https://en.wikipedia.org/"))throw E_FAIL;
@@ -567,6 +588,16 @@ void selfCheck(){
     desktopArea=savedArea;center::reset();opt.center=saved;
     auto grid=center::grid();
     for(auto b:grid.cells)if(grid.hit(b.x+b.w/2,b.y+b.h/2)!=b.id)throw E_FAIL;
+    for(int zone=1;zone<=3;zone++){
+        if(widgetChoice(600,zone,3)!=0||widgetChoice(600,0,zone)!=zone)throw E_FAIL;
+        int x=pillLeft+(zone-1)*pillStep+pillStep/2;
+        if(widgetChoice(x,0,2)!=0||widgetChoice(x,2,3)!=zone)throw E_FAIL;
+    }
+    prefQuery=L"bluetooth";findSettings();
+    if(matches.empty()||matches.front().target!=1)throw E_FAIL;
+    prefQuery=L"snapping";findSettings();
+    if(matches.empty()||matches.front().target!=13)throw E_FAIL;
+    prefQuery.clear();findSettings();
     for(int i=0;i<pageCount;i++)if(navAt(navTop(i)+tabStep()/2)!=navOrder[i])throw E_FAIL;
     for(page=0;page<pageCount;page++){panel=PREFS;popHeight=0;drawPanel();if(rows.empty())throw E_FAIL;}
     page=0;
@@ -582,6 +613,6 @@ void selfCheck(){
     }
     PROCESS_MEMORY_COUNTERS_EX mem{sizeof(mem)};
     GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&mem,sizeof(mem));
-    zoom=150;auto discovery=sessionResult;sessionResult=S_OK;contactSheet();contactSheet(true);sessionResult=discovery;
-    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Converter window passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.9.2. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, eleven settings pages and Control Center geometry, folder roundtrip, tray matching, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
+    zoom=150;auto discovery=sessionResult;sessionResult=S_OK;contactSheet();contactSheet(true);contactSheet(false,true);sessionResult=discovery;
+    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Converter window passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.9.3. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, fifteen settings pages, settings search, bar placement pills and Control Center geometry, folder roundtrip, tray matching, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
 }

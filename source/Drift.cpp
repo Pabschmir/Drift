@@ -4,6 +4,8 @@
 #define _WIN32_WINNT 0x0A00
 #include <winsock2.h>
 #include <windows.h>
+#include <fstream>
+#include <sstream>
 #include "WebView2.h"
 #include "BrowserIds.h"
 #include <functional>
@@ -53,6 +55,8 @@
 #include <propsys.h>
 #include <propvarutil.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Windows.Graphics.Imaging.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.Composition.h>
 #include <winrt/Windows.UI.Composition.Desktop.h>
@@ -101,7 +105,10 @@ struct Paint{
     ID2D1DeviceContext* dc;
     Ptr<ID2D1SolidColorBrush> brush;
     Paint(ID2D1DeviceContext* p):dc(p){check(dc->CreateSolidColorBrush(D2D1::ColorF(0u),&brush));}
-    ID2D1Brush* ink(UINT c,float alpha=1){brush->SetColor(D2D1::ColorF(c,alpha));return brush.Get();}
+    bool light=false;
+    ID2D1Brush* ink(UINT c,float alpha=1){
+        if(light&&(c==white||c==dim||c==accent||c==night||c==slate||c==0x222222||c==0x191919||c==0x090909))c^=0xffffff;
+        brush->SetColor(D2D1::ColorF(c,alpha));return brush.Get();}
     void box(float x,float y,float w,float h,float r,UINT c,float a=1,bool outline=false){
         auto shape=D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),r,r);
         if(outline)dc->DrawRoundedRectangle(shape,ink(c,a),1);
@@ -109,9 +116,9 @@ struct Paint{
     }
     void glass(float x,float y,float w,float h,float r,float opacity){
         D2D1_GRADIENT_STOP stops[]={
-            {0,D2D1::ColorF(0x303030u,opacity)},
-            {.54f,D2D1::ColorF(0x242424u,opacity)},
-            {1,D2D1::ColorF(0x101010u,opacity)}};
+            {0,D2D1::ColorF(light?0xfafafau:0x303030u,opacity)},
+            {.54f,D2D1::ColorF(light?0xeeeeeeu:0x242424u,opacity)},
+            {1,D2D1::ColorF(light?0xdcdcdcu:0x101010u,opacity)}};
         Ptr<ID2D1GradientStopCollection> colors;Ptr<ID2D1LinearGradientBrush> fade;
         check(dc->CreateGradientStopCollection(stops,3,&colors));
         check(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({x+w*.42f,y},{x+w*.58f,y+h}),colors.Get(),&fade));
@@ -202,6 +209,7 @@ Str label(Str path){
     if(!s.empty())s[0]=towupper(s[0]);return s;
 }
 #include "Preferences.h"
+#include "Experience.h"
 #include "ShellArt.h"
 #include "Motion.h"
 #include "Mixer.h"

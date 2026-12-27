@@ -3,7 +3,7 @@ bool enabled=true,barFrame=false,panelFrame=false;
 void preferences(){
     BOOL on=TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&on,0);
-    enabled=on&&!test;
+    enabled=on&&!test&&!plusui::reduced;
 }
 void request(bool strip=false){
     auto& pending=strip?barFrame:panelFrame;
@@ -16,6 +16,7 @@ struct Value {
     float from=0,target=0;ULONGLONG stamp=0;
     float display(float next,bool strip=false,float duration=145){
         if(test||!enabled)return next;
+        duration*=100.f/plusui::speed;
         auto now=GetTickCount64();
         if(!stamp){stamp=now;from=target=next;}
         float t=max(0.f,1-(now-stamp)/duration);

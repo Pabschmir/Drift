@@ -103,18 +103,14 @@ void barIcon(Paint& p,int id,int x,int y,int w){
 void caffeine(){
     vector<Str> options{L"Off",L"15 minutes",L"30 minutes",L"1 hour",L"2 hours",L"Until I turn it off"};
     int minutes[]={0,15,30,60,120,0};
-    HMENU menu=CreatePopupMenu();
-    for(int i=0;i<6;i++)AppendMenuW(menu,MF_STRING,i+1,options[i].c_str());
-    POINT point{};GetCursorPos(&point);inMenu=true;
-    int pick=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,bar,nullptr)-1;
-    DestroyMenu(menu);inMenu=false;
+    int pick=::choose(options,L"");
     if(pick<0)return;
     if(!SetThreadExecutionState(ES_CONTINUOUS|(pick?ES_SYSTEM_REQUIRED|ES_DISPLAY_REQUIRED:0))){tell(L"Unable to keep this PC awake.");return;}
     awakeEnd=pick==5?ULLONG_MAX:pick?GetTickCount64()+60000ull*minutes[pick]:0;
 }
 Str hint(int id){
     if(id==tiles::Microphone)return muted?L"Mic muted · Unmute":L"Mute microphones";
-    if(id==Clip)return L"Clipboard history · Win + V";
+    if(id==Clip)return L"Search clipboard history";
     if(id==Topmost&&topState())return L"Remove always on top";
     if(id==Shazam)return L"Shazam · Open web";
     if(id==Awake&&awakeEnd)return awakeEnd==ULLONG_MAX?L"Caffeine · On":L"Awake · "+to_wstring((awakeEnd-min(awakeEnd,GetTickCount64())+59999)/60000)+L" min";
@@ -190,11 +186,7 @@ void fetchRates(){
     });
 }
 int menu(HWND button,const vector<Str>& values,int selected){
-    HMENU list=CreatePopupMenu();
-    for(int i=0;i<int(values.size());i++)AppendMenuW(list,MF_STRING|(selected==i?MF_CHECKED:0),i+1,values[i].c_str());
-    RECT r{};GetWindowRect(button,&r);
-    int k=TrackPopupMenu(list,TPM_RETURNCMD|TPM_NONOTIFY,r.left,r.bottom,0,win,nullptr);
-    DestroyMenu(list);return k?k-1:selected;
+    int k=::choose(values,selected>=0&&selected<int(values.size())?values[selected]:Str{});return k<0?selected:k;
 }
 void command(int id){
     if(id==2){SendMessageW(win,WM_CLOSE,0,0);return;}
@@ -323,6 +315,7 @@ bool padKey(MSG m){
 }
 
 namespace scan {
+bool pin=false;
 POINT start{},last{};bool dragging=false;
 RECT area(){
     return {min(start.x,last.x),min(start.y,last.y),max(start.x,last.x),max(start.y,last.y)};
@@ -393,6 +386,7 @@ void capture(RECT r){
     }
     SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);ReleaseDC(nullptr,screen);
     if(data->empty()){tell(L"Could not capture this area.");return;}
+    if(pin){plusui::capturePin(data,width,height);return;}
     background([data,width,height,to=bar]{
         Str text;
         try{text=recognize(*data,width,height);}
@@ -428,7 +422,8 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     }
     return DefWindowProcW(w,msg,wp,lp);
 }
-void begin(){
+void begin(bool sticky=false){
+    pin=sticky;
     auto inst=GetModuleHandle(nullptr);dragging=false;
     WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.lpszClassName=L"Drift.ScreenOCR";wc.hInstance=inst;
     wc.hCursor=LoadCursor(nullptr,IDC_CROSS);RegisterClassW(&wc);
@@ -463,7 +458,7 @@ void perform(int id){
             tell(L"Windows did not allow changing this window.");
         break;
     }
-    case Clip:if(IsWindow(target))SetForegroundWindow(target);sendKey('V',true);break;
+    case Clip:plusui::openHub(L"clip ");break;
     case tiles::Microphone:microphone(true);break;
     }
     drawBar();

@@ -48,6 +48,7 @@ void dismiss(const Str& path){
     matchHistory();over=-1;scroll=selected=0;loadIcons();drawPanel();
 }
 void context(int x,int y){
+    if(hub::active&&!historyOpen){hub::execute(hub::hitRow(x,y),true);return;}
     if(historyOpen||resultsView::active)return;
     int page=categoryAt(x,y);
     if(page>0){
@@ -90,12 +91,21 @@ void context(int x,int y){
     Suggestion s=suggestion?suggestions[picks[k]]:Suggestion{};
     Str path=suggestion?s.path:files[k-picks.size()].path;
     bool web=suggestion&&s.kind!=2;
-    int choice=choose({web?L"Open in browser":L"Show in Explorer",web?L"Copy link":L"Copy path",L"Remove from suggestions"},L"");
+    vector<Str> choices={web?L"Open in browser":L"Show in Explorer",web?L"Copy link":L"Copy path"};
+    if(suggestion)choices.push_back(L"Remove from suggestions");
+    if(!web){
+        choices.push_back(find(plusui::stash.begin(),plusui::stash.end(),path)==plusui::stash.end()?L"Add to stash":L"Remove from stash");
+        if(plusui::quick)choices.push_back(L"Quick Look");
+    }
+    int choice=choose(choices,L"");
     if(choice==0){if(web)useSuggestion(s);else revealPath(path);}
     if(choice==1)picker::copy(path);
-    if(choice==2)dismiss(path);
+    if(choice==2&&suggestion)dismiss(path);
+    if(!web&&choice==2+int(suggestion))plusui::toggleStash(path);
+    if(!web&&choice==3+int(suggestion))hub::preview(path);
 }
 void down(int x,int y){
+    if(hub::active&&!historyOpen&&y>=70&&y<bodyHeight()-54){hub::click(x,y);return;}
     if(y<0)return;
     if(resultsView::active&&y<bodyHeight()){resultsView::click(x,y);return;}
     if(y<70&&x>=width()-103&&x<width()-64){

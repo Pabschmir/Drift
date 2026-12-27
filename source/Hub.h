@@ -1,0 +1,234 @@
+#pragma once
+namespace hub {
+struct Row {Str title,detail;function<void()> go,more;Str file;};
+vector<Row> rows;
+bool active=false,previewing=false;
+Art image;
+int limit(){return max(1,(bodyHeight()-148)/54);}
+void reset(){
+    active=previewing=false;rows.clear();image.reset();
+}
+void begin(){
+    reset();active=true;cancelFiles();results.clear();picks.clear();answer.clear();destination.clear();
+    historyOpen=keyboardFocus=false;scroll=selected=0;over=-1;caret=true;
+}
+void set(Str s){query=s;querySelected=false;filter();drawPanel();}
+void add(Str name,Str detail,function<void()> go={},function<void()> more={},Str path={}){
+    rows.push_back({compact(name,160),compact(detail,200),go,more,path});
+}
+void execute(int i,bool menu=false){
+    if(i<0||i>=int(rows.size()))return;
+    auto f=menu?rows[i].more:rows[i].go;
+    if(f&&!test)f();
+}
+void move(int delta){
+    selected=clamp(selected+delta,0,max(0,int(rows.size())-1));keyboardFocus=true;over=-1;
+    scroll=clamp(scroll,max(0,selected-limit()+1),selected);drawPanel();
+}
+int hitRow(int x,int y){
+    int i=(y-82)/54;
+    return x>=18&&x<width()-18&&y>=82&&i<limit()&&scroll+i<int(rows.size())?scroll+i:-1;
+}
+void paint(Paint& p){
+    int w=width();
+    for(int i=scroll;i<int(rows.size())&&i<scroll+limit();++i){
+        int y=82+54*(i-scroll);auto& r=rows[i];
+        bool hover=over==i||(keyboardFocus&&selected==i);
+        if(hover)p.box(18,y,w-36,51,11,white,.09f);
+        p.glyph(r.file.empty()?0xE974:0xE8A5,44,y+25,17,dim);
+        p.text(r.title,68,y+3,w-128,24,15,white);
+        p.text(r.detail,68,y+26,w-128,21,12,dim);
+        if(r.more&&hover)p.glyph(0xE712,w-43,y+25,16,white);
+    }
+    if(image)paintThumbnail(p,image,w/2,145+(bodyHeight()-218)/2,min(w-50,bodyHeight()-218));
+}
+void preview(Str path){
+    begin();previewing=true;
+    add(fs::path(path).filename().wstring(),L"Loading preview…",[path]{revealPath(path);});
+    drawPanel();
+    background([path,id=revision.load(),to=bar]{
+        auto art=thumbnail(path,800);vector<Str> lines;
+        Str ext=lower(fs::path(path).extension().wstring());
+        if(!art&&(ext==L".txt"||ext==L".md"||ext==L".log"||ext==L".csv"||ext==L".json")&&
+           !(GetFileAttributesW(path.c_str())&(FILE_ATTRIBUTE_OFFLINE|FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS))){
+            ifstream f(fs::path(path),ios::binary);string bytes(8192,0);f.read(bytes.data(),bytes.size());bytes.resize(f.gcount());
+            wistringstream input(utf16(bytes));Str line;while(lines.size()<60&&getline(input,line))lines.push_back(line);
+        }
+        post(to,[=]{
+            if(!previewing||revision.load()!=id||rows.empty())return;
+            image=art;rows[0].detail=art||!lines.empty()?L"Esc to return  ·  Enter to locate":L"No Windows preview available  ·  Enter to locate";
+            for(auto& line:lines)add(line,L"");drawPanel();
+        });
+    });
+}
+void fileRow(Str path,bool stored){
+    add(fs::path(path).filename().wstring(),path,[path]{revealPath(path);},[=]{
+        int c=choose({L"Show in Explorer",stored?L"Remove from stash":L"Add to stash",L"Copy path",L"Quick Look"},L"");
+        if(c==0)revealPath(path);
+        if(c==1){plusui::toggleStash(path);set(query);}
+        if(c==2)picker::copy(path);
+        if(c==3)preview(path);
+    },path);
+}
+void click(int x,int y){
+    int i=hitRow(x,y);if(i<0)return;
+    if(x>width()-66&&rows[i].more){execute(i,true);return;}
+    auto path=rows[i].file;
+    if(!path.empty()){
+        POINT pt{};GetCursorPos(&pt);ScreenToClient(pop,&pt);
+        if(DragDetect(pop,pt)){
+            Ptr<IShellItem> item;Ptr<IDataObject> data;DWORD effect=0;
+            if(SUCCEEDED(SHCreateItemFromParsingName(path.c_str(),nullptr,IID_PPV_ARGS(&item)))&&
+               SUCCEEDED(item->BindToHandler(nullptr,BHID_DataObject,IID_PPV_ARGS(&data))))
+                SHDoDragDrop(pop,data.Get(),nullptr,DROPEFFECT_COPY,&effect);
+            return;
+        }
+    }
+    execute(i);
+}
+namespace transfer=winrt::Windows::ApplicationModel::DataTransfer;
+using Clip=transfer::ClipboardHistoryItem;
+vector<Str> favorites;
+void clips(Str match){
+    add(L"Clipboard history",L"Reading Windows history…");
+    if(test)return;
+    background([match,id=revision.load(),to=bar]{
+        vector<pair<Str,Clip>> entries;
+        try{
+            auto result=transfer::Clipboard::GetHistoryItemsAsync().get();
+            for(auto item:result.Items()){
+                auto view=item.Content();Str name;
+                if(view.Contains(transfer::StandardDataFormats::Text()))name=view.GetTextAsync().get().c_str();
+                else if(view.Contains(transfer::StandardDataFormats::Bitmap()))name=L"Image";
+                else continue;
+                if(lower(name).find(match)!=Str::npos)entries.emplace_back(name,item);
+            }
+        }catch(...){}
+        post(to,[=]{
+            if(!active||revision.load()!=id)return;
+            rows.clear();
+            for(bool pinned:{true,false})for(auto& [name,item]:entries){
+                Str key=item.Id().c_str();
+                if((find(favorites.begin(),favorites.end(),key)!=favorites.end())!=pinned)continue;
+                auto copy=[item]{try{transfer::Clipboard::SetHistoryItemAsContent(item);hidePanel();}catch(...){utility::tell(L"Clipboard entry unavailable.");}};
+                add(name,pinned?L"Pinned this session  ·  Copy":L"Copy to clipboard",copy,[=]{
+                    int c=choose({L"Copy",pinned?L"Unpin":L"Pin this session",L"Copy as plain text",L"Delete from Windows history"},L"");
+                    if(c==0)copy();
+                    if(c==1){if(!erase(favorites,key))favorites.push_back(key);set(query);}
+                    if(c==2&&item.Content().Contains(transfer::StandardDataFormats::Text())){picker::copy(name);hidePanel();}
+                    if(c==3){transfer::Clipboard::DeleteItemFromHistory(item);set(query);}
+                });
+            }
+            add(L"Windows clipboard settings",L"Enable or manage clipboard history",[]{run(L"ms-settings:clipboard");});drawPanel();
+        });
+    });
+}
+
+int duration(Str s){
+    wchar_t* end=nullptr;long n=wcstol(s.c_str(),&end,10);
+    if(n<1||n>86400)return 0;
+    Str unit=end;int factor=unit==L"s"?1:unit==L"m"?60:unit==L"h"?3600:0;
+    return factor&&n<=86400/factor?n*factor:0;
+}
+void weather(Str city){
+    rows.clear();add(city,L"Checking Open-Meteo…");drawPanel();
+    background([city,id=revision.load(),to=bar]{
+        Str value=L"Could not get weather. Check the city and connection.";
+        try{
+            auto g=weatherJson(L"geocoding-api.open-meteo.com",L"/v1/search?count=1&name="+encoded(city)).GetNamedArray(L"results").GetObjectAt(0);
+            auto now=weatherJson(L"api.open-meteo.com",L"/v1/forecast?latitude="+to_wstring(g.GetNamedNumber(L"latitude"))+L"&longitude="+to_wstring(g.GetNamedNumber(L"longitude"))+L"&current=temperature_2m,relative_humidity_2m").GetNamedObject(L"current");
+            value=Str(g.GetNamedString(L"country_code",L"").c_str())+L"    "+to_wstring(lround(now.GetNamedNumber(L"temperature_2m")))+L" °C    "+to_wstring(lround(now.GetNamedNumber(L"relative_humidity_2m")))+L"% humidity";
+        }catch(...){}
+        post(to,[=]{if(active&&revision.load()==id){rows.clear();add(city,value,[=]{picker::copy(value);});drawPanel();}});
+    });
+}
+Str world(Str q){
+    int hour=0,n=0;wchar_t half=0;
+    if(swscanf(q.c_str(),L"%d%lcm %n",&hour,&half,&n)<2||!n||hour<1||hour>12||(half!=L'a'&&half!=L'p'))return {};
+    static map<Str,Str> zones={{L"london",L"GMT"},{L"tokyo",L"Tokyo"},{L"new york",L"Eastern"},{L"los angeles",L"Pacific"},{L"jakarta",L"SE Asia"},{L"paris",L"Romance"},{L"sydney",L"AUS Eastern"},{L"singapore",L"Singapore"}};
+    auto z=zones.find(q.substr(n));if(z==zones.end())return {};
+    DYNAMIC_TIME_ZONE_INFORMATION zone{};
+    for(DWORD i=0;EnumDynamicTimeZoneInformation(i,&zone)==ERROR_SUCCESS;i++){
+        if(z->second+L" Standard Time"!=zone.TimeZoneKeyName)continue;
+        SYSTEMTIME utc{},there{},local{};GetSystemTime(&utc);
+        if(!SystemTimeToTzSpecificLocalTimeEx(&zone,&utc,&there))break;
+        there.wHour=hour%12+(half==L'p'?12:0);there.wMinute=there.wSecond=0;
+        if(!TzSpecificLocalTimeToSystemTimeEx(&zone,&there,&utc)||!SystemTimeToTzSpecificLocalTimeEx(nullptr,&utc,&local))break;
+        wchar_t buf[64]{};swprintf(buf,64,L"%02d:%02d  ·  %04d-%02d-%02d",local.wHour,local.wMinute,local.wYear,local.wMonth,local.wDay);return buf;
+    }
+    return {};
+}
+bool route(){
+    reset();if(query.empty())return false;
+    Str q=lower(query);bool explicitCommand=q.front()==L'>';
+    if(explicitCommand){q.erase(0,1);q.erase(0,q.find_first_not_of(L' '));}
+    auto pos=q.find(L' ');Str cmd=q.substr(0,pos),arg=pos==Str::npos?L"":q.substr(pos+1);
+    if(explicitCommand&&(q.empty()||pos==Str::npos)){
+        for(Str s:{L"timer 15m",L"shutdown 30m",L"cancel",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
+            if(!lower(s).starts_with(q)||q==lower(s))continue;
+            if(!active)begin();
+            add(s,L"Edit command",[s]{set(s);});
+        }
+        if(active)return true;
+    }
+    if(cmd==L"clip"){begin();clips(arg);}
+    else if(cmd==L"stash"){
+        begin();add(L"Add a file",L"Shift-drop on the dock  ·  Drag files out to copy  ·  This session",[]{
+            auto f=chooseFile(L"Add to stash",L"Files\0*.*\0\0");
+            if(!f.empty()&&find(plusui::stash.begin(),plusui::stash.end(),f)==plusui::stash.end())plusui::toggleStash(f);
+            set(query);
+        });
+        for(auto& f:plusui::stash)if(lower(f).find(arg)!=Str::npos)fileRow(f,true);
+    }else if(q==L"recent"){
+        begin();add(L"Recent files",L"Loading…");
+        if(!test)background([id=revision.load(),to=bar]{
+            vector<Suggestion> list;recentWindows(list);
+            post(to,[=]{if(!active||revision.load()!=id)return;rows.clear();for(auto& s:list)fileRow(s.path,find(plusui::stash.begin(),plusui::stash.end(),s.path)!=plusui::stash.end());if(rows.empty())add(L"No recent files",L"Windows");drawPanel();});
+        });
+    }else if(q==L"wifi"||q==L"audio"||q==L"bluetooth"){
+        begin();add(q,L"Open controls",[=]{showPanel(q==L"wifi"?WIFI_LIST:q==L"audio"?MIX:BT_LIST);});
+    }else if(q==L"pin screenshot"){begin();add(L"Pin screenshot",L"Select an area  ·  Wheel to zoom  ·  Right-click to close",[]{plusui::action(95);});}
+    else if(q==L"undo"){begin();add(L"Undo removal",L"Restore the last pin or widget",[]{plusui::undoLast();set(L"");});}
+    else if(q==L"cancel"&&(explicitCommand||plusui::due)){begin();add(L"Cancel timer",L"Stop the current Drift timer",[]{plusui::due=0;KillTimer(bar,104);set(L"");});}
+    else if((cmd==L"timer"||cmd==L"shutdown")&&duration(arg)){
+        begin();add(q,cmd==L"shutdown"?L"Ask before shutting down  ·  Type cancel to stop":L"Start timer  ·  Type cancel to stop",[=]{
+            if(plusui::due&&MessageBoxW(pop,L"Replace the active timer?",L"Drift",MB_YESNO)!=IDYES)return;
+            plusui::due=GetTickCount64()+duration(arg)*1000;plusui::shutdownDue=cmd==L"shutdown";SetTimer(bar,104,1000,nullptr);hidePanel();
+        });
+    }else if(cmd==L"weather"&&!arg.empty()){begin();add(arg,L"Check weather with Open-Meteo",[=]{weather(arg);});}
+    else if(cmd==L"translate"&&!arg.empty()){
+        begin();add(arg,L"Open Google Translate in your browser",[=]{
+            Str text=arg,lang;auto i=arg.rfind(L" to ");
+            if(i!=Str::npos){map<Str,Str> langs={{L"japanese",L"ja"},{L"english",L"en"},{L"indonesian",L"id"},{L"french",L"fr"},{L"spanish",L"es"},{L"german",L"de"},{L"chinese",L"zh-CN"},{L"korean",L"ko"}};
+                lang=langs[arg.substr(i+4)];if(!lang.empty())text.resize(i);}
+            hidePanel();run(L"https://translate.google.com/?sl=auto&tl="+(lang.empty()?Str(L"en"):lang)+L"&text="+encoded(text));
+        });
+    }else if(q==L"speedtest"){begin();add(L"Test download speed",L"Open fast.com",[]{hidePanel();run(L"https://fast.com/");});}
+    else if(cmd==L"uninstall"){
+        begin();
+        for(auto& a:apps)if(a.folded.find(L"bulk crap uninstaller")!=Str::npos||a.folded==L"bcuninstaller"){
+            add(a.name,L"Review installed programs in BCU",[id=a.item]{if(!id)return;hidePanel();SHELLEXECUTEINFOW s{sizeof(s)};s.fMask=SEE_MASK_IDLIST;s.lpIDList=id.get();s.nShow=SW_SHOWNORMAL;ShellExecuteExW(&s);});break;}
+        add(L"Installed apps",L"Windows Settings",[]{run(L"ms-settings:appsfeatures");});
+        add(L"Get Bulk Crap Uninstaller",L"bcuninstaller.com",[]{run(L"https://www.bcuninstaller.com/");});
+    }else if(cmd==L"kill"&&!arg.empty()){
+        begin();for(auto& a:items)if(!a.windows.empty()&&(lower(a.name).find(arg)!=Str::npos||lower(fs::path(a.key).stem().wstring())==arg))
+            add(a.name,L"Request window close…",[group=a.windows,name=a.name]{
+                if(MessageBoxW(pop,(L"Close windows for "+name+L"?").c_str(),L"Drift",MB_YESNO|MB_DEFBUTTON2)==IDYES)
+                    for(auto w:group)if(IsWindow(w))PostMessageW(w,WM_CLOSE,0,0);
+            });
+        if(rows.empty())add(L"No matching windows",arg);
+    }else if(q.size()==7&&q.front()==L'#'&&q.find_first_not_of(L"0123456789abcdef",1)==Str::npos){
+        begin();unsigned v=wcstoul(q.c_str()+1,nullptr,16);int r=v>>16,g=(v>>8)&255,b=v&255;
+        WORD h,s,l;ColorRGBToHLS(RGB(r,g,b),&h,&l,&s);
+        for(Str value:{L"rgb("+to_wstring(r)+L", "+to_wstring(g)+L", "+to_wstring(b)+L")",L"hsl("+to_wstring(h*360/240)+L", "+to_wstring(s*100/240)+L"%, "+to_wstring(l*100/240)+L"%)"})
+            add(value,L"Copy color",[value]{picker::copy(value);});
+    }else if(auto local=world(q);!local.empty()){begin();add(local,L"Your local time  ·  Copy",[local]{picker::copy(local);});}
+    else if(q.ends_with(L"%")&&q.rfind(L' ')!=Str::npos){
+        auto i=q.rfind(L' ');auto value=q.substr(i+1,q.size()-i-2);
+        if(i&&iswalpha(q[0])&&value.size()&&value.size()<=3&&value.find_first_not_of(L"0123456789")==Str::npos&&stoi(value)<=100){
+            begin();add(q,L"Set app volume",[=]{if(plusui::appVolume(q.substr(0,i),stoi(value)/100.f,false))hidePanel();else showPanel(MIX);});
+        }
+    }
+    return active;
+}
+}

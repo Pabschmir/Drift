@@ -72,7 +72,8 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
     auto& buttons=second?companion::hits : ::buttons;
     auto& slots=second?companion::icons : ::slots;
     auto& widgetBoxes=second?companion::boxes : ::widgetBoxes;
-    auto& layout=second?opt.secondWidgets:opt.widgets;
+    auto layout=second?opt.secondWidgets:opt.widgets;
+    if(plusui::peek)for(int id:{int(ui::Wireless),int(ui::Monitor),int(ui::WifiButton),int(ui::BluetoothButton),int(ui::Volume),int(ui::Bell),int(ui::Controls),int(ui::Clock)})if(!layout.zone[id])layout.zone[id]=3;
     auto& trayCenter=second?companion::center : ::trayCenter;
     auto& trayTotal=second?companion::total : ::trayTotal;
     auto& trayCapacity=second?companion::capacity : ::trayCapacity;
@@ -160,10 +161,12 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
     glide::pinTarget(p,second,true);
 }
 void renderBar(Paint& p,bool second){
+    p.light=plusui::adaptive&&plusui::light[second];
     auto& buttons=second?companion::hits : ::buttons;
     auto& slots=second?companion::icons : ::slots;
     auto& widgetBoxes=second?companion::boxes : ::widgetBoxes;
-    auto& layout=second?opt.secondWidgets:opt.widgets;
+    auto layout=second?opt.secondWidgets:opt.widgets;
+    if(plusui::peek)for(int id:{int(ui::Wireless),int(ui::Monitor),int(ui::WifiButton),int(ui::BluetoothButton),int(ui::Volume),int(ui::Bell),int(ui::Controls),int(ui::Clock)})if(!layout.zone[id])layout.zone[id]=3;
     auto& trayCenter=second?companion::center : ::trayCenter;
     auto& trayTotal=second?companion::total : ::trayTotal;
     auto& trayCapacity=second?companion::capacity : ::trayCapacity;

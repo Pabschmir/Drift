@@ -11,7 +11,10 @@ void newInstance(const Item& item){
     auto actual=item.hwnd?windowExe(item.hwnd):item.path;
     auto exe=dockKey(actual);
     if(exe.ends_with(L"\\systemsettings.exe")){run(L"ms-settings:");return;}
-    if(exe.ends_with(L"\\explorer.exe")){run(L"shell:MyComputerFolder");return;}
+    if(exe.ends_with(L"\\explorer.exe")||item.key.ends_with(L"\\explorer.exe")){
+        wchar_t root[MAX_PATH]{};GetWindowsDirectoryW(root,MAX_PATH);
+        ShellExecuteW(nullptr,L"open",(Str(root)+L"\\explorer.exe").c_str(),L"/n,::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",nullptr,SW_SHOWNORMAL);return;
+    }
     // Honor shortcut arguments and let each app apply its own single-instance policy.
     if(dockKey(item.path).ends_with(L".lnk")){run(item.path);return;}
     Str args;
@@ -73,6 +76,10 @@ void menu(int index,int tool){
     if(index>=int(items.size()))return;
     if(index>=0)menuItem=items[index];
     if(index!=-2&&tool<0)offerStart();
+    if(index<0&&tool<0){
+        if(!plusui::undo.empty())option(71,L"Undo removal");
+        option(72,L"File stash");option(73,L"Pin a screenshot");
+    }
     if(index>=0&&widgetIndex(menuItem.path)>=0){
         option(13,L"Open "+menuItem.name);option(32,L"Add separator after");separator();option(11,L"Unpin widget");
         finishCommands();showPanel(COMMANDS);return;

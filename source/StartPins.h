@@ -194,7 +194,15 @@ void pinMenu(int i){
         movePage(i,page);savePins();selectPage(page,i);return;
     }
     if(folder&&!choice){newFolder(i);return;}
-    if(folder||choice==0)ungroup(i);
+    if(folder||choice==0){
+        auto removed=pinned[i];
+        if(!folder)plusui::push([removed,i]{
+            if(none_of(pinned.begin(),pinned.end(),[&](auto& e){return e.target==removed.target&&e.parent==removed.parent;})){
+                pinned.insert(pinned.begin()+min(i,int(pinned.size())),removed);changedPins();
+            }
+        });
+        ungroup(i);
+    }
     else if(!pinFolder.empty())pinned[i].parent=rootFor(category);
     else combine(i,targets[choice-1]);
     changedPins();

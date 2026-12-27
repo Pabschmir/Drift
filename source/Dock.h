@@ -197,6 +197,7 @@ vector<Sprite> sprites;
 float ease(float a,float b,float k){return a+(b-a)*(1-powf(1-clamp(k,0.f,1.f),3));}
 Ptr<IDCompositionAnimation> tween(float a,float b,float duration=.098f){
     Ptr<IDCompositionAnimation> anim;check(comp->CreateAnimation(&anim));
+    if(!motion::enabled){a=b;duration=.001f;}else duration*=100.f/plusui::speed;
     float v=(b-a)/duration;
     check(anim->AddCubic(0,a,3*v,-3*v/duration,v/(duration*duration)));
     check(anim->End(duration,b));return anim;
@@ -245,6 +246,7 @@ int dockIndex(float x){
     return idx;
 }
 void shelfBackground(Paint& p){
+    p.light=plusui::adaptive&&plusui::light[0];
     p.glass(1,28,shelfWidth-2,49,14,tint());
 
 

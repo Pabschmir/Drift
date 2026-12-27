@@ -26,8 +26,13 @@ void trayUnavailable(const TrayItem& item,bool right){
 void position();
 #include "Menus.h"
 #include "DockDrop.h"
+#include "DesktopTools.h"
+#include "ExperienceSettings.h"
 void dispatch(int id){
     Item item=menuItem;int tool=menuTool;++menuSerial;hidePanel();
+    if(id==71){plusui::undoLast();return;}
+    if(id==72){plusui::openHub(L"stash ");return;}
+    if(id==73){utility::scan::begin(true);return;}
     if(id>=500){
         if(id-500<int(jumpTasks.size()))jumps::invoke(jumpTasks[id-500],item);
         return;
@@ -127,6 +132,8 @@ void dispatch(int id){
     if(id==11){
         if(item.pinned){
             for(int i=int(pins.size())-1;i>=0;--i)if(pinKey(pins[i])==item.key){
+                auto path=pins[i];int at=shelfOrder.index(i);
+                plusui::push([path,at]{if(placeDockPin(path,at))completeDockEdit();});
                 shelfOrder.remove(i);pins.erase(pins.begin()+i);
             }
         }else if(pins.size()<shelfui::maxPins)pins.push_back(item.path);
@@ -357,9 +364,16 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             if(msg==WM_RBUTTONUP||id==OPTIONS){
                 editingSecond=true;companion::invoking=true;openPrefs(1);companion::invoking=false;return 0;
             }
-            if(id==EMPTY)hidePanel();
+            if(id==EMPTY){hidePanel();if(msg==WM_LBUTTONDBLCLK)sendKey('D',true);}
             else startDrag(w,id,widget,i>=0&&i<int(companion::icons.size())?companion::icons[i]:TrayItem{});
             return 0;
+        }
+        if(msg==WM_MBUTTONUP&&companion::hit(along)==SOUND){plusui::cycleAudio();return 0;}
+        if(msg==WM_MOUSEWHEEL){
+            POINT pt{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&pt);
+            if(companion::hit(int((companion::side()?pt.y:pt.x)/companion::scale))==SOUND){
+                Channel a{};a.read();a.level(a.volume+(GET_WHEEL_DELTA_WPARAM(wp)>0?.02f:-.02f));return 0;
+            }
         }
         if(msg==WM_MOUSEWHEEL&&trayExpanded){
             auto& first=companion::first;
@@ -377,7 +391,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
     }
     if(w==bar)x=int((barSide()?GET_Y_LPARAM(lp):GET_X_LPARAM(lp))/(dpi*barFactor()));
     if(w==dock)x=int((dockSide()?GET_Y_LPARAM(lp):GET_X_LPARAM(lp))/(dpi*dockFactor()));
-    if(w==pop&&inMenu&&launcher::menuPaint(msg,lp))return TRUE;
+
     if(w==pop&&panel==START_APPS){
 
         int bodyY=y-launcher::header;
@@ -471,7 +485,11 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             }else hidePanel();
         }
         return 0;
+    case WM_CHAR:
+        if(w==pop&&panel==PREFS){prefCharacter(wchar_t(wp));return 0;}
+        break;
     case WM_KEYDOWN:
+        if(w==pop&&panel==PREFS&&prefKey(wp))return 0;
         if(wp==VK_ESCAPE&&press.owner){endDrop(true);return 0;}
         if(w==pop&&wp==VK_ESCAPE&&panel==CENTER&&center::editing){if(center::gallery)center::toggleGallery();else{center::reset();drawPanel();}return 0;}
         if(w==pop&&wp==VK_ESCAPE&&folderMenu>=0){folderMenu=-1;drawPanel();}
@@ -552,11 +570,12 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(w==pop&&lightDraft>=0){int value=lightDraft;lightDraft=-1;if(GetCapture()==pop)ReleaseCapture();if(msg==WM_LBUTTONUP)brightness(value);drawPanel();return 0;}
         if(w==pop&&drag>=0){drag=-1;if(GetCapture()==pop)ReleaseCapture();}return 0;
-    case WM_MBUTTONUP:if(w==dock){int n=dockIndex(x);if(n>=0&&items[n].kind==APP){auto item=items[n];hidePanel();newInstance(item);}return 0;}if(w==bar&&hitBar(x)==ARROW){hidePanel();activateTray({});return 0;}if(w==bar&&hitBar(x)==SOUND){Channel a{};a.read();a.toggle();}return 0;
+    case WM_MBUTTONUP:if(w==dock){int n=dockIndex(x);if(n>=0&&items[n].kind==APP){auto item=items[n];hidePanel();newInstance(item);}return 0;}if(w==bar&&hitBar(x)==ARROW){hidePanel();activateTray({});return 0;}if(w==bar&&hitBar(x)==SOUND){if(GetKeyState(VK_SHIFT)&0x8000){Channel a{};a.read();a.toggle();}else plusui::cycleAudio();}return 0;
     case WM_MOUSEWHEEL:{
         POINT pt{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&pt);
         if(w==bar&&barSide())swap(pt.x,pt.y);
         int step=GET_WHEEL_DELTA_WPARAM(wp)>0?1:-1;
+        if(w==dock){plusui::wheelApp(dockIndex(int(logicalDock(pt).x/(dpi*dockFactor()))),step,wp&MK_CONTROL);return 0;}
         if(w==bar&&trayExpanded&&(hitBar(pt.x/(dpi*barFactor()))==ARROW||hitBar(pt.x/(dpi*barFactor()))>=PIN0)){hideTip();trayFirst=clamp(trayFirst-step,0,max(0,trayTotal-trayCapacity));drawBar();}
         if(w==pop&&panel==CENTER){center::hover(-1);center::scroll=clamp(center::scroll-step*56,0,center::extent());drawPanel();return 0;}
         if(w==pop&&panel==COMMANDS){scrollMenu(-step*87);return 0;}
@@ -566,7 +585,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(w==pop&&panel==MIX&&drag<0){mixerScroll(step);drawPanel();}
         if(w==pop&&panel==INBOX){scrollNotices=clamp(scrollNotices-step,0,(int)alerts.size()-noticeRows());drawPanel();}
         if(w==pop&&panel==TRAY){trayScroll=clamp(trayScroll-step,0,(int)tray.size()-trayRows());drawPanel();}
-        if(w==pop&&panel==PREFS){pageScroll-=step*2;drawPanel();}
+        if(w==pop&&panel==PREFS){pageScroll-=step*2;settingsHover=-1;drawPanel();}
         if(w==pop&&panel==CALENDAR){
             if(pt.y>=350*(companion::opened?companion::popupScale:dpi)&&(!opt.calendar.empty()||opt.holidays))agendaScroll-=step;
             else{monthDelta=clamp(monthDelta-step,-1200,1200);chosenDay=agendaScroll=0;}
@@ -612,11 +631,17 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         break;
     case WM_SETTINGCHANGE:case WM_DISPLAYCHANGE:case WM_DPICHANGED:
         if(w==bar&&msg==WM_DISPLAYCHANGE)crosshair::sync();
-        if(w==bar&&msg==WM_SETTINGCHANGE)motion::preferences();
+        if(w==bar&&msg==WM_SETTINGCHANGE){motion::preferences();if(wp==SPI_SETDESKWALLPAPER)SetTimer(bar,102,1000,nullptr);}
         if(w==bar&&!inMenu&&!placing&&!test&&msg!=WM_SETTINGCHANGE)SetTimer(bar,4,180,nullptr);break;
     case WM_TIMECHANGE:case WM_POWERBROADCAST:
         if(w==bar&&!test){clockTimer();powerInfo();drawBar();drawPanel();}break;
     case WM_TIMER:
+        if(w==bar&&wp==101){plusui::previewZone(!IsWindow(plusui::moving)||!(GetAsyncKeyState(VK_LBUTTON)&0x8000));return 0;}
+        if(w==bar&&wp==102){KillTimer(bar,102);plusui::sampleGlass();return 0;}
+        if(w==bar&&wp==103){KillTimer(bar,103);if(plusui::updates)plusui::checkUpdate(false);return 0;}
+        if(w==bar&&wp==104){plusui::alarm();return 0;}
+        if(w==bar&&wp==105){bool peek=(GetAsyncKeyState(VK_RMENU)&0x8000)&&!fullscreen;
+            if(peek!=plusui::peek){plusui::peek=peek;drawBar();}return 0;}
         if(w==pop&&wp==96){
             KillTimer(pop,96);if(panel==CENTER&&center::gallery)drawPanel();return 0;
         }
@@ -653,8 +678,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(wp==58&&w==pop){KillTimer(pop,58);folderHint();}
         if(wp==64&&w==bar){recorder::refresh();return 0;}
+        if(w==bar&&plusui::game&&fullscreen&&(wp==44||wp==54||wp==57||wp==56||wp==45||wp==48))return 0;
         if(wp==59){
-            utility::pulse();
+            utility::pulse();if(plusui::game&&fullscreen)return 0;
             if(desktops::refresh())drawBar();
             if(opt.seconds&&opt.widgets.zone[ui::Clock])drawBar();
             else if(companion::display&&opt.secondSeconds&&opt.secondWidgets.zone[ui::Clock]){companion::draw();check(comp->Commit());}
@@ -738,7 +764,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     }
     if(!test){once=CreateMutexW(nullptr,FALSE,L"Local\\Drift-Desktop-01");if(GetLastError()==ERROR_ALREADY_EXISTS)return 0;}
     try{
-        initGraphics();loadLayout();if(!test)startArt=readStartArt(opt.startImage);motion::preferences();desktops::refresh();
+        initGraphics();loadLayout();if(!test)plusui::settingsIO(false);if(!test)startArt=readStartArt(opt.startImage);motion::preferences();desktops::refresh();
         WNDCLASS wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=cls;
         wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.style=CS_DBLCLKS;
@@ -775,6 +801,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             ShowWindow(bar,SW_SHOWNOACTIVATE);ShowWindow(dock,SW_SHOWNOACTIVATE);
             clockTimer();watchBin();refreshBin();syncTrack();scanTray();connectNotices(hasIdentity()&&!askedBefore&&!notifyPaused);
             loadTaskbarPreference();
+            SetTimer(bar,102,2500,nullptr);SetTimer(bar,103,18000,nullptr);SetTimer(bar,105,180,nullptr);
+            plusui::snapHook=SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART,EVENT_SYSTEM_MOVESIZEEND,nullptr,plusui::dragWindow,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             reloadSchedule();syncHolidays();getWeather();if(opt.visible(ui::WifiButton)||opt.visible(ui::BluetoothButton))radios();localData();samplePC();
             SetTimer(bar,64,350,nullptr);
             SetTimer(bar,59,1000,nullptr);SetTimer(bar,57,2000,nullptr);SetTimer(bar,54,5000,nullptr);SetTimer(bar,44,3000,nullptr);SetTimer(bar,45,60000,nullptr);SetTimer(bar,48,1800000,nullptr);
@@ -782,6 +810,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             auto b=SetWinEventHook(EVENT_OBJECT_DESTROY,EVENT_OBJECT_HIDE,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             auto c=SetWinEventHook(EVENT_OBJECT_NAMECHANGE,EVENT_OBJECT_NAMECHANGE,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             refresh();MSG m;while(GetMessage(&m,nullptr,0,0)>0){if(utility::padKey(m))continue;TranslateMessage(&m);DispatchMessage(&m);}
+            if(plusui::snapHook)UnhookWinEvent(plusui::snapHook);
             if(a)UnhookWinEvent(a);if(b)UnhookWinEvent(b);if(c)UnhookWinEvent(c);
         }
     }catch(HRESULT e){failure=e;}catch(...){failure=E_FAIL;}

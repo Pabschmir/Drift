@@ -52,7 +52,7 @@ void dockClick(Item item){
     }
     hidePanel();
     if(item.kind==BIN){run(L"shell:RecycleBinFolder");return;}
-    if(item.windows.empty()){newInstance(item);return;}
+    if(item.windows.empty()||(GetKeyState(VK_SHIFT)&0x8000)||(plusui::explorerNew&&item.key.ends_with(L"\\explorer.exe"))){newInstance(item);return;}
     if(auto w=preferredWindow(item)){
         if(item.windows.size()==1&&GetForegroundWindow()==w&&!IsIconic(w))ShowWindowAsync(w,SW_MINIMIZE);
         else focusDockWindow(w);
@@ -192,7 +192,7 @@ vector<Str> shortcutDrop(IDataObject* object){
         UINT n=DragQueryFileW(h,0xffffffff,nullptr,0);
         if(n<=12)for(UINT i=0;i<n;i++){
             wchar_t path[4096]{};UINT count=DragQueryFileW(h,i,path,int(size(path)));
-            if(!count||count>=size(path)-1||!shelfui::dropFile(path)){paths.clear();break;}
+            if(!count||count>=size(path)-1||!shelfui::localPath(path)){paths.clear();break;}
             paths.emplace_back(path);
         }
     }
@@ -220,7 +220,7 @@ struct DockTarget final: IDropTarget {
         hidePreview();reveal();paths=host==dock?shortcutDrop(data):vector<Str>{};
         return DragOver(keys,pt,effect);
     }
-    HRESULT STDMETHODCALLTYPE DragOver(DWORD,POINTL pt,DWORD* effect) override{
+    HRESULT STDMETHODCALLTYPE DragOver(DWORD keys,POINTL pt,DWORD* effect) override{
         if(host!=dock||closing){*effect=DROPEFFECT_NONE;return S_OK;}
         int n=slotAt(pt);
         if(n!=over){
@@ -230,18 +230,33 @@ struct DockTarget final: IDropTarget {
             }
             markDrop(paths.empty()?-1:n);
         }
-        if(paths.empty()||(n>=0&&items[n].kind==BIN))*effect=DROPEFFECT_NONE;
+        if(paths.empty()||(n>=0&&items[n].kind==BIN)||(!(keys&MK_SHIFT)&&!canOpen(n)&&!all_of(paths.begin(),paths.end(),shelfui::dropFile)))*effect=DROPEFFECT_NONE;
         else *effect=(*effect&DROPEFFECT_LINK)?DROPEFFECT_LINK:(*effect&DROPEFFECT_COPY);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE DragLeave() override{
         KillTimer(bar,51);raiseTarget=nullptr;markDrop(-1);paths.clear();over=-2;return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE Drop(IDataObject*,DWORD,POINTL pt,DWORD* effect) override{
-        int n=slotAt(pt);auto files=paths;DragLeave();
+    bool canOpen(int n){
+        return n>=0&&n<int(items.size())&&items[n].kind==APP&&
+            all_of(paths.begin(),paths.end(),shelfui::safeDocument)&&
+            (lower(items[n].path).ends_with(L".exe")||lower(items[n].path).ends_with(L".lnk"));
+    }
+    HRESULT STDMETHODCALLTYPE Drop(IDataObject*,DWORD keys,POINTL pt,DWORD* effect) override{
+        int n=slotAt(pt);bool open=canOpen(n);auto files=paths;DragLeave();
         DWORD operation=(*effect&DROPEFFECT_LINK)?DROPEFFECT_LINK:(*effect&DROPEFFECT_COPY);
         bool changed=false;
         if(operation&&host==dock&&!closing){
+            if(keys&MK_SHIFT){
+                for(auto& path:files)if(find(plusui::stash.begin(),plusui::stash.end(),path)==plusui::stash.end())plusui::toggleStash(path);
+                *effect=operation;post(bar,[]{plusui::openHub(L"stash ");});return S_OK;
+            }
+            if(open){
+                Str args;
+                for(auto& path:files)args+=L"\""+path+L"\" ";
+                *effect=(INT_PTR)ShellExecuteW(nullptr,L"open",items[n].path.c_str(),args.c_str(),nullptr,SW_SHOWNORMAL)>32?operation:0;return S_OK;
+            }
+            if(!all_of(files.begin(),files.end(),shelfui::dropFile)){*effect=0;return S_OK;}
             bool folder=n>=0&&items[n].kind==FOLDER;
             if(!folder&&n>=0&&items[n].kind==BIN)operation=0;
             if(!folder&&n>=0)n=min(n,int(shelfOrder.ids.size()));

@@ -20,13 +20,13 @@ bool previewable(const Str& path){
     static const set<Str> types={L".jpg",L".jpeg",L".png",L".bmp",L".gif",L".webp",L".avif",L".heic",L".tiff",L".tif",L".mp4",L".m4v",L".mov",L".wmv",L".avi",L".mpg",L".mkv",L".webm"};
     return types.contains(lower(PathFindExtensionW(path.c_str())));
 }
-Art thumbnail(const Str& path){
+Art thumbnail(const Str& path,int size=96){
     auto attr=GetFileAttributesW(path.c_str());
     if(attr==INVALID_FILE_ATTRIBUTES||(attr&(FILE_ATTRIBUTE_OFFLINE|FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)))return {};
     Ptr<IShellItemImageFactory> source;
     if(FAILED(SHCreateItemFromParsingName(path.c_str(),nullptr,IID_PPV_ARGS(&source))))return {};
     HBITMAP bitmap=nullptr;
-    if(FAILED(source->GetImage({96,96},SIIGBF_THUMBNAILONLY,&bitmap))||!bitmap)return {};
+    if(FAILED(source->GetImage({size,size},SIIGBF_THUMBNAILONLY,&bitmap))||!bitmap)return {};
     Ptr<IWICImagingFactory> f;Ptr<IWICBitmap> bmp;Art result;
     if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&f)))&&
        SUCCEEDED(f->CreateBitmapFromHBITMAP(bitmap,nullptr,WICBitmapIgnoreAlpha,&bmp)))result=fromWic(bmp.Get());
