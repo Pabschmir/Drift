@@ -2,7 +2,13 @@
 
 A customizable desktop bar and app dock for **Windows 11**. Group your apps, preview open windows and control music, audio and devices from the desktop.
 
-**[Download Drift 0.7.0 for Windows 11](https://github.com/Pabschmir/Drift/raw/refs/heads/main/Drift-0.7.0-Preview.zip)** · Preview · Portable ZIP · 1.8 MB
+**[Download Drift Setup for Windows 11](https://github.com/Pabschmir/Drift/releases/download/v0.9.0/Drift-Setup.exe)** · [Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.9.0) · 0.9.0 preview · x64 and ARM64
+
+## Install or update
+
+Run **Drift-Setup.exe** to install Drift for your Windows account. The installer chooses the right version for your processor and adds Drift to Start. To update, use **Drift Settings → General → Get Drift updates**, download the current installer here and run it again. Updates restart Drift and keep the installed copy’s preferences and pins.
+
+Moving from a portable ZIP? Turn off its sign-in option and quit that copy first. To migrate its layout, close the newly installed app, back up any existing preferences, then copy your old `Drift.ini` to `%LOCALAPPDATA%\Programs\Drift` and reopen Drift.
 
 [Features](#features) · [Requirements](#requirements) · [Quick start](#quick-start) · [OBS setup](#record-with-obs-studio) · [Feedback](#feedback)
 
@@ -11,6 +17,9 @@ A customizable desktop bar and app dock for **Windows 11**. Group your apps, pre
 | Feature | What you can do |
 | --- | --- |
 | **App dock** | Group apps with folders and separators. Hover to preview, switch or close windows. A divider separates unpinned apps while they run. |
+| **Start menu** | Right-click the dock and choose **Add Start menu**. Drag between tiles to reorder, drop an app onto another to group them, or drop on a page tab to move. Choose 4–10 columns in General settings. |
+| **Launcher search** | Find apps and files, filter with `ext:mp4` or a drive letter, calculate and convert units, or open websites. |
+| **Weather** | Hover for the next few hours or click for the five-day forecast. |
 | **Desktop bar** | Drag widgets into place. Choose a screen edge for the bar and dock independently. Click the virtual desktop name to open Task View. |
 | **Second monitor** | Give the second bar its own size, position, clock and widget layout. |
 | **System tray** | Pin frequently used icons, open native app menus and choose a compact scrolling tray or an expanded view. |
@@ -23,24 +32,19 @@ A customizable desktop bar and app dock for **Windows 11**. Group your apps, pre
 
 ## Requirements
 
-You need **Windows 11** and a writable folder. The ZIP includes both builds. Find your **System type** in **Settings → System → About**.
+Windows 11 on Intel, AMD or ARM64. Embedded web results use Microsoft Edge WebView2. Screen text recognition uses installed Windows OCR languages. OBS Studio is optional for recording.
 
-| Your PC | File to run |
-| --- | --- |
-| Intel or AMD, x64 | `Drift-x64.exe` |
-| Windows on ARM, including Snapdragon | `Drift-arm64.exe` |
-
-Drift runs without an installer, Windhawk or EarTrumpet. OBS Studio is only needed for recording.
+**Privacy** — Last visited shows local Zen browser history by default. Select **Settings → General → Start suggestions → Off** to hide it. Search can scan local and removable drives. Web searches send queries to Google. Currency conversions use Frankfurter reference rates.
 
 - **Online features** use [Open-Meteo](https://open-meteo.com/) for weather and [APIHariLibur](https://github.com/guangrei/APIHariLibur_V2) for Indonesian holidays. Both are optional.
 - **Device controls** depend on your hardware and drivers. Some wireless receivers need [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) for battery readings. Support for Night light and Do not disturb varies by Windows version.
 
 > [!IMPORTANT]
-> This portable preview is unsigned, so Windows may display a warning. Windows notification sync and unread badges require a separately registered build and are unavailable in this ZIP.
+> This preview is unsigned, so Windows may display a warning. Windows notification sync and unread badges require a separately registered build and are unavailable in this installer.
 
 ## Quick start
 
-1. Extract the entire ZIP to a new folder and run the executable for your PC.
+1. Run the installer above or launch Drift from Windows Start.
 2. Click the **three strokes** at the top left for Settings. Move the pointer to the bottom edge to reveal the dock.
 3. Drag apps into your preferred order. Right-click for folders and separators. Hold **Ctrl** and drag an app onto a folder to add a shortcut.
 4. Click the **sliders** on the bar to open Control Center. Click the **pencil** to add controls, drag to reorder or click a tile to resize or remove it.
@@ -69,14 +73,12 @@ Drift creates separate OBS scene collections with a local Lua script for the sto
 <details>
 <summary><strong>Update, remove or verify Drift</strong></summary>
 
-**To update**, disable **Launch at sign-in** if enabled and quit Drift. Extract the new ZIP into a fresh folder. Copy your old `Drift.ini` into it before launching to keep your layout, then re-enable sign-in if desired.
+**To remove Drift**, use Windows Settings → Apps → Installed apps → Drift → Uninstall. Preferences remain in `%LOCALAPPDATA%\Programs\Drift`. If you used recording, remove the Drift scene collections in OBS, close OBS and delete `%APPDATA%\obs-studio\drift-record-v1.lua`.
 
-**To remove Drift**, disable **Launch at sign-in**, quit Drift and delete the extracted folder. If you used recording, remove the Drift scene collections in OBS, close OBS and delete `%APPDATA%\obs-studio\drift-record-v1.lua`.
-
-**SHA-256 for Drift-0.7.0-Preview.zip**
+**SHA-256 for Drift-Setup.exe**
 
 ```text
-ad9327322ba93fbf18abcb2b7a7aed8834b39f350eab7e63b86bcbadf498c42f
+f57d38de899205c9a09371f9cc7bf4cc137b4027f471c94bcff2853050ffe335
 ```
 
 </details>
