@@ -1,0 +1,214 @@
+// Drift | native Windows desktop prototype
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#define _WIN32_WINNT 0x0A00
+#include <winsock2.h>
+#include <windows.h>
+#include "WebView2.h"
+#include "BrowserIds.h"
+#include <functional>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <netioapi.h>
+#include <ctime>
+#include <setupapi.h>
+#include <cfgmgr32.h>
+#include <pdh.h>
+#include <winhttp.h>
+#include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.Data.Xml.Dom.h>
+#include <windowsx.h>
+#include <shellapi.h>
+#include <shlwapi.h>
+#include <commdlg.h>
+#include <dwmapi.h>
+#include <d3d11.h>
+#include <d2d1_1.h>
+#include <dcomp.h>
+#include <dwrite.h>
+#include <wincodec.h>
+#include <mmdeviceapi.h>
+#include <devicetopology.h>
+#include <audiopolicy.h>
+#include <audioclient.h>
+#include <psapi.h>
+#include <endpointvolume.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <string>
+#include <vector>
+#include <cmath>
+#include <cstdio>
+#include <utility>
+#include <thread>
+#include <atomic>
+#include <mutex>
+#include <condition_variable>
+#include <deque>
+#include <memory>
+#include <set>
+#include <tlhelp32.h>
+#include <uiautomation.h>
+#include <shlobj.h>
+#include <propsys.h>
+#include <propvarutil.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.Composition.h>
+#include <winrt/Windows.UI.Composition.Desktop.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.UI.Notifications.h>
+#include <winrt/Windows.UI.Notifications.Management.h>
+#include <winrt/Windows.Media.h>
+#include <winrt/Windows.Media.Control.h>
+#include <winrt/Windows.Devices.Radios.h>
+#include <winrt/Windows.Devices.Enumeration.h>
+#include <winrt/Windows.Devices.Bluetooth.h>
+#include <winrt/Windows.ApplicationModel.h>
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.Networking.Connectivity.h>
+#include <wlanapi.h>
+#include <map>
+using namespace std;
+using Microsoft::WRL::ComPtr;
+template<class T> using Ptr=ComPtr<T>;
+using Str=wstring;
+const wchar_t* cls=L"Drift.NativePreview.01";
+constexpr UINT REFRESH=WM_APP+1, APPBAR=WM_APP+2, AUDIO=WM_APP+3;
+float dpi=1;
+int px(float x){return lround(x*dpi);}
+int barWidth,screenW,screenH,top,bottom,zoom=150;
+bool test=false,barRegistered=false,placing=false,closing=false,inMenu=false,fullscreen=false,centerClock=false,lowDock=false;
+HWND bar,dock,pop;
+Str settings;
+void check(HRESULT h){if(FAILED(h))throw h;}
+Ptr<ID3D11Device> gpu;
+Ptr<ID2D1Device> d2;
+Ptr<IDCompositionDesktopDevice> comp;
+Ptr<IDWriteFactory> dw;
+Ptr<IWICImagingFactory> wic;
+void initGraphics(){
+    auto create=[](D3D_DRIVER_TYPE type){return D3D11CreateDevice(nullptr,type,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&gpu,nullptr,nullptr);};
+    if(FAILED(create(D3D_DRIVER_TYPE_HARDWARE)))check(create(D3D_DRIVER_TYPE_WARP));
+    Ptr<IDXGIDevice> dx; check(gpu.As(&dx));
+    Ptr<ID2D1Factory1> factory; check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf())); check(factory->CreateDevice(dx.Get(),&d2));
+    check(DCompositionCreateDevice2(d2.Get(),IID_PPV_ARGS(&comp)));
+    check(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(dw.GetAddressOf())));
+    check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&wic)));
+}
+constexpr UINT white=0xFAFAFA,dim=0xC3C3C3,accent=0xF3F3F3,slate=0x2B2B2B,night=0x161616;
+struct Paint{
+    ID2D1DeviceContext* dc;
+    Ptr<ID2D1SolidColorBrush> brush;
+    Paint(ID2D1DeviceContext* p):dc(p){check(dc->CreateSolidColorBrush(D2D1::ColorF(0u),&brush));}
+    ID2D1Brush* ink(UINT c,float alpha=1){brush->SetColor(D2D1::ColorF(c,alpha));return brush.Get();}
+    void box(float x,float y,float w,float h,float r,UINT c,float a=1,bool outline=false){
+        auto shape=D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),r,r);
+        if(outline)dc->DrawRoundedRectangle(shape,ink(c,a),1);
+        else dc->FillRoundedRectangle(shape,ink(c,a));
+    }
+    void glass(float x,float y,float w,float h,float r,float opacity){
+        D2D1_GRADIENT_STOP stops[]={
+            {0,D2D1::ColorF(0x303030u,opacity)},
+            {.54f,D2D1::ColorF(0x242424u,opacity)},
+            {1,D2D1::ColorF(0x101010u,opacity)}};
+        Ptr<ID2D1GradientStopCollection> colors;Ptr<ID2D1LinearGradientBrush> fade;
+        check(dc->CreateGradientStopCollection(stops,3,&colors));
+        check(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({x+w*.42f,y},{x+w*.58f,y+h}),colors.Get(),&fade));
+        dc->FillRoundedRectangle(D2D1::RoundedRect({x,y,x+w,y+h},r,r),fade.Get());
+        if(r>0)box(x,y,w,h,r,white,.115f*opacity,true);
+    }
+    void text(const Str& str,float x,float y,float w,float h,float size=13,UINT col=white,bool mid=false,bool bold=false,bool icon=false,bool right=false){
+        if(str.empty()||w<=0||h<=0)return;
+        using Key=tuple<float,bool,bool,bool,bool>;
+        static map<Key,Ptr<IDWriteTextFormat>> formats;
+        if(formats.size()>192)formats.clear();
+        auto& f=formats[{size,mid,bold,icon,right}];
+        if(!f){
+            check(dw->CreateTextFormat(icon?L"Segoe Fluent Icons":L"Segoe UI",nullptr,bold?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"en-US",&f));
+            f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            if(right)f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+            else if(mid)f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        }
+        using LayoutKey=tuple<Key,float,float,Str>;
+        static map<LayoutKey,Ptr<IDWriteTextLayout>> layouts;
+        if(layouts.size()>=512)layouts.clear();
+        auto& line=layouts[{{size,mid,bold,icon,right},w,h,str}];
+        if(!line)check(dw->CreateTextLayout(str.c_str(),UINT(str.size()),f.Get(),w,h,&line));
+        dc->DrawTextLayout({x,y},line.Get(),ink(col),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+    void aimMark(float x,float y,float size,UINT color=white){
+        float r=size*.35f;
+        dc->DrawEllipse(D2D1::Ellipse({x,y},r,r),ink(color),1.35f);
+        for(float d:{-1.f,1.f}){
+            dc->DrawLine({x+r*.62f*d,y},{x+size*.5f*d,y},ink(color),1.3f);
+            dc->DrawLine({x,y+r*.62f*d},{x,y+size*.5f*d},ink(color),1.3f);
+        }
+        dc->FillEllipse(D2D1::Ellipse({x,y},1.1f,1.1f),ink(color));
+    }
+    void glyph(wchar_t c,float x,float y,float size=16,UINT color=white){
+        text(Str(1,c),x-size,y-size,size*2,size*2,size,color,true,false,true);
+    }
+    void image(HICON ico,float x,float y,float size){
+        if(!ico)return;
+        Ptr<IWICBitmapSource> src; Ptr<IWICBitmap> bmp; Ptr<ID2D1Bitmap> data;
+        if(SUCCEEDED(wic->CreateBitmapFromHICON(ico,&bmp))&&
+           SUCCEEDED(WICConvertBitmapSource(GUID_WICPixelFormat32bppPBGRA,bmp.Get(),&src))&&
+           SUCCEEDED(dc->CreateBitmapFromWicBitmap(src.Get(),nullptr,&data))){
+            dc->DrawBitmap(data.Get(),D2D1::RectF(x,y,x+size,y+size),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        }else glyph(0xECAA,x+size/2,y+size/2,size*.8f,accent);
+    }
+};
+struct Layer{
+    Ptr<IDCompositionVisual2> visual;
+    Ptr<IDCompositionSurface> surface;
+    int width=0,height=0;
+    void init(){check(comp->CreateVisual(&visual));}
+    template<class F> void draw(float w,float h,F render,float factor=1){
+        int nw=ceil(w*dpi*factor),nh=ceil(h*dpi*factor);
+        if(!surface||nw!=width||nh!=height){
+            check(comp->CreateSurface(nw,nh,DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_ALPHA_MODE_PREMULTIPLIED,&surface));
+            check(visual->SetContent(surface.Get()));width=nw;height=nh;
+        }
+        Ptr<ID2D1DeviceContext> dc;POINT pt{};
+        check(surface->BeginDraw(nullptr,IID_PPV_ARGS(&dc),&pt));
+        dc->SetDpi(96,96);
+        dc->SetTransform(D2D1::Matrix3x2F(dpi*factor,0,0,dpi*factor,(float)pt.x,(float)pt.y));
+        dc->Clear(D2D1::ColorF(0u,0.f));dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        Paint p(dc.Get());render(p);
+        check(surface->EndDraw());
+    }
+};
+struct Panel: Layer{
+    Ptr<IDCompositionTarget> target;
+    void attach(HWND hwnd){
+        init();check(comp->CreateTargetForHwnd(hwnd,hwnd!=pop,&target));
+        check(target->SetRoot(visual.Get()));
+    }
+} strip,shelf,fly,tooltip;
+HWND tip=nullptr;
+Str processPath(DWORD pid){
+    HANDLE h=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+    if(!h)return {};
+    wchar_t name[2048];DWORD n=size(name);
+    Str result=QueryFullProcessImageNameW(h,0,name,&n)?name:L"";CloseHandle(h);return result;
+}
+Str label(Str path){
+    Str s=PathFindFileNameW(path.c_str());auto pos=s.rfind(L'.');if(pos!=Str::npos)s.resize(pos);
+    if(!_wcsicmp(s.c_str(),L"calc"))return L"Calculator";
+    if(!_wcsicmp(s.c_str(),L"cmd"))return L"Terminal";
+    if(!_wcsicmp(s.c_str(),L"Taskmgr"))return L"Task Mgr";
+    if(!s.empty())s[0]=towupper(s[0]);return s;
+}
+#include "Preferences.h"
+#include "ShellArt.h"
+#include "Motion.h"
+#include "Mixer.h"
+#include "Dock.h"
+#include "Services.h"
+#include "Edge.h"
+#include "System.h"
+#include "ShellControls.h"
+#include "Panels.h"
+#include "Host.h"

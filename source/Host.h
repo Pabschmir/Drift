@@ -1,0 +1,796 @@
+#include "Drag.h"
+UINT taskbarCreated=0;
+HANDLE once;
+void pickTarget(int target){
+    if(test||inMenu||target< -1||(target>=0&&!validGroup(target)))return;
+    Str file=chooseFile(L"Choose an app",L"Apps and shortcuts\0*.exe;*.lnk\0\0");
+    if(file.empty())return;
+    // Reacquire by index after the dialog's nested message loop. Do not retain
+    // vector references or destroy sprites in the initiating mouse callback.
+    post(bar,[target,file]{
+        if(target>=0&&!validGroup(target))return;
+        if(ui::putShortcut(target<0?pins:folders[target].apps,dockTarget(file),target<0?shelfui::maxPins:12)){
+            persist();rebuild(true);dockSides();
+        }
+        if(target>=0&&panel==TOOLS)drawPanel();
+        if(target>=0&&panel==NONE){activeFolder=target;reveal();showPanel(TOOLS);}
+    });
+}
+void trayUnavailable(const TrayItem& item,bool right){
+    if(closing||fullscreen||panel!=NONE)return;
+    // Never launch or switch to an app when its tray control cannot be reached.
+    showPanel(TRAY);
+    trayHint=item.path.empty()?L"Windows tray unavailable":compact(item.name,17)+(right?L" menu unavailable":L" icon unavailable");
+    drawPanel();
+}
+void position();
+#include "Menus.h"
+#include "DockDrop.h"
+void dispatch(int id){
+    Item item=menuItem;int tool=menuTool;++menuSerial;hidePanel();
+    if(id>=500){
+        if(id-500<int(jumpTasks.size()))jumps::invoke(jumpTasks[id-500],item);
+        return;
+    }
+    if(id==37){
+        resetCommands();
+        for(int i=0;i<int(size(widgetPins));i++)
+            if(find(pins.begin(),pins.end(),widgetPins[i].path)==pins.end())option(60+i,widgetPins[i].name);
+        if(commands.empty())option(0,L"All widgets pinned");
+        finishCommands();showPanel(COMMANDS);return;
+    }
+    if(id>=60&&id<60+int(size(widgetPins))){
+        if(placeDockPin(widgetPins[id-60].path,-1))completeDockEdit();
+        return;
+    }
+    if(id==35){if(placeDockPin(startTarget,0))completeDockEdit();return;}
+    if(id==36){showStart();return;}
+    if(id==32||id==33){
+        if(id==32){
+            int at=item.token<0?int(shelfOrder.ids.size()):shelfOrder.index(item.token)+1;
+            if(!shelfOrder.separate(at))return;
+        }else if(item.kind==DIVIDER&&item.token>=shelfui::Order::divider)shelfOrder.remove(item.token);
+        completeDockEdit();return;
+    }
+    if(id==30){
+        background([item,to=bar]{
+            bool shown=false;try{shown=jumps::shellMenu(item);}catch(...){}
+            if(!shown)post(to,[]{
+                if(!closing)MessageBoxW(bar,L"Explorer did not expose this app's taskbar menu. Available app tasks are shown directly in Drift.",L"Windows Jump List",MB_OK|MB_ICONINFORMATION);
+            });
+        });
+        return;
+    }
+    if(id==28){
+        for(HWND w:item.windows)if(matchesDockWindow(item,w))PostMessageW(w,WM_CLOSE,0,0);
+        return;
+    }
+    if(id==29){
+        if(test||!matchesDockWindow(item,item.hwnd))return;
+        Str msg=L"End the active task for "+item.name+L"? Unsaved work in this app could be lost.";
+        if(MessageBoxW(bar,msg.c_str(),L"End task",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)==IDYES&&matchesDockWindow(item,item.hwnd))
+        {
+            using EndFn=BOOL(WINAPI*)(HWND,BOOL,BOOL);
+            auto fn=(EndFn)GetProcAddress(GetModuleHandleW(L"user32.dll"),"EndTask");
+            if(!fn||!fn(item.hwnd,FALSE,TRUE))MessageBoxW(bar,L"Windows could not end this task.",L"Drift",MB_OK);
+        }
+        return;
+    }
+    if(id==25){if(preview){peek.app=item;mediaForPreview();previewAnchor=dockSpace()/2;showCards(0);SetTimer(bar,49,1800,nullptr);}return;}
+    if(id==18){openPrefs(0);return;}
+    if(id==19){run(sysFile(L"Taskmgr.exe"));return;}
+    if(id>=20&&id<=24){
+        if(id==23){newInstance(item);return;}
+        if(id==24){
+            auto args=(item.path==whatsAppTarget||item.path==spotifyTarget)?Str(L"shell:AppsFolder"):L"/select,\""+item.path+L"\"";
+            ShellExecuteW(nullptr,L"open",L"explorer.exe",args.c_str(),nullptr,SW_SHOWNORMAL);
+        }
+        if(!matchesDockWindow(item,item.hwnd))return;
+        if(id==20)focusDockWindow(item.hwnd);
+        if(id==21)ShowWindowAsync(item.hwnd,SW_MINIMIZE);
+        if(id==22)PostMessageW(item.hwnd,WM_CLOSE,0,0);
+        return;
+    }
+    if(id==13){launch(item);return;}
+    if(id==14){
+        if(test||item.kind!=BIN)return;
+        inMenu=true;
+        HRESULT status=SHEmptyRecycleBinW(bar,nullptr,0);
+        inMenu=false;
+        if(FAILED(status)&&status!=HRESULT_FROM_WIN32(ERROR_CANCELLED)&&status!=E_ABORT)
+            MessageBoxW(bar,L"The bin may be empty or Windows could not complete the operation.",L"Drift",MB_OK|MB_ICONINFORMATION);
+        refreshBin();return;
+    }
+    auto& tools=folderApps();
+    if(id==15||id==16){nameFolder(id==16);return;}
+    if(id==17&&folders.size()>1){
+        if(MessageBoxW(bar,L"Remove this folder from Drift? The apps will stay installed.",L"Remove folder",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
+        shelfOrder.remove(shelfui::Order::folder+activeFolder);
+        folders.erase(folders.begin()+activeFolder);activeFolder=0;
+    }
+    if(id==5){PostMessage(bar,WM_CLOSE,0,0);return;}
+    if(id==1||id==2){pickTarget(id==1?-1:activeFolder);return;}
+    if(id==3)centerClock=!centerClock;
+    if((id==10||id==34)&&tool>=0&&tool<(int)tools.size()){
+        auto path=tools[tool];
+        if(id==34){
+            NameDialog data{shortcutName(tool),true,L"Rename shortcut"};
+            if(inputName(data)){
+                auto& names=folders[activeFolder].aliases;
+                if(data.text==dockName(path))names.erase(path);else names[path]=data.text;
+                persist();
+            }
+            reveal();showPanel(TOOLS);return;
+        }
+        folders[activeFolder].aliases.erase(path);tools.erase(tools.begin()+tool);
+    }
+    if(id==11){
+        if(item.pinned){
+            for(int i=int(pins.size())-1;i>=0;--i)if(pinKey(pins[i])==item.key){
+                shelfOrder.remove(i);pins.erase(pins.begin()+i);
+            }
+        }else if(pins.size()<shelfui::maxPins)pins.push_back(item.path);
+    }
+    if(id==12){
+        resetCommands();
+        for(int i=0;i<(int)folders.size();i++){
+            auto& apps=folders[i].apps;
+            if(apps.size()<12&&find(apps.begin(),apps.end(),item.path)==apps.end()){
+                commands.push_back({40+i,folders[i].name,false,commandHeight});commandHeight+=29;
+            }
+        }
+        if(commands.empty()){MessageBoxW(bar,L"All folders are full or already contain this app.",L"Drift",MB_OK);return;}
+        finishCommands();showPanel(COMMANDS);return;
+    }
+    if(id>=40&&id<40+(int)folders.size()){activeFolder=id-40;ui::putShortcut(folderApps(),item.path);}
+    if(id>=100)zoom=id;
+    if(id){persist();position();}
+    PostMessage(bar,REFRESH,0,0);
+}
+void removeBar(){
+    if(barRegistered){
+        APPBARDATA ab{sizeof(ab)};ab.hWnd=bar;barRegistered=false;SHAppBarMessage(ABM_REMOVE,&ab);
+    }
+}
+void position(){
+    if(placing||closing||inMenu)return;
+    placing=true;bool keep=panel==TOOLS||panel==BT_LIST||panel==WIFI_LIST||panel==CENTER||panel==MIX||panel==PREFS;
+    if(!keep)hidePanel();
+    screenW=GetSystemMetrics(SM_CXSCREEN);screenH=GetSystemMetrics(SM_CYSCREEN);
+    dpi=GetDpiForSystem()/96.f;
+    RECT work{0,0,screenW,screenH};SystemParametersInfo(SPI_GETWORKAREA,0,&work,0);
+    const int thickness=barHeightPx();
+    RECT bounds{0,0,screenW,screenH};
+    auto fit=[&]{
+        if(opt.barEdge==ABE_LEFT)bounds.right=bounds.left+thickness;
+        if(opt.barEdge==ABE_RIGHT)bounds.left=bounds.right-thickness;
+        if(opt.barEdge==ABE_TOP)bounds.bottom=bounds.top+thickness;
+        if(opt.barEdge==ABE_BOTTOM)bounds.top=bounds.bottom-thickness;
+    };
+    fit();
+    if(!test){
+        APPBARDATA ab{sizeof(ab)};ab.hWnd=bar;ab.uCallbackMessage=APPBAR;ab.uEdge=opt.barEdge;
+        if(!barRegistered)barRegistered=SHAppBarMessage(ABM_NEW,&ab)!=0;
+        if(barRegistered){
+            ab.rc=bounds;
+            if(SHAppBarMessage(ABM_QUERYPOS,&ab)){bounds=ab.rc;fit();}
+            ab.rc=bounds;SHAppBarMessage(ABM_SETPOS,&ab);bounds=ab.rc;
+        }
+    }
+    desktopArea={0,0,screenW,screenH};
+    if(!replaceBar){
+        desktopArea.bottom=min(work.bottom,LONG(screenH-(lowDock?0:px(54))));
+    }
+    if(opt.barEdge==ABE_TOP)desktopArea.top=bounds.bottom;
+    if(opt.barEdge==ABE_BOTTOM)desktopArea.bottom=bounds.top;
+    if(opt.barEdge==ABE_LEFT)desktopArea.left=bounds.right;
+    if(opt.barEdge==ABE_RIGHT)desktopArea.right=bounds.left;
+    top=desktopArea.top-barHeightPx();bottom=desktopArea.bottom;
+    int width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
+    barWidth=ceil((barSide()?height:width)/(dpi*barFactor()));
+    SetWindowPos(bar,HWND_TOPMOST,bounds.left,bounds.top,width,height,SWP_NOACTIVATE);
+    companion::place();drawBar();rebuild(true);resetEdge();if(keep){popHeight=0;drawPanel();}placing=false;
+}
+void refresh(){
+    if(test||closing||inMenu)return;
+    companion::visibility();
+    HWND fg=GetForegroundWindow();
+    if(fg==pop||fg==bar||fg==dock)return;
+    RECT r{};GetWindowRect(fg,&r);
+    bool full=fg&&fg!=GetDesktopWindow()&&fg!=GetShellWindow()&&!IsZoomed(fg)&&r.left<=0&&r.top<=0&&r.bottom>=screenH&&r.right>=screenW;
+    wchar_t name[128]{};GetClassNameW(fg,name,size(name));
+    if(!wcscmp(name,L"WorkerW")||!wcscmp(name,L"Progman"))full=false;
+    if(full!=fullscreen){
+        fullscreen=full;if(full){if(!companion::opened)hidePanel();closeToast();}drawBar();
+        for(auto w:{bar,dock})ShowWindow(w,full?SW_HIDE:SW_SHOWNOACTIVATE);
+    }
+    if(!full){
+        if(!IsWindowVisible(bar))ShowWindow(bar,SW_SHOWNOACTIVATE);
+        if(!tucked&&!IsWindowVisible(dock))ShowWindow(dock,SW_SHOWNOACTIVATE);
+        rebuild();
+    }
+    if(!full)refreshTitle();
+    dockSides();
+    if(full)ShowWindow(edge,SW_HIDE);else if(IsWindowVisible(dock)&&tucked)ShowWindow(dock,SW_HIDE);
+    if(!full&&autoDock&&!IsWindowVisible(edge))resetEdge();
+}
+void CALLBACK windowEvent(HWINEVENTHOOK,DWORD event,HWND w,LONG object,LONG,DWORD,DWORD){
+    if(replaceBar&&event==EVENT_OBJECT_SHOW&&object==OBJID_WINDOW&&w&&w==explorerTaskbar()){
+        ShowWindowAsync(w,SW_HIDE);return;
+    }
+    if(w&&object==OBJID_WINDOW&&event==EVENT_OBJECT_SHOW){hideDuplicate(w);positionTrayPopup(w);}
+    if(w&&event==EVENT_SYSTEM_FOREGROUND)shelfui::remember(recentWindows,w);
+    if(event==EVENT_OBJECT_DESTROY)erase(recentWindows,w);
+    if(event==EVENT_OBJECT_NAMECHANGE&&w&&w==titleWindow&&object==OBJID_WINDOW&&opt.visible(ui::Foreground))SetTimer(bar,52,115,nullptr);
+    if(event==EVENT_OBJECT_NAMECHANGE&&w&&w==spotifyWindow&&object==OBJID_WINDOW){PostMessage(bar,SONG,0,0);return;}
+    if(w&&object==OBJID_WINDOW&&(event==EVENT_SYSTEM_FOREGROUND||event==EVENT_OBJECT_SHOW||event==EVENT_OBJECT_HIDE||event==EVENT_OBJECT_DESTROY)){
+        if(event!=EVENT_SYSTEM_FOREGROUND&&GetAncestor(w,GA_ROOT)!=w&&event!=EVENT_OBJECT_DESTROY)return;
+        if(event==EVENT_OBJECT_DESTROY&&none_of(items.begin(),items.end(),[&](auto& it){return it.owns(w);}))return;
+        PostMessage(bar,REFRESH,0,0);
+    }
+}
+void clockTimer(){
+    SYSTEMTIME now;GetLocalTime(&now);SetTimer(bar,1,60100-(now.wSecond*1000+now.wMilliseconds),nullptr);
+}
+// Separate blur surfaces keep the transparent magnification area clear.
+#include "RoundGlass.h"
+glass::Rounded popupClip;
+struct Frost {
+    HWND window=nullptr;
+    void sync(HWND front,bool isDock){
+        if(test||!front)return;
+        RECT r{};GetWindowRect(front,&r);
+        int width=r.right-r.left,height=r.bottom-r.top;
+        bool popup=front==pop;
+        if((!opt.opacity&&!popup)||(popup&&(panel==NONE||picker::active))||!IsWindowVisible(front)||width<3||height<3){
+            if(window)ShowWindow(window,SW_HIDE);
+            return;
+        }
+        if(isDock){
+            int offset=(opt.dockEdge==ABE_LEFT||opt.dockEdge==ABE_TOP)?dxp(1):dxp(28);
+            if(dockSide()){r.left+=offset;r.top+=dxp(1);width=dxp(49);height-=2*dxp(1);}
+            else{r.top+=offset;r.left+=dxp(1);height=dxp(49);width-=2*dxp(1);}
+        }
+        if(!window){
+            struct Accent{int state,flags;DWORD color;int animation;};
+            struct Data{int attribute;void* policy;size_t bytes;};
+            auto apply=reinterpret_cast<BOOL(WINAPI*)(HWND,Data*)>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetWindowCompositionAttribute"));
+            if(!apply)return;
+            WNDCLASSW wc{};wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"Drift.Frost";wc.lpfnWndProc=DefWindowProcW;
+            RegisterClassW(&wc);
+            window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_NOREDIRECTIONBITMAP|WS_EX_TRANSPARENT,wc.lpszClassName,L"",WS_POPUP,0,0,1,1,nullptr,nullptr,wc.hInstance,nullptr);
+            Accent policy{3,0,0,0};Data data{19,&policy,sizeof(policy)};
+            if(!window||(!isDock&&!popup&&!apply(window,&data))){destroy();return;}
+        }
+        if(isDock){
+            if(!glass::rounded.apply(window,width,height,14.f*dpi*dockFactor())){
+                ShowWindow(window,SW_HIDE);return;
+            }
+            auto shape=CreateRoundRectRgn(0,0,width+1,height+1,dxp(28),dxp(28));
+            if(!SetWindowRgn(window,shape,FALSE))DeleteObject(shape);
+        }
+        if(popup){
+            int inset=max(1,px(1));width-=2*inset;height-=2*inset;r.left+=inset;r.top+=inset;
+            float radius=(panel==START_APPS||panel==FORECAST?21:panel==PREFS?19:17)*(companion::opened?companion::popupScale:dpi);
+            if(!popupClip.apply(window,width,height,radius)){ShowWindow(window,SW_HIDE);return;}
+        }
+        SetWindowPos(window,front,r.left,r.top,width,height,SWP_SHOWWINDOW|SWP_NOACTIVATE);
+    }
+    void destroy(){if(window)DestroyWindow(window);window=nullptr;}
+} dockFrost,barFrost,popupFrost;
+void syncGlass(){
+    dockFrost.sync(dock,true);barFrost.sync(bar,false);
+}
+// Pass chords through. Mask only the shell menu for a lone Win release.
+constexpr UINT openLauncher=WM_APP+143;
+HHOOK startHook=nullptr;
+DWORD winTap=0;
+LRESULT CALLBACK onStartKey(int code,WPARAM msg,LPARAM param){
+    if(code==HC_ACTION&&!closing){
+        auto& key=*reinterpret_cast<KBDLLHOOKSTRUCT*>(param);
+        if(!(key.flags&LLKHF_INJECTED)){
+            bool down=msg==WM_KEYDOWN||msg==WM_SYSKEYDOWN;
+            bool win=key.vkCode==VK_LWIN||key.vkCode==VK_RWIN;
+            if(!win)winTap=0;
+            else if(down){
+                if(!(GetAsyncKeyState(key.vkCode)&0x8000))
+                    winTap=(inMenu||((GetAsyncKeyState(VK_CONTROL)|GetAsyncKeyState(VK_MENU)|GetAsyncKeyState(VK_SHIFT))&0x8000))?0:key.vkCode;
+            }else if(winTap==key.vkCode){
+                winTap=0;
+                INPUT keys[3]{};
+                for(auto& input:keys){input.type=INPUT_KEYBOARD;input.ki.wVk=0xE8;}
+                keys[1].ki.dwFlags=KEYEVENTF_KEYUP;
+                keys[2].ki.wVk=WORD(key.vkCode);keys[2].ki.dwFlags=KEYEVENTF_KEYUP|KEYEVENTF_EXTENDEDKEY;
+                if(SendInput(3,keys,sizeof(INPUT))==3){
+                    PostMessageW(bar,openLauncher,0,0);return 1;
+                }
+            }
+        }
+    }
+    return CallNextHookEx(nullptr,code,msg,param);
+}
+bool bindStartKey(bool on){
+    winTap=0;
+    if(!on&&startHook){UnhookWindowsHookEx(startHook);startHook=nullptr;}
+    if(on&&!startHook)startHook=SetWindowsHookExW(WH_KEYBOARD_LL,onStartKey,GetModuleHandleW(nullptr),0);
+    return !on||startHook;
+}
+void stop(){
+    center::saveNow();
+    if(crosshair::overlay){DestroyWindow(crosshair::overlay);crosshair::overlay=nullptr;}
+    bindStartKey(false);launcher::resultsView::shutdown();
+    popupClip.reset();popupFrost.destroy();glass::rounded.reset();dockFrost.destroy();barFrost.destroy();
+    if(closing)return;closing=true;
+    ++trayRequest;trayPopup={};unhookDrops();restoreOverflow();hidePreview();closeToast();if(preview)DestroyWindow(preview);if(toast)DestroyWindow(toast);
+    if(!test)utility::pad::save();
+    hidePanel();if(binWatch)SHChangeNotifyDeregister(binWatch);if(tip)DestroyWindow(tip);stopServices();companion::detach();if(companion::window)DestroyWindow(companion::window);restoreShell();removeBar();if(sideA)DestroyWindow(sideA);if(sideB)DestroyWindow(sideB);if(edge)DestroyWindow(edge);bindOutput(true);UnregisterHotKey(bar,1);
+    DestroyWindow(pop);DestroyWindow(dock);DestroyWindow(bar);PostQuitMessage(0);
+}
+HRESULT failure=S_OK;
+LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
+    int x=int(GET_X_LPARAM(lp)/dpi),y=int(GET_Y_LPARAM(lp)/dpi);
+    if(closing)return DefWindowProc(w,msg,wp,lp);
+    if(msg==WM_WINDOWPOSCHANGED){
+        if(w==dock)dockFrost.sync(w,true);
+        if(w==bar)barFrost.sync(w,false);
+        if(w==pop)popupFrost.sync(w,false);
+    }
+    if(w==pop&&folderClosing&&msg==WM_NCHITTEST)return HTTRANSPARENT;
+    if(picker::active&&w==pop){
+        if(msg==WM_TIMER&&wp==61){picker::update();return 0;}
+        if(msg==WM_LBUTTONDOWN||msg==WM_LBUTTONDBLCLK){picker::stop(true);return 0;}
+        if(msg==WM_KILLFOCUS||msg==WM_CAPTURECHANGED||msg==WM_CANCELMODE||msg==WM_RBUTTONDOWN||(msg==WM_KEYDOWN&&wp==VK_ESCAPE)){
+            picker::stop();return 0;
+        }
+        if(msg==WM_SETCURSOR){SetCursor(LoadCursor(nullptr,IDC_CROSS));return TRUE;}
+    }
+    if(w==pop&&companion::opened){
+        x=int(GET_X_LPARAM(lp)/companion::popupScale);y=int(GET_Y_LPARAM(lp)/companion::popupScale);
+    }
+    if(w==companion::window){
+        int along=int((companion::side()?GET_Y_LPARAM(lp):GET_X_LPARAM(lp))/companion::scale);
+        if(msg==WM_LBUTTONDOWN||msg==WM_LBUTTONDBLCLK||msg==WM_RBUTTONUP){
+            Button id=companion::hit(along);int widget=-1,i=int(id)-PIN0;
+            companion::anchor=along;
+            for(auto b:companion::boxes)if(along>=b.x&&along<b.x+b.w){widget=b.id;companion::anchor=b.x+b.w/2;}
+            if(i>=0&&i<int(companion::icons.size())&&msg==WM_RBUTTONUP){auto item=companion::icons[i];hidePanel();activateTray(item,true);return 0;}
+            if(msg==WM_RBUTTONUP||id==OPTIONS){
+                editingSecond=true;companion::invoking=true;openPrefs(1);companion::invoking=false;return 0;
+            }
+            if(id==EMPTY)hidePanel();
+            else startDrag(w,id,widget,i>=0&&i<int(companion::icons.size())?companion::icons[i]:TrayItem{});
+            return 0;
+        }
+        if(msg==WM_MOUSEWHEEL&&trayExpanded){
+            auto& first=companion::first;
+            first=clamp(first-GET_WHEEL_DELTA_WPARAM(wp)/120,0,max(0,companion::total-companion::capacity));drawBar();return 0;
+        }
+        if(msg==WM_MOUSEMOVE&&press.owner==w){updateDrop();return 0;}
+        if(msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE){
+            TRACKMOUSEEVENT ev{sizeof(ev),TME_LEAVE,w,0};
+            if(msg==WM_MOUSEMOVE)TrackMouseEvent(&ev);
+            Button id=msg==WM_MOUSELEAVE?EMPTY:companion::hit(along);
+            if(id!=companion::hover){companion::hover=id;companion::draw();check(comp->Commit());}
+            return 0;
+        }
+        if(msg==WM_DPICHANGED&&!placing)SetTimer(bar,4,180,nullptr);
+    }
+    if(w==bar)x=int((barSide()?GET_Y_LPARAM(lp):GET_X_LPARAM(lp))/(dpi*barFactor()));
+    if(w==dock)x=int((dockSide()?GET_Y_LPARAM(lp):GET_X_LPARAM(lp))/(dpi*dockFactor()));
+    if(w==pop&&inMenu&&launcher::menuPaint(msg,lp))return TRUE;
+    if(w==pop&&panel==START_APPS){
+
+        int bodyY=y-launcher::header;
+        if(launcher::dragPin.index>=0){
+            bool escape=msg==WM_KEYDOWN&&wp==VK_ESCAPE;
+            if(msg==WM_MOUSEMOVE||msg==WM_LBUTTONUP||msg==WM_CANCELMODE||msg==WM_CAPTURECHANGED||escape){
+                launcher::drag(x,bodyY,msg!=WM_MOUSEMOVE,msg!=WM_LBUTTONUP);return 0;
+            }
+            if(msg==WM_KEYDOWN||msg==WM_CHAR||msg==WM_MOUSEWHEEL||msg==WM_RBUTTONUP)return 0;
+        }
+        if(msg==WM_RBUTTONUP){launcher::context(x,bodyY);return 0;}
+        if(msg==WM_KEYDOWN){launcher::key(WORD(wp));return 0;}
+        if(msg==WM_CHAR){launcher::character(wchar_t(wp));return 0;}
+        if(msg==WM_MOUSEWHEEL){launcher::wheel(GET_WHEEL_DELTA_WPARAM(wp)>0?1:-1);return 0;}
+        if(msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE){
+            TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,w,0};
+            if(msg==WM_MOUSEMOVE)TrackMouseEvent(&track);
+            int next=msg==WM_MOUSEMOVE?launcher::hit(x,bodyY):-1;
+            bool hadFocus=launcher::keyboardFocus;launcher::keyboardFocus=false;
+            if(hadFocus||next!=launcher::over||msg==WM_MOUSELEAVE){launcher::over=next;drawPanel();}
+            return 0;
+        }
+    }
+    if(w==pop&&crosshair::held>=0){
+        if(msg==WM_MOUSEMOVE){crosshair::slide(x);return 0;}
+        if(msg==WM_LBUTTONUP||msg==WM_CAPTURECHANGED||msg==WM_CANCELMODE){
+            crosshair::held=-1;if(GetCapture()==pop)ReleaseCapture();opt.profile(true);drawPanel();return 0;
+        }
+    }
+    if(w==pop&&activeSlider){
+        if(msg==WM_MOUSEMOVE){slidePreference(x);return 0;}
+        if(msg==WM_LBUTTONUP||msg==WM_CAPTURECHANGED||msg==WM_CANCELMODE){
+            if(msg==WM_LBUTTONUP)slidePreference(x);
+            finishPreference();return 0;
+        }
+    }
+    if(w==pop&&panel==PLAYER&&mini::held){
+        if(msg==WM_MOUSEMOVE){mini::slide(x);return 0;}
+        if(msg==WM_LBUTTONUP||msg==WM_CAPTURECHANGED||msg==WM_CANCELMODE){
+            mini::release(msg!=WM_LBUTTONUP);return 0;
+        }
+    }
+    if(w==dock&&dockPress.down){
+        if(msg==WM_MOUSEMOVE){dockDrag(false,false);return 0;}
+        if(msg==WM_LBUTTONUP||msg==WM_CANCELMODE||msg==WM_CAPTURECHANGED){dockDrag(true,msg!=WM_LBUTTONUP);return 0;}
+    }
+    if(w==preview&&previewMessage(msg,wp,x,y))return 0;
+    if(w==toast&&toastInput(msg,x,y))return 0;
+    if(press.owner&&w==press.owner){
+        if(msg==WM_MOUSEMOVE){updateDrop();return 0;}
+        if(msg==WM_LBUTTONUP||msg==WM_CAPTURECHANGED||msg==WM_CANCELMODE){endDrop(msg!=WM_LBUTTONUP);return 0;}
+    }
+    if(w==bar&&taskbarCreated&&msg==taskbarCreated){taskbarAttempts=0;retryTaskbar();trayUpdates::stop();trayUpdates::start();companion::registered=false;companion::bounds={};barRegistered=false;SetTimer(bar,4,300,nullptr);return 0;}
+    if(w==pop&&panel==CENTER&&center::held>=0){
+        if(msg==WM_MOUSEMOVE){center::move(x,y);return 0;}
+        if(msg==WM_LBUTTONUP||msg==WM_CAPTURECHANGED||msg==WM_CANCELMODE||(msg==WM_KEYDOWN&&wp==VK_ESCAPE)){
+            if(msg==WM_LBUTTONUP)center::pos={x,y};
+            center::finish(msg!=WM_LBUTTONUP);return 0;
+        }
+    }
+    if(w==edge&&msg==WM_MOUSEMOVE){reveal();return 0;}
+    switch(msg){
+    case openLauncher:if(!inMenu)showStart();return 0;
+    case WM_APP+56:showPanel(INBOX);return 0;
+    case BIN_CHANGED:{
+        PIDLIST_ABSOLUTE* paths=nullptr;LONG event=0;
+        HANDLE h=SHChangeNotification_Lock((HANDLE)wp,(DWORD)lp,&paths,&event);
+        if(h)SHChangeNotification_Unlock(h);
+        SetTimer(bar,25,240,nullptr);return 0;}
+    case FINISHED:finishOne();return 0;
+    case SONG:SetTimer(bar,14,75,nullptr);return 0;
+    case NEWS:if(wp)connectNotices(false);else if(notifyEnabled)readAlerts();return 0;
+    case WM_CLOSE:case WM_HOTKEY:stop();return 0;
+    case WM_ENDSESSION:if(wp)stop();return 0;
+    case WM_ERASEBKGND:return 1;
+    case WM_MOUSEACTIVATE:if(w!=pop)return MA_NOACTIVATE;break;
+    case WM_NCHITTEST:
+        if(w==tip)return HTTRANSPARENT;
+        if(w==dock){POINT pt{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&pt);
+            if(logicalDock(pt).y<dxp(hover<0?28:9))return HTTRANSPARENT;}
+        break;
+    case WM_ACTIVATE:
+        if(w==pop&&LOWORD(wp)==WA_INACTIVE&&!inMenu&&launcher::resultsView::active)hidePanel();
+        break;
+    case WM_KILLFOCUS:
+        if(w==pop&&launcher::resultsView::active&&IsChild(pop,(HWND)wp))return 0;
+        if(w==pop&&!inMenu){
+            if(panel==WIFI_LIST){
+                POINT cursor;RECT box;GetCursorPos(&cursor);GetWindowRect(pop,&box);
+                if(!PtInRect(&box,cursor)&&((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON))&0x8000))hidePanel();
+            }else hidePanel();
+        }
+        return 0;
+    case WM_KEYDOWN:
+        if(wp==VK_ESCAPE&&press.owner){endDrop(true);return 0;}
+        if(w==pop&&wp==VK_ESCAPE&&panel==CENTER&&center::editing){if(center::gallery)center::toggleGallery();else{center::reset();drawPanel();}return 0;}
+        if(w==pop&&wp==VK_ESCAPE&&folderMenu>=0){folderMenu=-1;drawPanel();}
+        else if(w==pop&&wp==VK_ESCAPE)hidePanel();
+        else if(w==pop&&panel==COMMANDS&&!commands.empty()){
+            if(wp==VK_RETURN&&commandHot>=0)dispatch(commands[commandHot].id);
+            else if(wp==VK_UP||wp==VK_DOWN){
+                int n=(int)commands.size();
+                if(commandHot<0)commandHot=wp==VK_UP?0:n-1;
+                do{commandHot=(commandHot+(wp==VK_UP?n-1:1))%n;}while(!commands[commandHot].id);
+                auto pos=commands[commandHot].y;
+                if(pos<commandScroll+6)commandScroll=max(0,pos-9);
+                if(pos+36>commandHeight+commandScroll)commandScroll=min(commandFull-commandHeight,pos+38-commandHeight);
+                drawPanel();
+            }
+        }
+        return 0;
+    case WM_RBUTTONUP:
+        if(w==pop&&panel==CENTER&&!center::editing){
+            int tool=center::hit(x,y);
+            if(tool==tiles::Net||tool==tiles::Blue||tool==tiles::Picker||tool>=tiles::Cpu){
+                center::hover(-1);
+                auto& widgets=companion::opened?opt.secondWidgets:opt.widgets;
+                int choice=choose({L"Pin left",L"Pin center",L"Pin right",L"Remove from bar"},L"");
+                if(choice>=0){
+                    if(tool==tiles::Blue||tool==tiles::Net)radios();
+                    widgets.move(tool==tiles::Net?int(ui::WifiButton):tool==tiles::Blue?int(ui::BluetoothButton):tool==tiles::Picker?int(ui::Picker):ui::ToolCpu+tool-tiles::Cpu,(choice+1)%4,ui::PowerMenu);
+                    opt.profile(true);drawBar();drawPanel();
+                }
+                return 0;
+            }
+        }
+        if(w==bar&&slotIndex(hitBar(x))>=0){
+            auto item=slots[slotIndex(hitBar(x))];hidePanel();
+            activateTray(item,true);
+        }
+        else if(w==bar&&hitBar(x)==EJECTDEV)click(EJECTDEV);
+        else if(w==bar&&hitBar(x)==ARROW)showPanel(TRAY);
+        else if(w==bar&&hitBar(x)==FRONTAPP)titleActions();
+        else if(w==pop&&panel==TRAY){
+            if(y>=51&&(y-51)/44<trayRows()){
+                auto item=tray[trayScroll+(y-51)/44];hidePanel();activateTray(item,true);
+            }
+        }
+        else if(w==pop&&panel==TOOLS){hideTip();folderMenu=toolIndex(x,y);drawPanel();}
+        else if(w==bar)menu(-2);
+        else if(w==dock||w==sideA||w==sideB)menu(w==dock?dockIndex(x):-1);
+        return 0;
+    case WM_LBUTTONDBLCLK:
+        if((w==bar&&hitBar(x)==EMPTY)||(w==dock&&dockIndex(x)<0)||w==sideA||w==sideB){hidePanel();sendKey('D',true);SetTimer(bar,3,170,nullptr);}
+        return 0;
+    case WM_LBUTTONDOWN:
+        if(w==sideA||w==sideB){hidePanel();return 0;}
+        if(w==pop&&panel==WIFI_LIST){
+            pressedWifi=y>=78&&y<78+53*wifiRows()?(y-78)/53:-2;
+            if(pressedWifi>=0)pressedProfile=networks.rows[networkScroll+pressedWifi].name;
+            SetCapture(pop);
+        }
+        else if(w==pop&&panel==TRAY&&y>=51&&(y-51)/44<trayRows()){
+            startDrag(pop,PIN0,-1,tray[trayScroll+(y-51)/44]);
+        }
+        else if(w==pop)panelClick(x,y);
+        else if(w==bar){
+            auto id=hitBar(x);int i=slotIndex(id);
+            if(id!=EMPTY)startDrag(bar,id,widgetAt(x),i>=0?slots[i]:TrayItem{});
+        }
+        else if(w==dock)dockDown(dockIndex(x));
+        return 0;
+    case WM_LBUTTONUP:case WM_CAPTURECHANGED:
+        if(w==pop&&pressedWifi!=-1){
+            int old=pressedWifi;pressedWifi=-1;
+            if(GetCapture()==pop)ReleaseCapture();
+            if(msg==WM_LBUTTONUP&&panel==WIFI_LIST&&x>=0&&x<popWidth&&y>=0&&y<popHeight){
+                int now=y>=78&&y<78+53*wifiRows()?(y-78)/53:-2;
+                if(old==now&&(now<0||networks.rows[networkScroll+now].name==pressedProfile)){motion::touch(x,y);wifiClick(x,y);}
+            }
+            return 0;
+        }
+        if(w==pop&&lightDraft>=0){int value=lightDraft;lightDraft=-1;if(GetCapture()==pop)ReleaseCapture();if(msg==WM_LBUTTONUP)brightness(value);drawPanel();return 0;}
+        if(w==pop&&drag>=0){drag=-1;if(GetCapture()==pop)ReleaseCapture();}return 0;
+    case WM_MBUTTONUP:if(w==dock){int n=dockIndex(x);if(n>=0&&items[n].kind==APP){auto item=items[n];hidePanel();newInstance(item);}return 0;}if(w==bar&&hitBar(x)==ARROW){hidePanel();activateTray({});return 0;}if(w==bar&&hitBar(x)==SOUND){Channel a{};a.read();a.toggle();}return 0;
+    case WM_MOUSEWHEEL:{
+        POINT pt{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&pt);
+        if(w==bar&&barSide())swap(pt.x,pt.y);
+        int step=GET_WHEEL_DELTA_WPARAM(wp)>0?1:-1;
+        if(w==bar&&trayExpanded&&(hitBar(pt.x/(dpi*barFactor()))==ARROW||hitBar(pt.x/(dpi*barFactor()))>=PIN0)){hideTip();trayFirst=clamp(trayFirst-step,0,max(0,trayTotal-trayCapacity));drawBar();}
+        if(w==pop&&panel==CENTER){center::hover(-1);center::scroll=clamp(center::scroll-step*56,0,center::extent());drawPanel();return 0;}
+        if(w==pop&&panel==COMMANDS){scrollMenu(-step*87);return 0;}
+        if(w==pop&&panel==BT_LIST){blue::scroll=clamp(blue::scroll-step,0,max(0,int(blue::listed().size())-blue::count()));drawPanel();}
+        if(w==pop&&panel==WIFI_LIST){networkScroll=clamp(networkScroll-step,0,(int)networks.rows.size()-wifiRows());drawPanel();}
+        if(w==bar&&hitBar(pt.x/(dpi*barFactor()))==SOUND){Channel a{};a.read();a.level(a.volume+step*.02f);}
+        if(w==pop&&panel==MIX&&drag<0){mixerScroll(step);drawPanel();}
+        if(w==pop&&panel==INBOX){scrollNotices=clamp(scrollNotices-step,0,(int)alerts.size()-noticeRows());drawPanel();}
+        if(w==pop&&panel==TRAY){trayScroll=clamp(trayScroll-step,0,(int)tray.size()-trayRows());drawPanel();}
+        if(w==pop&&panel==PREFS){pageScroll-=step*2;drawPanel();}
+        if(w==pop&&panel==CALENDAR){
+            if(pt.y>=350*(companion::opened?companion::popupScale:dpi)&&(!opt.calendar.empty()||opt.holidays))agendaScroll-=step;
+            else{monthDelta=clamp(monthDelta-step,-1200,1200);chosenDay=agendaScroll=0;}
+            drawPanel();
+        }
+        return 0;}
+    case WM_MOUSEMOVE:{
+        TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);
+        if(w==dock){if(tucked)reveal();int i=dockIndex(x);if(i!=hover){if(i>=0&&items[i].kind==BIN)refreshBin();queuePreview(i);}magnify(i);}
+        if(w==pop&&panel==CENTER)center::hover(center::hit(x,y));
+        if(w==pop&&((panel==TOOLS&&folderMenu>=0)||panel==CENTER||panel==BT_LIST||panel==MIX||panel==POWER_LIST)){
+            motion::pointer={x,y};motion::request();
+        }
+        if(w==pop&&panel==PLAYER){int id=mini::hit(x,y);if(mini::hovered!=id){mini::hovered=id;drawPanel();}}
+        if(w==pop&&panel==PREFS){int i=x>=201&&y>=82?(y-82)/44:-1;if(settingsHover!=i){settingsHover=i;drawPanel();}}
+        if(w==pop&&panel==COMMANDS&&commandHot!=commandAt(y)){commandHot=commandAt(y);drawPanel();}
+        if(w==pop&&lightDraft>=0)lightAt(x);
+        if(w==bar&&hitBar(x)!=hot){hideTip();hot=hitBar(x);drawBar();if((hot>=UTILITY0&&hot<BADGE0)||hot==NETWORKBUTTON||hot==RADIOBUTTON||hot==CLIMATE||hot==POWER||hot==STOPRECORD||hot==TASKVIEW||hot==EJECTDEV||hot==ARROW||hot>=PIN0)SetTimer(bar,16,320,nullptr);}
+        if(w==pop&&drag>=0&&drag<(int)audio.size()){audio[drag].level((x-57)/252.f);drawPanel();}
+        if(w==pop&&panel==TOOLS&&folderMenu<0&&toolHover!=toolIndex(x,y)){hideTip();toolHover=toolIndex(x,y);if(toolHover>=0)SetTimer(pop,58,360,nullptr);drawPanel();}
+        return 0;}
+    case WM_MOUSELEAVE:
+        if(w==pop){
+            center::hover(-1);settingsHover=-1;commandHot=-1;
+        }
+        if(w==pop){motion::pointer={-1,-1};motion::request();}
+        if(w==pop&&panel==PLAYER){mini::hovered=-1;drawPanel();}
+        if(w==dock){previewLeave();magnify(-1);}
+        if(w==bar&&hot!=EMPTY){hot=EMPTY;hideTip();drawBar();}
+        if(w==pop&&toolHover!=-1){hideTip();toolHover=-1;drawPanel();}
+        return 0;
+    case AUDIO:
+        if(wp==1){if(drag>=0&&GetCapture()==pop)ReleaseCapture();bindOutput();}
+        if(wp)mini::nextScan=0;
+        if(wp&&panel==MIX)enumeratePorts();
+        if(panel==PLAYER)drawPanel();
+        if(panel==MIX&&drag<0){if(wp==1)scanAudio();else if(!audio.empty())audio[0].read();drawPanel();}
+        drawBar();return 0;
+    case REFRESH:SetTimer(bar,3,75,nullptr);return 0;
+    case APPBAR:if(wp==ABN_POSCHANGED&&!placing)SetTimer(bar,4,150,nullptr);return 0;
+    case WM_DEVICECHANGE:
+        if(w==bar&&!test){SetTimer(bar,53,800,nullptr);if(wp==0x8000||wp==0x8004)launcher::refreshVersion=GetTickCount64()+1;}
+        break;
+    case WM_SETTINGCHANGE:case WM_DISPLAYCHANGE:case WM_DPICHANGED:
+        if(w==bar&&msg==WM_DISPLAYCHANGE)crosshair::sync();
+        if(w==bar&&msg==WM_SETTINGCHANGE)motion::preferences();
+        if(w==bar&&!inMenu&&!placing&&!test&&msg!=WM_SETTINGCHANGE)SetTimer(bar,4,180,nullptr);break;
+    case WM_TIMECHANGE:case WM_POWERBROADCAST:
+        if(w==bar&&!test){clockTimer();powerInfo();drawBar();drawPanel();}break;
+    case WM_TIMER:
+        if(w==pop&&wp==96){
+            KillTimer(pop,96);if(panel==CENTER&&center::gallery)drawPanel();return 0;
+        }
+        if(w==pop&&wp==95){
+            KillTimer(pop,95);
+            if(folderClosing&&panel==NONE)ShowWindow(pop,SW_HIDE);
+            folderClosing=false;return 0;
+        }
+        if(w==bar&&wp==94){center::saveNow();return 0;}
+        if(w==pop&&wp==97){launcher::fetchPreview();return 0;}
+        if(w==pop&&wp==98){KillTimer(pop,98);if(!launcher::resultsView::active)launcher::resultsView::shutdown();return 0;}
+        if(w==pop&&wp==92){
+            KillTimer(pop,92);launcher::batchQueued=false;
+            if(panel==START_APPS&&!inMenu){launcher::loadIcons();drawPanel();}return 0;
+        }
+        if(w==pop&&wp==91){launcher::dragScroll();return 0;}
+        if(w==pop&&wp==89){
+            if(!launcher::historyOpen||GetTickCount64()-launcher::historyStart>=170)KillTimer(pop,89);
+            if(panel==START_APPS)drawPanel();return 0;
+        }
+        if(w==pop&&wp==88&&panel==START_APPS){launcher::findFiles();return 0;}
+        if(w==pop&&wp==87&&panel==START_APPS){launcher::blink();return 0;}
+        if(w==pop&&wp==62){center::tipText();return 0;}
+        if(w==pop&&wp==63){center::tick();return 0;}
+        if(wp==60&&w==bar){
+            KillTimer(bar,60);
+            bool strip=exchange(motion::barFrame,false),popup=exchange(motion::panelFrame,false);
+            if(strip)drawBar();
+            if(popup&&panel==PREFS&&activeSlider==4){
+                syncGlass();shelf.draw(shelfWidth,78,shelfBackground,dockFactor());drawBar();
+            }
+            if(popup&&panel!=NONE)drawPanel();
+            return 0;
+        }
+        if(wp==58&&w==pop){KillTimer(pop,58);folderHint();}
+        if(wp==64&&w==bar){recorder::refresh();return 0;}
+        if(wp==59){
+            utility::pulse();
+            if(desktops::refresh())drawBar();
+            if(opt.seconds&&opt.widgets.zone[ui::Clock])drawBar();
+            else if(companion::display&&opt.secondSeconds&&opt.secondWidgets.zone[ui::Clock]){companion::draw();check(comp->Commit());}
+        }
+        if(wp==56&&w==bar)mini::tick();
+        if(wp==42)nextToast();
+        if(wp==43)previewHover();
+        if(wp==55&&previewOpen())sizeCards(false);
+        if(wp==49)checkPreviewLeave();
+        if(wp==51)hoverRaise();
+        if(wp==52){KillTimer(bar,52);if(!fullscreen)refreshTitle();}
+        if(wp==44&&!fullscreen)samplePC(panel==CENTER||(panel==PREFS&&page==7));
+        if(wp==53){KillTimer(bar,53);scanTray(true);}
+        if(wp==54&&(opt.visible(ui::WifiButton)||opt.visible(ui::BluetoothButton)))radios();
+        if(wp==54&&panel==CENTER){readBluetoothNames();powerInfo();}
+        if(wp==57){
+            if(panel==CENTER)readNetworkName();
+            if(panel==BT_LIST||!blue::pendingId.empty()){blue::refresh();if(panel==BT_LIST)radios();}
+            if(switches::refresh()){drawBar();if(panel==CENTER||panel==PREFS)drawPanel();}
+        }
+        if(wp==54&&!movingDock&&!inMenu)scanAppIcons(true,panel==TOOLS);
+        if(wp==54&&!trayExpanded&&!trayActionBusy&&(!trayPins.empty()||panel==TRAY||panel==CENTER))scanTray(true);
+        if(wp==45){background([]{launcher::expireVolumes();});syncHolidays();localData(panel==PREFS&&page==8,panel==PREFS&&page==9);if(!opt.calendar.empty())reloadSchedule();}
+        if(wp==46&&(!adjustedTray||!IsWindowVisible(adjustedTray)))restoreOverflow();
+        if(wp==47){KillTimer(bar,47);readAlerts();}
+        if(wp==48&&!opt.location.empty())getWeather();
+        if(wp==1){clockTimer();refreshBin();powerInfo();syncTrack();drawBar();if(panel==CALENDAR)drawPanel();}
+        if(wp==37){
+            KillTimer(bar,37);
+            ++trayRequest;trayActionBusy=false;trayPopup={};
+        }
+        if(wp==35&&trayExpanded&&!trayActionBusy)scanTray(true);
+        if(wp==30&&panel==MIX&&samplePeaks())drawPanel();
+        if(wp==2&&panel==MIX&&drag<0&&expanded<0){scanAudio();audioStart=min(audioStart,(int)audio.size()-rowCount());drawPanel();}
+        if(wp==3){KillTimer(bar,3);refresh();}
+        if(wp==4){KillTimer(bar,4);position();}
+        if(wp==10)checkEdge();
+        if(wp==11){KillTimer(bar,11);if(tucked)ShowWindow(dock,SW_HIDE);}
+        if(wp==14){KillTimer(bar,14);syncTrack();}
+        if(w==bar&&wp==100){KillTimer(bar,100);if(!notifyPaused)connectNotices(false);return 0;}
+        if(wp==15)readAlerts();
+        if(wp==16){KillTimer(bar,16);hint(hot);}
+        if(wp==25){KillTimer(bar,25);refreshBin();}
+        if(wp==26){KillTimer(bar,26);if(!connecting.empty())queryNetworks();}
+        if(wp==27){KillTimer(bar,27);if(panel==WIFI_LIST){radios();queryNetworks();}}
+        if(wp==29&&panel==WIFI_LIST)queryNetworks();
+        if(w==bar&&wp==taskbarRetry){
+            KillTimer(bar,taskbarRetry);startReplacement();
+            if(replaceBar){position();drawBar();drawPanel();}
+            return 0;
+        }
+        if(wp==17&&guardProcess&&WaitForSingleObject(guardProcess,0)==WAIT_OBJECT_0){restoreShell();position();retryTaskbar();}
+        return 0;
+    }
+    return DefWindowProc(w,msg,wp,lp);
+}catch(HRESULT e){failure=e;PostQuitMessage(1);return 0;}
+#include "Check.h"
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
+    if(!wcsncmp(args,L"--guard ",8))return guardMain(wcstoul(args+8,nullptr,10));
+    test=!wcscmp(args,L"--test");
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    winrt::init_apartment(winrt::apartment_type::single_threaded);
+    if(!wcscmp(args,L"--prepare-obs")){
+        if(recorder::running()||recorder::executable().empty())return 2;
+        for(int i=0;i<4;i++)if(!recorder::prepare(i))return 3;
+        return 0;
+    }
+    if(!test&&!hasIdentity()&&lower(appPath()).find(L"\\registereddrift\\")==Str::npos){
+        bool installed=PathFileExistsW((fs::path(appPath()).parent_path()/L"AppxManifest.xml").c_str());
+        const wchar_t* target=installed?L"shell:AppsFolder\\Drift.Desktop_sdwnykv89he3t!Drift":L"shell:AppsFolder\\Drift.DesktopPreview_sdwnykv89he3t!Drift";
+        UINT32 count=0,length=0;
+        auto registered=reinterpret_cast<LONG(WINAPI*)(PCWSTR,UINT32*,PWSTR*,UINT32*,PWSTR)>(
+            GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GetPackagesByPackageFamily"));
+        if(installed&&registered)registered(L"Drift.Desktop_sdwnykv89he3t",&count,nullptr,&length,nullptr);
+        PIDLIST_ABSOLUTE pid=nullptr;
+        if((!installed||count)&&SUCCEEDED(SHParseDisplayName(target,nullptr,&pid,0,nullptr))&&pid){
+            SHELLEXECUTEINFOW launch{sizeof(launch)};launch.fMask=SEE_MASK_IDLIST|SEE_MASK_FLAG_NO_UI;
+            launch.lpIDList=pid;launch.nShow=SW_SHOWNORMAL;
+            BOOL ok=ShellExecuteExW(&launch);CoTaskMemFree(pid);if(ok)return 0;
+        }
+    }
+    if(!test){once=CreateMutexW(nullptr,FALSE,L"Local\\Drift-Desktop-01");if(GetLastError()==ERROR_ALREADY_EXISTS)return 0;}
+    try{
+        initGraphics();loadLayout();if(!test)startArt=readStartArt(opt.startImage);motion::preferences();desktops::refresh();
+        WNDCLASS wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=cls;
+        wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
+        wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.style=CS_DBLCLKS;
+        if(!RegisterClass(&wc))throw HRESULT_FROM_WIN32(GetLastError());
+        auto make=[&](bool activate){
+            HWND w=CreateWindowEx(WS_EX_TOOLWINDOW|WS_EX_NOREDIRECTIONBITMAP|WS_EX_TOPMOST|(activate?0:WS_EX_NOACTIVATE),cls,L"Drift",WS_POPUP,0,0,1,1,nullptr,nullptr,instance,nullptr);
+            if(!w)throw HRESULT_FROM_WIN32(GetLastError());return w;
+        };
+        bar=make(false);dock=make(false);pop=make(true);SetWindowTextW(bar,L"Drift bar");
+        if(!test){
+            companion::window=make(false);SetWindowTextW(companion::window,L"Drift second bar");
+            companion::surface.attach(companion::window);
+            toast=make(false);toastSurface.attach(toast);
+            preview=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TOPMOST,cls,L"Drift preview",WS_POPUP,0,0,1,1,nullptr,nullptr,instance,nullptr);
+            edge=CreateWindowEx(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TOPMOST|WS_EX_LAYERED,cls,L"Drift edge",WS_POPUP,0,0,1,1,nullptr,nullptr,instance,nullptr);
+            if(!edge)throw HRESULT_FROM_WIN32(GetLastError());
+            SetLayeredWindowAttributes(edge,0,1,LWA_ALPHA);
+            auto side=[&]{
+                HWND w=CreateWindowEx(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TOPMOST|WS_EX_LAYERED,cls,L"Drift dock edge",WS_POPUP,0,0,1,1,nullptr,nullptr,instance,nullptr);
+                if(!w)throw HRESULT_FROM_WIN32(GetLastError());
+                SetLayeredWindowAttributes(w,0,1,LWA_ALPHA);return w;
+            };
+            sideA=side();sideB=side();
+        }
+        strip.attach(bar);shelf.attach(dock);fly.attach(pop);
+        tip=make(false);tooltip.attach(tip);
+        powerInfo();bindOutput();position();
+        if(test){selfCheck();stop();}
+        else{
+            registerDrops();
+            taskbarCreated=RegisterWindowMessage(L"TaskbarCreated");
+            if(!bindStartKey(opt.winStart)){opt.winStart=false;opt.profile(true);}
+            RegisterHotKey(bar,1,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,'D');
+            ShowWindow(bar,SW_SHOWNOACTIVATE);ShowWindow(dock,SW_SHOWNOACTIVATE);
+            clockTimer();watchBin();refreshBin();syncTrack();scanTray();connectNotices(hasIdentity()&&!askedBefore&&!notifyPaused);
+            loadTaskbarPreference();
+            reloadSchedule();syncHolidays();getWeather();if(opt.visible(ui::WifiButton)||opt.visible(ui::BluetoothButton))radios();localData();samplePC();
+            SetTimer(bar,64,350,nullptr);
+            SetTimer(bar,59,1000,nullptr);SetTimer(bar,57,2000,nullptr);SetTimer(bar,54,5000,nullptr);SetTimer(bar,44,3000,nullptr);SetTimer(bar,45,60000,nullptr);SetTimer(bar,48,1800000,nullptr);
+            auto a=SetWinEventHook(EVENT_SYSTEM_FOREGROUND,EVENT_SYSTEM_FOREGROUND,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
+            auto b=SetWinEventHook(EVENT_OBJECT_DESTROY,EVENT_OBJECT_HIDE,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
+            auto c=SetWinEventHook(EVENT_OBJECT_NAMECHANGE,EVENT_OBJECT_NAMECHANGE,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
+            refresh();MSG m;while(GetMessage(&m,nullptr,0,0)>0){if(utility::padKey(m))continue;TranslateMessage(&m);DispatchMessage(&m);}
+            if(a)UnhookWinEvent(a);if(b)UnhookWinEvent(b);if(c)UnhookWinEvent(c);
+        }
+    }catch(HRESULT e){failure=e;}catch(...){failure=E_FAIL;}
+    if(!closing&&bar)stop();
+    if(FAILED(failure)){
+        wchar_t msg[128];swprintf_s(msg,L"Drift stopped. Windows error 0x%08X",(unsigned)failure);
+        if(test){if(auto f=_wfopen(L"check.txt",L"w")){fwprintf(f,L"%ls",msg);fclose(f);}}
+        else MessageBox(nullptr,msg,L"Drift",MB_OK|MB_ICONERROR);
+    }
+    companion::surface={};sprites.clear();songStrip={};secondSong={};playerSong={};toastSurface={};tooltip={};fly={};shelf={};strip={};wic.Reset();dw.Reset();comp.Reset();d2.Reset();gpu.Reset();
+    winrt::uninit_apartment();return FAILED(failure)?1:0;
+}

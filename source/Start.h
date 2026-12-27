@@ -1,0 +1,645 @@
+#pragma once
+namespace launcher {
+// Keep the actual shell item identity so links retain arguments and packaged apps
+// open through Windows. Only visible icons are decoded on a worker thread.
+using Pidl=shared_ptr<ITEMIDLIST>;
+struct Entry {Str name,folded;Pidl item;Art image;bool fetched=false;Str parent;bool folder=false;Str target;};
+vector<Entry> apps;
+vector<int> results;
+Str query,location,answer;
+bool caret=true,copied=false;
+#include "SearchNumbers.h"
+struct Calculation {
+    Str input;
+    size_t at=0;
+    bool ok=true,operation=false;
+    wchar_t peek(){while(at<input.size()&&iswspace(input[at]))++at;return input[at];}
+    bool take(wchar_t ch){if(peek()!=ch)return false;++at;return true;}
+    double factor(){
+        if(take(L'+'))return factor();
+        if(take(L'-'))return -factor();
+        if(take(L'(')){auto v=sum();if(!take(L')'))ok=false;return v;}
+        if(!iswdigit(peek())&&peek()!=L'.'){ok=false;return 0;}
+        wchar_t* end=nullptr;auto first=input.c_str()+at;
+        double value=wcstod(first,&end);
+        if(end==first)ok=false;
+        at=end-input.c_str();return value;
+    }
+    double product(){
+        double v=factor();
+        while(ok){
+            if(take(L'*')||take(L'x')||take(L'X')||take(L'×'))v*=factor();
+            else if(take(L'/')||take(L'÷')){auto d=factor();if(d==0)ok=false;else v/=d;}
+            else break;
+            operation=true;
+        }
+        return v;
+    }
+    double sum(){
+        double v=product();
+        while(ok){
+            if(take(L'+'))v+=product();
+            else if(take(L'-'))v-=product();
+            else break;
+            operation=true;
+        }
+        return v;
+    }
+    Str result(){
+        if(input.empty()||input.size()>120)return {};
+        auto percent=lower(input).find(L"% of ");
+        if(percent!=Str::npos)input.replace(percent,5,L"/100*");
+        bool force=take(L'=');
+        auto v=sum();
+        if(peek()||!ok||(!operation&&!force)||!isfinite(v))return {};
+        wchar_t text[64];swprintf(text,64,L"%.14g",v);return text;
+    }
+};
+#include "StartSearch.h"
+Str webAddress(Str term){
+    if(term.starts_with(L"?"))term.erase(0,1);
+    if(term.find_first_not_of(L" ")==Str::npos)return {};
+    char bytes[512];
+    int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,term.c_str(),int(term.size()),bytes,sizeof(bytes),nullptr,nullptr);
+    if(!n)return {};
+    Str url=L"https://www.google.com/search?q=";
+    constexpr auto hex=L"0123456789ABCDEF";
+    for(int i=0;i<n;i++){
+        unsigned char c=bytes[i];
+        if(isalnum(c))url+=wchar_t(c);
+        else{url+=L"%";url+=hex[c>>4];url+=hex[c&15];}
+    }
+    return url;
+}
+void browserTab(const Str& url){
+    if(test)return;
+    wchar_t browser[4096]{};DWORD len=4096;
+    if(SUCCEEDED(AssocQueryStringW(ASSOCF_IS_PROTOCOL,ASSOCSTR_EXECUTABLE,L"https",L"open",browser,&len))&&
+       !_wcsicmp(PathFindFileNameW(browser),L"zen.exe")&&url.find_first_of(L"\"\r\n\\")==Str::npos){
+        Str args=L"-new-tab \""+url+L"\"";
+        if((INT_PTR)ShellExecuteW(nullptr,L"open",browser,args.c_str(),nullptr,SW_SHOWNORMAL)>32)return;
+    }
+    run(url);
+}
+void webSearch(){
+    auto url=webAddress(query);
+    if(url.empty()||test)return;
+    remember();hidePanel();browserTab(url);
+}
+float textWidth(const Str& s,float fontSize=19){
+    static map<pair<Str,float>,float> widths;
+    auto key=make_pair(s,fontSize);if(auto it=widths.find(key);it!=widths.end())return it->second;
+    if(widths.size()>=384)widths.clear();
+    Ptr<IDWriteTextFormat> fmt;Ptr<IDWriteTextLayout> line;DWRITE_TEXT_METRICS m{};
+    if(FAILED(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,fontSize,L"en-US",&fmt))||
+       FAILED(dw->CreateTextLayout(s.c_str(),UINT(s.size()),fmt.Get(),4096,30,&line))||FAILED(line->GetMetrics(&m)))return 0;
+    return widths[key]=m.widthIncludingTrailingWhitespace;
+}
+Str pinFolder;
+bool allApps=false,browseFolders=false,querySelected=false;
+void replaceSelection(){
+    if(querySelected)query.clear();
+    querySelected=false;
+}
+int width(){return 32+clamp((int(screenW/dpi)-48)/105,3,7)*105;}
+int cols(){return min(opt.startColumns,(width()-32)/68);}
+int pitch(){return (width()-32)/cols();}
+constexpr int rowHeight=80;
+
+int bottomLimit(){
+    return int(desktopArea.bottom)-(opt.dockEdge==ABE_BOTTOM?dxp(56):0)-px(14);
+}
+int originalTop(){
+    int available=int((bottomLimit()-desktopArea.top)/dpi);
+    int oldHeight=px(clamp(available-86,356,628));
+    return clamp((screenH-oldHeight)/2+px(52),0,max(0,bottomLimit()-oldHeight));
+}
+int height(){
+    return max(1,min(828,int(floor((bottomLimit()-originalTop())/dpi))));
+}
+int originY(int){return originalTop();}
+bool home(){return query.empty()&&!allApps&&!browseFolders&&location.empty()&&pinFolder.empty();}
+constexpr int header=39,footer=52;
+int bodyHeight(){return height()-header-footer;}
+int homeRows(){return opt.startSource==3?0:clamp((bodyHeight()-(width()<700?352:316))/31,0,4);}
+int gridY(){return home()?((homeRows()?141+homeRows()*31:106)+(width()<700?106:74)):132;}
+int gridRows(){return max(1,(bodyHeight()-gridY()-5)/rowHeight);}
+bool keyboardFocus=false;
+int scroll=0,selected=0,over=-1;
+bool loading=false;
+unsigned version=0;
+bool searching(){return !query.empty();}
+bool hasCard();
+bool online();
+int resultTop(){return hasCard()&&!online()?207:84;}
+int capacity(){return searching()?max(1,(bodyHeight()-67-resultTop())/50):cols()*gridRows();}
+bool filesOnly(){return query.starts_with(L"/");}
+bool online(){return query.starts_with(L"?");}
+Str term(){
+    auto s=filesOnly()||online()?query.substr(1):query;
+    auto i=s.find_first_not_of(L" ");
+    if(i==Str::npos)return {};
+    return s.substr(i,s.find_last_not_of(L" ")-i+1);
+}
+Str site(Str s){
+    if(s.empty()||s.find_first_of(L" \t\r\n\\\"<>")!=Str::npos)return {};
+    auto folded=lower(s);
+    size_t n=folded.starts_with(L"https://")?8:folded.starts_with(L"http://")?7:0;
+    auto host=folded.substr(n,folded.find_first_of(L"/?#",n)-n);
+    if(host.empty()||host.size()>253||host.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789-.")!=Str::npos)return {};
+    size_t i=0;
+    while(i<host.size()){
+        auto end=host.find(L'.',i);
+        auto label=host.substr(i,end-i);
+        if(label.empty()||label.size()>63||label.front()==L'-'||label.back()==L'-')return {};
+        if(end==Str::npos)break;
+        i=end+1;
+    }
+    auto ext=host.substr(i);
+    if(!i||ext.size()<2||ext.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz")!=Str::npos)return {};
+    if(!n){
+        static const Str docs=L" pdf doc docx xls xlsx ppt pptx txt md csv json xml html css exe msi dll zip rar jpg jpeg png gif svg webp mp3 mp4 wav mov mkv py cpp ini log lnk bat psd ";
+        if(docs.find(L" "+ext+L" ")!=Str::npos)return {};
+    }
+    return n?s:L"https://"+s;
+}
+void matchHistory();
+void loadIcons();
+#include "Suggestions.h"
+Str destination;
+vector<int> picks;
+int firstApps();
+#include "LocalSearch.h"
+void searchPC(){
+    if(test||term().empty())return;
+    FileQuery f(term());
+    Str pattern=f.text;
+    Str folder=f.drive.empty()?L"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}":f.drive+L"\\";
+    remember();hidePanel();
+    if(pattern.empty()&&!f.drive.empty())run(folder);
+    else run(L"search-ms:query="+::encoded(pattern)+L"&crumb=location:"+::encoded(folder));
+}
+void matchHistory(){
+    picks.clear();auto needle=lower(term());
+    if(online()||!destination.empty()||!answer.empty())return;
+    for(int i=0;i<int(suggestions.size());i++){
+        auto& s=suggestions[i];
+        if(!searching()){
+            if(s.kind!=tab)continue;
+        }else{
+            if(needle.empty()||(filesOnly()&&s.kind!=2))continue;
+            auto visible=s.path.substr(0,s.path.find_first_of(L"?#"));
+            if(lower(s.name+L" "+visible).find(needle)==Str::npos)continue;
+        }
+        picks.push_back(i);
+        if(picks.size()==(searching()?3u:6u))break;
+    }
+}
+int extra(){return searching()?int(files.size()+picks.size()):0;}
+int total(){return int(results.size())+extra();}
+int firstApps(){return min(3,int(results.size()));}
+int appIndex(int i){
+    if(i<firstApps())return i;
+    return i<firstApps()+extra()?-1:i-extra();
+}
+void shortcuts(vector<Entry>& out,const Str& root,const Str& parent,int depth){
+    if(depth>10)return;
+    WIN32_FIND_DATAW fd{};
+    HANDLE h=FindFirstFileW((root+L"\\*").c_str(),&fd);
+    if(h==INVALID_HANDLE_VALUE)return;
+    do{
+        Str name=fd.cFileName,path=root+L"\\"+name;
+        if(name==L"."||name==L".."||(fd.dwFileAttributes&(FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_REPARSE_POINT)))continue;
+        if(fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY){
+            auto count=out.size();
+            shortcuts(out,path,parent+name+L"/",depth+1);
+            if(out.size()>count&&none_of(out.begin(),out.end(),[&](auto& a){return a.folder&&a.name==name&&a.parent==parent;}))
+                out.push_back({name,lower(name),{},{},true,parent,true});
+        }else if(lower(name).ends_with(L".lnk")||lower(name).ends_with(L".url")){
+            name.resize(name.size()-4);
+            auto id=ILCreateFromPathW(path.c_str());if(!id)continue;
+            out.push_back({name,lower(name),Pidl(id,CoTaskMemFree),{},false,parent});
+        }
+    }while(FindNextFileW(h,&fd));
+    FindClose(h);
+}
+vector<Entry> catalog(){
+    constexpr GUID appsFolder{0x1e87508d,0x89c2,0x42f0,{0x8a,0x7e,0x64,0x5a,0x0f,0x50,0xca,0x58}};
+    constexpr GUID enumerate{0x94f60519,0x2850,0x4924,{0xaa,0x5a,0xd1,0x5e,0x84,0x86,0x80,0x39}};
+    Ptr<IShellItem> folder;Ptr<IEnumShellItems> list;
+    if(FAILED(SHGetKnownFolderItem(appsFolder,KF_FLAG_DEFAULT,nullptr,IID_PPV_ARGS(&folder)))||
+       FAILED(folder->BindToHandler(nullptr,enumerate,IID_PPV_ARGS(&list))))return {};
+    vector<Entry> out;
+    for(;;){
+        Ptr<IShellItem> child;ULONG n=0;
+        if(list->Next(1,&child,&n)!=S_OK||!n)break;
+        PWSTR raw=nullptr;
+        if(FAILED(child->GetDisplayName(SIGDN_NORMALDISPLAY,&raw))||!raw)continue;
+        Str title=raw;CoTaskMemFree(raw);
+        PIDLIST_ABSOLUTE id=nullptr;
+        if(title.empty()||FAILED(SHGetIDListFromObject(child.Get(),&id))||!id)continue;
+        out.push_back({title,lower(title),Pidl(id,CoTaskMemFree)});
+    }
+    vector<Entry> links;
+    for(int folderId:{CSIDL_PROGRAMS,CSIDL_COMMON_PROGRAMS}){
+        wchar_t path[MAX_PATH]{};
+        if(SUCCEEDED(SHGetFolderPathW(nullptr,folderId,nullptr,SHGFP_TYPE_CURRENT,path)))shortcuts(links,path,L"",0);
+    }
+    erase_if(out,[&](auto& app){return any_of(links.begin(),links.end(),[&](auto& link){return !link.folder&&link.folded==app.folded;});});
+    out.insert(out.end(),links.begin(),links.end());
+    stable_sort(out.begin(),out.end(),[](auto& a,auto& b){return a.folder!=b.folder?a.folder:StrCmpLogicalW(a.name.c_str(),b.name.c_str())<0;});
+    return out;
+}
+Art artwork(const Pidl& item){
+    PWSTR raw=nullptr;
+    if(item&&SUCCEEDED(SHGetNameFromIDList(item.get(),SIGDN_PARENTRELATIVEPARSING,&raw))&&raw){
+        Str appId=raw;CoTaskMemFree(raw);
+        if(appId.find(L"!")!=Str::npos&&!lower(appId).starts_with(L"spotify"))try{
+            auto app=winrt::Windows::ApplicationModel::AppInfo::GetFromAppUserModelId(appId);
+            if(app)if(auto logo=logoFor(app.DisplayInfo(),L"",192.f)){
+                // Some package logos are square Start tiles with a tiny mark and opaque padding.
+                if(logo->w>=48&&logo->data[3]<245)return fitAppIcon(logo);
+            }
+        }catch(...){}
+    }
+    Ptr<IShellItemImageFactory> source;
+    if(!item||FAILED(SHCreateItemFromIDList(item.get(),IID_PPV_ARGS(&source))))return {};
+    HBITMAP image=nullptr;
+    if((FAILED(source->GetImage({128,128},SIIGBF_ICONONLY|SIIGBF_BIGGERSIZEOK,&image))&&
+       FAILED(source->GetImage({48,48},SIIGBF_ICONONLY,&image)))||!image)return {};
+    Ptr<IWICImagingFactory> factory;Ptr<IWICBitmap> bitmap;Art result;
+    if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))&&
+       SUCCEEDED(factory->CreateBitmapFromHBITMAP(image,nullptr,WICBitmapUsePremultipliedAlpha,&bitmap)))result=fromWic(bitmap.Get());
+    DeleteObject(image);return fitAppIcon(result);
+}
+#include "StartPins.h"
+#include "StartWeb.h"
+#include "QuickAnswer.h"
+void clearCard(){card={};previewPending=false;if(!test)KillTimer(pop,97);}
+int last(){if(searching())return max(0,total()-capacity());return max(0,((int(results.size())+cols()-1)/cols())*cols()-capacity());}
+bool fetching=false;
+void loadIcons(){
+    if(showingPins()){pinArt();return;}
+    if(!test&&panel==START_APPS&&searching()){
+        vector<Str> paths;
+        for(int i=scroll;i<min(total(),scroll+capacity());i++){
+            int k=i-firstApps()-int(picks.size());
+            if(k<0||k>=int(files.size()))continue;
+            auto& f=files[k];
+            if(f.folder||f.requested||!previewable(f.path))continue;
+            f.requested=true;paths.push_back(f.path);
+        }
+        if(!paths.empty())background([paths,to=bar,token=revision.load()]{
+            for(auto& path:paths){
+                if(token!=revision.load())return;
+                auto art=thumbnail(path);if(!art)continue;
+                post(to,[path,art,token]{
+                    if(panel!=START_APPS||revision.load()!=token)return;
+                    for(auto& f:files)if(f.path==path)f.preview=art;
+                    queueSearchDraw();
+                });
+            }
+        });
+    }
+    if(test||fetching||panel!=START_APPS)return;
+    vector<pair<int,Pidl>> requests;
+    for(int i=scroll;i<min(total(),scroll+capacity());i++){
+        int index=appIndex(i);if(index<0)continue;
+        int j=results[index];auto& a=apps[j];
+        if(a.folder){
+            int n=0;
+            for(int k=0;k<int(apps.size());++k){
+                auto& child=apps[k];if(child.parent!=a.parent+a.name+L"/")continue;
+                if(!child.fetched){child.fetched=true;requests.emplace_back(k,child.item);}
+                if(++n==4)break;
+            }
+        }
+        if(a.fetched)continue;
+        a.fetched=true;requests.emplace_back(j,a.item);
+    }
+    if(requests.empty())return;
+    fetching=true;
+    background([requests,rev=version,to=bar]{
+        vector<pair<int,Art>> art;
+        for(auto& [j,id]:requests)try{art.emplace_back(j,artwork(id));}catch(...){}
+        post(to,[rev,art]{
+            fetching=false;
+            if(rev==version)for(auto& [j,img]:art)apps[j].image=img;
+            if(panel==START_APPS){drawPanel();loadIcons();}
+        });
+    });
+}
+void filter(){
+    if(query.empty())querySelected=false;
+    answer=convertQuery(query);
+    if(answer.empty())answer=Calculation{query}.result();copied=false;caret=true;
+    scheduleFiles();previewSearch();Str key=lower(term());results.clear();vector<int> other;
+    if(showingPins()){
+        for(int i=0;i<int(pinned.size());i++)if(pinned[i].parent==currentParent())results.push_back(i);
+    }else if(!localIntent()&&!online()&&destination.empty()&&answer.empty())for(int i=0;i<int(apps.size());i++){
+        if(key.empty()&&!allApps&&apps[i].parent!=location)continue;
+        if(key.empty()&&allApps&&apps[i].folder)continue;
+        auto at=apps[i].folded.find(key);
+        if(at==0)results.push_back(i);
+        else if(at!=Str::npos)other.push_back(i);
+    }
+    results.insert(results.end(),other.begin(),other.end());
+    for(auto& glow:pinGlows)glow={};
+    keyboardFocus=false;over=-1;selected=scroll=0;matchHistory();loadIcons();
+}
+void start(){
+    if(!test)SetTimer(pop,87,clamp(GetCaretBlinkTime(),250u,1200u),nullptr);
+    historyOpen=false;readPins();category=0;pinFolder.clear();refreshSuggestions();location.clear();browseFolders=allApps=false;query.clear();filter();static ULONGLONG nextCatalog=0;
+    if(loading||test||(!apps.empty()&&GetTickCount64()<nextCatalog))return;
+    nextCatalog=GetTickCount64()+30000;
+    loading=true;
+    background([to=bar]{
+        vector<Entry> data;try{data=catalog();}catch(...){}
+        post(to,[data=std::move(data)]()mutable{
+            loading=false;
+            if(!data.empty()){
+                bool same=data.size()==apps.size()&&equal(data.begin(),data.end(),apps.begin(),[](auto& a,auto& b){return a.name==b.name&&a.parent==b.parent&&a.folder==b.folder;});
+                if(same){
+                    for(int i=0;i<int(apps.size());i++)apps[i].item=std::move(data[i].item);
+                }else{++version;apps=std::move(data);filter();}
+            }
+            if(panel==START_APPS)drawPanel();
+        });
+    });
+}
+
+int hit(int x,int y){
+    if(y>=bodyHeight()||x<16||x>=width()-16)return -1;
+    if(searching()){
+        if(y<resultTop()||y>=resultTop()+capacity()*50)return -1;
+        int index=scroll+(y-resultTop())/50;return index<total()?index:-1;
+    }
+    if(home()&&y>=141&&y<141+homeRows()*31){
+        int n=(y-141)/31;if(n<int(picks.size()))return -2-n;
+    }
+    if(y<gridY()||y>=gridY()+gridRows()*rowHeight)return -1;
+    if((x-16)/pitch()>=cols()||(x-16)%pitch()<2||(x-16)%pitch()>=pitch()-2||(y-gridY())%rowHeight>=rowHeight-4)return -1;
+    int n=scroll+(y-gridY())/rowHeight*cols()+(x-16)/pitch();
+    return n<int(results.size())?n:-1;
+}
+void paintContent(Paint& p){
+    int w=width(),h=bodyHeight();
+
+
+    p.box(14,13,w-28,55,14,white,.067f);
+    p.glyph(0xE721,43,40,20,accent);
+    Str visible=query;float tw=textWidth(visible);
+    while(!visible.empty()&&tw>w-176){
+        visible.erase(0,IS_HIGH_SURROGATE(visible[0])?2:1);tw=textWidth(visible);
+    }
+    if(querySelected)p.box(66,26,tw+6,29,4,white,.28f);
+    p.text(query.empty()?L"Search apps, files or the web, or enter an address":visible,69,13,w-173,55,19,query.empty()?dim:white);
+    if(caret&&!querySelected)p.box(66+tw+(visible.empty()?0:4),28,1.6f,25,.8f,accent);
+    p.glyph(0xE81C,w-82,40,18,historyOpen?white:dim);
+    p.glyph(0xE711,w-41,40,13,dim);
+    if(searching()){
+        bool direct=!destination.empty(),math=!answer.empty();
+        paintCard(p,online()?156:84);
+        if(direct||math||online()){
+            p.box(18,84,w-36,64,12,accent,.095f);
+            p.glyph(math?0xE8EF:0xE774,48,116,22,accent);
+            Str label=math?L"=  "+answer:direct?destination:L"Search Google for  "+term();
+            p.text(compact(label,max(12,(w-220)/10)),77,84,w-223,64,math?22:16,white,false,true);
+            if(!conversionInfo.empty())p.text(conversionInfo,27,153,w-55,30,12,dim);
+            p.text(ratePending?L"":math?(copied?L"Copied":L"Copy   Ctrl+C"):direct?L"Open   Enter":L"Search   Enter",w-154,84,114,64,13,accent,false,true,false,true);
+            return;
+        }
+        for(int i=scroll;i<min(total(),scroll+capacity());i++){
+            int y=resultTop()+(i-scroll)*50;
+            if(i==(over<0?selected:over))p.box(15,y,w-30,48,10,white,.095f);
+            int app=appIndex(i),k=i-firstApps();Str name,detail,kind;Art art;wchar_t symbol=0xE8A5;
+            if(app>=0){
+                auto& a=apps[results[app]];art=a.image;name=a.name;detail=a.parent;
+                kind=a.folder?L"Folder":L"App";symbol=a.folder?0xE8B7:0xECAA;
+            }else if(k<int(picks.size())){
+                auto& s=suggestions[picks[k]];art=s.image;name=s.name;detail=s.path.substr(0,s.path.find_first_of(L"?#"));
+                kind=s.kind==2?L"Recent":s.kind==4?L"Last visited":s.kind?L"Suggested":L"Frequent";symbol=s.kind==2?0xE8A5:0xE774;
+            }else{
+                auto& file=files[k-picks.size()];art=file.preview;name=file.name;detail=file.path;
+                kind=file.folder?L"Folder":L"File";if(file.folder)symbol=0xE8B7;
+            }
+            if(!paintThumbnail(p,art,43,y+24,app<0?38.f:28.f))p.glyph(symbol,43,y+24,18,dim);
+            p.text(compact(name,(w-188)/8),70,y+(detail.empty()?0:2),w-191,detail.empty()?48:25,14,white,false,true);
+            if(!detail.empty())p.text(compact(detail,(w-180)/6),70,y+24,w-187,20,12,dim);
+            if(over==i)p.glyph(0xE712,w-39,y+24,17,white);else p.text(kind,w-122,y,87,48,12,dim,false,false,false,true);
+        }
+        if(!total())p.text(looking?L"Searching files…":localIntent()?L"Try   / invoice *.pdf     ·     D: video:     ·     folder:photos":L"No local matches · Press Enter to search Google",24,resultTop()+2,w-48,53,14,dim,true);
+        p.box(16,h-53,w-32,1,0,white,.09f);
+        p.text(looking?L"Indexing…   ·   "+to_wstring(files.size())+L" files":partial?L"More in Explorer   Ctrl+F":L"Search PC   Ctrl+F    ·    Refresh   F5",26,h-51,w/2-28,45,13,accent,false,true);
+        p.text(L"Google results  ›",w/2,h-51,w/2-27,45,13,dim,false,true,false,true);
+        return;
+    }
+    if(home()){
+        const wchar_t* badges[]={L"=",L"/",L"?",L"↗"};
+        const wchar_t* labels[]={L"Calculate & convert",L"Find files",L"Search web",L"Open site"};
+        for(int i=0;i<4;i++){
+            int x=22+i*(w-44)/4;
+            p.box(x,79,24,21,6,white,.088f);if(i==3)p.glyph(0xE774,x+12,89,15,white);else p.text(badges[i],x,79,24,21,13,accent,true,true);
+            p.text(labels[i],x+32,78,(w-44)/4-35,23,12,dim);
+        }
+        if(homeRows()){
+            p.text(sources[tab],26,109,w-100,27,13,white,false,true);
+            if(picks.empty())p.text(L"No suggestions yet",26,140,w-54,30,13,dim);
+        }
+        for(int i=0;i<min(homeRows(),int(picks.size()));i++){
+            auto& s=suggestions[picks[i]];int y=141+i*31;
+            if(over==-2-i)p.box(16,y,w-32,30,8,white,.09f);
+            if(!paintLogo(p,s.image,30,y+6,19)){
+                if(s.path.starts_with(L"https://www.youtube.com/")||s.path.starts_with(L"https://youtube.com/")){
+                    p.box(29,y+8,21,15,4,0xFF0033);p.glyph(0xE768,40,y+15,9,white);
+                }else p.glyph(s.kind==2?0xE8A5:0xE774,39,y+15,14,dim);
+            }
+            Str title=compact(s.name,max(8,(w-180)/14));
+            float left=60+textWidth(title,13)+6;
+            p.text(title,60,y,left-60,30,13,white);
+            Str hint=s.kind==2?L"Show in Explorer":shortAddress(s.path);
+            p.text(L"—  "+hint,left,y,max(1.f,w-left-62),30,13,dim);
+            if(over==-2-i)p.glyph(0xE712,w-39,y+15,17,white);
+        }
+    }
+    int top=gridY()-(home()?(width()<700?105:73):39);
+    if(home())for(int i=0;i<int(categories.size());i++){
+        int cell=categoryWidth(i),left=18+(width()<700?i%5:i)*cell,row=categoryTop()+(width()<700?i/5:0)*32;
+        if(i==category||i==dragPin.page)p.box(left,row,cell-2,28,9,white,i==dragPin.page?.28f:.125f);
+        if(i==dragPin.page)p.box(left,row,cell-2,28,9,white,.5f,true);
+        p.text(compact(categories[i],max(4,(cell-5)/6)),left,row,cell-2,28,12,i==category?white:dim,true,i==category);
+    }
+    if(!home())p.glyph(0xE72B,34,top+17,15,white);
+    Str heading=!pinFolder.empty()?pinFolder.substr(rootFor(category).size(),pinFolder.size()-rootFor(category).size()-1):allApps?L"All apps":location.empty()?(browseFolders?L"Folders":L"Applications"):location.substr(0,location.size()-1);
+    p.text(compact(heading,max(6,(w-265)/8)),home()?25:55,top,w-270,34,15,white,false,true);
+    if(showingPins()){p.box(w-217,top+3,80,28,9,white,.08f);p.text(L"+  Add",w-217,top+3,80,28,13,white,true,true);}
+    p.text(allApps?L"Folders":L"All apps  ›",w-141,top,111,34,13,accent,false,true,false,true);
+    if(showingPins()&&results.empty()){
+        p.text(home()?L"Add apps or folders to this page":L"Add apps to this folder",18,gridY()+18,w-36,34,13,dim,true);
+        return;
+    }
+    if(remaining()>0)motion::request();
+    p.dc->PushAxisAlignedClip(D2D1::RectF(12,gridY()-3,w-12,bodyHeight()),D2D1_ANTIALIAS_MODE_ALIASED);
+    if(dragPin.moved&&dragPin.merge<0&&dragPin.page<0){
+        auto gap=slotPoint(dragPin.gap);
+        p.box(gap.x-pitch()/2+3,gap.y,pitch()-6,rowHeight-5,13,white,.045f);
+        p.box(gap.x-pitch()/2+3,gap.y,pitch()-6,rowHeight-5,13,white,.15f,true);
+    }
+    if(results.empty())p.text(loading?L"Loading apps…":L"No matching apps",10,gridY(),w-20,46,14,dim,true);
+    for(int i=scroll;i<min(int(results.size()),scroll+capacity());i++){
+        if(dragPin.moved&&i==dragPin.from)continue;
+        auto& a=listing()[results[i]];auto [cx,y]=tilePoint(i);
+        float left=cx-pitch()/2+2;
+        if(dragPin.merge==i)p.box(left,y,pitch()-4,rowHeight-4,13,white,.55f,true);
+        bool hovering=(i==over&&!dragPin.moved)||(keyboardFocus&&over==-1&&i==selected);
+        float glow=pinGlows[(i-scroll)%128].display(hovering?1.f:0.f,false,115);
+        if(glow>.001f)p.box(left,y,pitch()-4,rowHeight-4,13,white,.095f*glow);
+        drawTile(p,a,cx,y);
+        Str name=compact(a.name,max(6,(pitch()-6)/6));
+        for(int n=int(name.size());n>5&&textWidth(name,12)>pitch()-8;)name=compact(a.name,--n);
+        p.text(name,left,y+49,pitch()-4,23,12,white,true);
+    }
+    p.dc->PopAxisAlignedClip();
+    if(last()){
+        int length=gridRows()*rowHeight,t=max(22,length*capacity()/(last()+capacity()));
+        p.box(w-9,gridY()+scroll*(length-t)/last(),3,t,1.5f,white,.32f);
+    }
+
+}
+void launch(int i){
+    if(test||i<0||i>=total())return;
+    remember();int k=i-firstApps(),app=appIndex(i);
+    if(app<0){
+        if(k<int(picks.size()))useSuggestion(suggestions[picks[k]]);
+        else revealPath(files[k-picks.size()].path);
+        return;
+    }
+    i=app;
+    auto& a=listing()[results[i]];
+    if(showingPins()&&a.folder){pinFolder=a.parent+a.name+L"/";filter();drawPanel();return;}
+    if(a.folder){pinFolder.clear();location=a.parent+a.name+L"/";allApps=false;query.clear();filter();drawPanel();return;}
+    auto id=a.item;if(!id){utility::tell(L"App unavailable. Check the shortcut.");return;}hidePanel();
+    SHELLEXECUTEINFOW info{sizeof(info)};info.fMask=SEE_MASK_IDLIST|SEE_MASK_FLAG_NO_UI;
+    info.lpIDList=id.get();info.nShow=SW_SHOWNORMAL;
+    if(!ShellExecuteExW(&info))utility::tell(L"Windows could not open this Start menu app.");
+}
+void back(){
+    pinFolder.clear();allApps=false;
+    if(location.empty())browseFolders=false;
+    if(!location.empty()){location.pop_back();location.resize(location.find_last_of(L"/")+1);}
+    query.clear();filter();
+}
+void accept(){
+    if(!answer.empty())copyAnswer();
+    else if(!destination.empty()){auto url=destination;remember();hidePanel();browserTab(url);}
+    else if(online())resultsView::open();
+    else if(total())launch(selected);
+    else if(localIntent())searchPC();
+    else if(!looking&&searching())resultsView::open();
+}
+void click(int x,int y){
+    querySelected=false;
+    if(y<70){
+        if(x>=width()-64){
+            if(query.empty()){hidePanel();return;}
+            query.clear();filter();
+        }
+        caret=true;drawPanel();return;
+    }
+    if(searching()){
+        int cardY=online()?156:84;
+        if(!card.url.empty()&&y>=cardY&&y<cardY+115){
+            Str link=card.url;remember();hidePanel();browserTab(link);return;
+        }
+        if(!answer.empty()||!destination.empty()||online()){
+            if(y>=84&&y<148)accept();
+            return;
+        }
+        if(y>=bodyHeight()-53){if(x<width()/2)searchPC();else resultsView::open();return;}
+    }else{
+        if(home()&&y>=77&&y<=102&&x>=22){
+            int action=(x-22)/((width()-44)/4);
+            if(action<3){query=action==0?L"=":action==1?L"/":L"?";filter();drawPanel();}
+            else{query=L"https://";filter();drawPanel();}
+            return;
+        }
+        if(int page=categoryAt(x,y);page>=0){selectPage(page);return;}
+        if(y>=gridY()-(home()?(width()<700?105:73):39)&&y<gridY()){
+            if(showingPins()&&x>=width()-225&&x<width()-141){addMenu();return;}
+            if(x>=width()-141){pinFolder.clear();browseFolders=allApps;allApps=!allApps;location.clear();filter();}
+            else if(!home()&&x<55)back();
+            drawPanel();return;
+        }
+    }
+    int i=hit(x,y);
+    if(i<=-2){useSuggestion(suggestions[picks[-2-i]]);return;}
+    launch(i);
+}
+void wheel(int step){
+    if(resultsView::active||historyOpen)return;
+    keyboardFocus=false;over=-1;scroll=clamp(scroll-(searching()?2:cols())*step,0,last());selected=scroll;loadIcons();drawPanel();
+}
+void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
+    if(resultsView::active){if(vk==VK_ESCAPE){resultsView::hide();drawPanel();}else if(ctrl&&vk==VK_RETURN)webSearch();return;}
+    if(vk==VK_F5&&searching()){refreshVersion=GetTickCount64()+1;filter();drawPanel();return;}
+    if(historyOpen&&vk!=VK_ESCAPE){historyOpen=false;if(vk==VK_RETURN){drawPanel();return;}}
+    if(ctrl){
+        if(vk==0x4C){querySelected=!query.empty();caret=true;drawPanel();return;}
+        if(vk==0x41){querySelected=!query.empty();drawPanel();return;}
+        if(querySelected&&(vk==0x43||vk==0x58)){
+            if(picker::copy(query)&&vk==0x58){replaceSelection();filter();drawPanel();}
+            return;
+        }
+        if(vk==VK_RETURN){webSearch();return;}
+        if(vk==0x43){copyAnswer();return;}
+        if(vk==0x46){if(term().empty()){query=L"/";filter();drawPanel();}else searchPC();return;}
+        if(vk==0x56&&OpenClipboard(pop)){
+            auto data=GetClipboardData(CF_UNICODETEXT);
+            auto s=data?static_cast<const wchar_t*>(GlobalLock(data)):nullptr;
+            if(s){
+                if(*s>=32)replaceSelection();
+                for(int i=0;s[i]>=32&&query.size()<120;++i)query+=s[i];
+                GlobalUnlock(data);
+            }
+            CloseClipboard();filter();drawPanel();return;
+        }
+    }
+    if(querySelected&&vk==VK_DELETE){replaceSelection();filter();drawPanel();return;}
+    if(querySelected&&(vk==VK_LEFT||vk==VK_RIGHT||vk==VK_HOME||vk==VK_END)){
+        querySelected=false;caret=true;drawPanel();return;
+    }
+    if(vk==VK_ESCAPE){
+        if(historyOpen){historyOpen=false;drawPanel();return;}
+        if(!query.empty()){query.clear();filter();}
+        else if(!home())back();
+        else{hidePanel();return;}
+    }else if(vk==VK_RETURN){accept();return;}
+    else if(total()){
+        int n=total(),step=searching()?1:cols();
+        if(vk==VK_DOWN||vk==VK_UP)selected+=vk==VK_DOWN?step:-step;
+        else if(vk==VK_LEFT||vk==VK_RIGHT)selected+=vk==VK_RIGHT?1:-1;
+        else if(vk==VK_NEXT||vk==VK_PRIOR)selected+=vk==VK_NEXT?capacity():-capacity();
+        else if(vk==VK_HOME||vk==VK_END)selected=vk==VK_HOME?0:n-1;
+        else return;
+        keyboardFocus=true;over=-1;selected=clamp(selected,0,n-1);scroll=clamp(scroll,max(0,(selected/step+1)*step-capacity()),selected/step*step);
+        loadIcons();
+    }
+    drawPanel();
+}
+void character(wchar_t c){
+    if(resultsView::active)return;
+    caret=true;
+    if(querySelected&&(c==8||c==127)){replaceSelection();filter();drawPanel();return;}
+    if(c>=32)replaceSelection();
+    if(c==8&&!query.empty()){
+        bool pair=IS_LOW_SURROGATE(query.back());query.pop_back();
+        if(pair&&!query.empty()&&IS_HIGH_SURROGATE(query.back()))query.pop_back();
+    }else if(c==127)query.clear();
+    else if(c>=32&&query.size()<120)query+=c;
+    else return;
+    filter();drawPanel();
+}
+Str pagePrompt(Str existing);
+#include "StartActions.h"
+}
+void showStart(){showPanel(START_APPS);}

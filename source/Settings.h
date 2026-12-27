@@ -1,0 +1,386 @@
+constexpr int prefsWidth=658;
+int page=0,pageScroll=0,settingsHover=-1;
+int prefsHeight(){return clamp((int)((screenH-top-barHeightPx())/dpi)-26,380,544);}
+int pageRows(){return max(1,(prefsHeight()-115)/44);}
+const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"Codex usage",L"System tray"};
+const wchar_t* captions[]={L"Startup, appearance and app tools.",L"Move widgets here or drag them along the bar.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond."};
+constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A};
+constexpr int navOrder[]={0,2,1,10,5,3,4,6,7,8,9};
+constexpr int pageCount=int(size(navOrder));
+static_assert(size(pages)==pageCount&&size(captions)==pageCount&&size(pageIcon)==pageCount);
+struct SettingRow{int id;Str title,value;bool toggle=false,on=false;};
+vector<SettingRow> rows;
+Str zoneTitle(const Str& s){auto i=s.find(L" Standard Time");return i!=Str::npos?s.substr(0,i):s;}
+Str pcStatus(){return L"CPU "+percentText(stats.cpu)+L"   RAM "+percentText(stats.ram);}
+Str sessionName(Str s){
+    if(s.empty())return L"Automatic";
+    auto b=s.find(L'!');if(b!=Str::npos)s.resize(b);
+    if((b=s.rfind(L'_'))!=Str::npos&&s.size()-b>=13)s.resize(b);
+    if((b=s.rfind(L'\\'))!=Str::npos)s=s.substr(b+1);
+    return s;
+}
+bool atLogin=false,editingSecond=false;
+Str zoneLabel(int id){
+    if((editingSecond?opt.secondEdge%2==0:barSide())&&(id==1||id==3))return id==1?L"Top":L"Bottom";
+    return ui::sides[id];
+}
+void settingsRows(){
+    rows.clear();
+    auto row=[](int id,Str k,Str v=L""){rows.push_back({id,k,v});};
+    auto toggle=[](int id,Str k,bool flag){rows.push_back({id,k,L"",true,flag});};
+    auto sizeVal=[](int i){return to_wstring(i)+L"%";};
+    auto& widgets=page==1&&editingSecond?opt.secondWidgets:opt.widgets;
+    if(page==0){
+        toggle(7,L"Launch at sign-in",atLogin);
+        row(4,L"Bar and dock opacity",sizeVal(opt.opacity));
+        row(79,L"Start grid columns",to_wstring(opt.startColumns));
+        row(77,L"Start suggestions",launcher::sources[opt.startSource]);
+        toggle(82,L"Web previews via Wikipedia",opt.webPreview);
+        row(78,L"Hidden suggestions",L"Restore all");
+        row(80,L"Get Drift updates",L"GitHub");
+        row(11,L"Check for app updates",L"WinGet");row(12,L"Task Manager",L"Open");
+        row(13,L"Exit Drift",L"Ctrl + Alt + Shift + D");
+    }else if(page==2){
+        toggle(74,L"Windows key opens Drift",opt.winStart);
+        row(75,L"Start icon",opt.startImage.empty()?L"Import PNG…":L"Change PNG…");
+        if(!opt.startImage.empty())row(76,L"Restore Start icon",L"Reset");
+        row(60,L"Dock position",edgeLabels[opt.dockEdge]);
+        toggle(10,L"Replace Windows taskbar",wantTaskbar);
+        toggle(8,L"Auto-hide dock",autoDock);
+        if(!replaceBar)toggle(57,L"Lower dock to work area edge",lowDock);
+        row(2,L"Dock size",sizeVal(opt.dockSize));row(3,L"Icon size",sizeVal(opt.iconSize));
+        row(5,L"Hover magnification",sizeVal(zoom));toggle(6,L"Window previews",opt.previews);
+        toggle(9,L"Double-click for desktop",sideGesture);
+    }else if(page==10){
+        toggle(14,L"Open Windows tray directly",opt.nativeTray);
+        if(!opt.nativeTray)row(55,L"Tray layout",opt.fullTray?L"Show all":L"Compact • scroll");
+        toggle(56,L"Left-click opens tray menus",opt.trayClickMenu);
+        row(58,L"Tray apps",L"Manage pins");
+    }else if(page==1){
+        toggle(64,L"Second monitor bar",opt.secondBar);
+        if(opt.secondBar)row(66,L"Customize",editingSecond?L"Second monitor":L"Main monitor");
+        row(61,L"Bar position",edgeLabels[editingSecond?opt.secondEdge:opt.barEdge]);
+        if(editingSecond)row(65,L"Second bar size",sizeVal(opt.secondSize));
+        else row(1,L"Main bar size",sizeVal(opt.barSize));
+        toggle(67,L"Show seconds",editingSecond?opt.secondSeconds:opt.seconds);
+        toggle(68,L"Color picker in Control Center",opt.center.has(tiles::Picker));
+        for(int i:widgets.order)row(100+i,ui::labels[i],zoneLabel(widgets.zone[i]));
+        row(15,L"Restore widget layout",L"Reset");
+    }else if(page==3){
+        row(62,L"Public holidays",opt.holidays?L"Indonesia":L"Off");
+        if(opt.holidays)row(63,L"Refresh holidays",holidayStatus);
+        row(16,L"Clocks above calendar",to_wstring(opt.clockCount));
+        for(int i=0;i<opt.clockCount;i++){
+            row(20+i,L"Clock "+to_wstring(i+1)+L" label",opt.city[i]);
+            row(25+i,L"Time zone",zoneTitle(opt.zone[i]));
+        }
+        row(30,L"Link .ics calendar",opt.calendar.empty()?L"Choose file":PathFindFileNameW(opt.calendar.c_str()));
+        if(!opt.calendar.empty()){row(31,L"Refresh calendar",scheduleStatus);row(32,L"Disconnect calendar",L"Remove link");}
+    }else if(page==4){
+        toggle(33,L"Show player on bar",widgets.zone[ui::Music]!=0);
+        toggle(34,L"Show artwork",opt.cover);
+        row(35,L"Preferred player",sessionName(opt.player));
+        row(36,L"Refresh players",to_wstring(players.size())+L" available");
+        row(0,L"Now playing",track.title.empty()?L"Idle":track.title);
+        row(0,L"Current app",track.source.empty()?L"—":sessionName(track.source));
+    }else if(page==5){
+        row(59,L"Open notifications",alerts.empty()?L"View inbox":to_wstring(alerts.size())+L" saved");
+        row(42,L"Windows notifications",noticeAction());
+        row(0,L"Sync status",notifyEnabled?L"Connected":noticeStatus);
+        toggle(41,L"Show unread app icons",widgets.zone[ui::Badges]!=0);
+        toggle(39,L"Display Drift banners",opt.banners);
+        toggle(81,L"Hide matching Windows banners",opt.hideNative);
+        toggle(40,L"Quiet Drift banners",opt.quiet);
+        const wchar_t* anchors[]={L"Top left",L"Top center",L"Top right",L"Custom"};
+        row(38,L"Banner position",anchors[opt.anchor]);
+        row(37,L"Test a Drift banner",L"Show & position");
+        row(44,L"Windows Do not disturb",switches::label(1));
+        if(hasIdentity())row(43,L"Send a Windows test",L"Send");
+        row(54,L"Import banner position",L"Choose file");
+    }else if(page==6){
+        row(45,L"Location",opt.location.empty()?L"Set town":opt.location);
+        row(46,L"Temperature",opt.fahrenheit?L"Fahrenheit":L"Celsius");
+        row(47,L"Refresh weather",degrees);
+        row(0,L"Matched area",place);row(0,L"Conditions",conditions);
+        if(!opt.location.empty())row(48,L"Stop weather requests",L"Clear location");
+        row(49,L"Weather data",L"Open-Meteo");
+    }else if(page==7){
+        row(0,L"CPU",percentText(stats.cpu));row(0,L"Memory",percentText(stats.ram));
+        row(0,L"GPU · busiest engine",percentText(stats.gpuLoad));row(0,L"System drive used",percentText(stats.storage));
+        row(0,L"Network",stats.network);row(12,L"Task Manager",L"Open");
+    }else if(page==8){
+        row(50,L"Battery source",opt.batteryTool.empty()?L"Wireless Battery + Bluetooth":L"Custom file");
+        row(51,L"Refresh devices",dataBusy?L"Reading…":to_wstring(accessories.size())+L" devices");
+        if(!opt.batteryTool.empty())row(52,L"Restore automatic path",L"Reset");
+        if(accessories.empty())row(0,L"No readings available",L"Check devices");
+        for(auto& a:accessories)row(0,a.name,a.value);
+    }else if(page==9){
+        row(53,L"Refresh local usage",dataBusy?L"Reading…":L"Refresh");
+        if(quota.empty())row(0,L"No local limits",L"Unavailable");
+        for(auto& a:quota)row(0,a.name,a.value);
+    }
+    pageScroll=clamp(pageScroll,0,max(0,(int)rows.size()-pageRows()));
+}
+int tabStep(){return min(39,(prefsHeight()-110)/pageCount);}
+int navTop(int i){return 72+i*tabStep()+(i>=5?30:0);}
+int navAt(int y){
+    for(int i=0;i<pageCount;++i)if(y>=navTop(i)&&y<navTop(i)+tabStep()-2)return navOrder[i];
+    return -1;
+}
+struct SliderSpec{
+    int* field=nullptr;int low=0,high=100;
+    float ratio()const{return float(*field-low)/(high-low);}
+    int at(int x)const{return low+int(lround(clamp((x-405)/151.f,0.f,1.f)*(high-low)));}
+};
+SliderSpec sliderFor(int id){
+    switch(id){
+    case 1:return {&opt.barSize,80,140};
+    case 2:return {&opt.dockSize,80,150};
+    case 3:return {&opt.iconSize,80,115};
+    case 4:return {&opt.opacity,0,100};
+    case 5:return {&zoom,100,170};
+    case 65:return {&opt.secondSize,80,180};
+    case 79:return {&opt.startColumns,4,10};
+    default:return {};
+    }
+}
+int activeSlider=0;
+motion::Value rowGlow[16];
+void settingsUI(Paint& p){
+    settingsRows();int h=prefsHeight(),step=tabStep();
+    p.glass(1,1,prefsWidth-2,h-2,19,.94f);
+    p.box(181,12,1,h-24,0,white,.10f);
+    p.text(L"Settings",20,9,143,38,19,white,false,true);
+    p.text(L"DRIFT",20,47,130,22,11,dim,false,true);
+    p.text(L"WIDGETS",20,navTop(5)-26,130,22,11,dim,false,true);
+    for(int i=0;i<pageCount;i++){
+        int id=navOrder[i],y=navTop(i);bool selected=id==page;
+        if(selected){
+            p.box(10,y,161,step-2,8,white,.106f);
+            p.box(10,y+step/2-8,3,14,1.5,accent);
+        }
+        p.glyph(pageIcon[id],29,y+step/2-1,14,selected?white:dim);
+        p.text(pages[id],45,y,125,step-2,13,selected?white:dim,false,selected);
+    }
+    p.text(pages[page],204,10,385,38,21,white,false,true);p.glyph(0xE711,628,29,14);
+    p.text(captions[page],205,47,430,26,12,dim);
+    for(int i=0;i<pageRows()&&i+pageScroll<(int)rows.size();i++){
+        auto& r=rows[pageScroll+i];int y=82+44*i;
+        p.box(201,y,435,41,11,white,rowGlow[i%16].display(settingsHover==i&&r.id?.125f:.059f,false,120));
+        p.text(compact(r.title,29),215,y,212,41,13,white,false,true);
+        auto slider=sliderFor(r.id);
+        if(slider.field){
+            chrome::slider(p,405,y+20,151,slider.ratio(),activeSlider==r.id);
+            p.text(r.value,564,y,65,41,13,white,true,true);
+        }else if(r.toggle){
+            chrome::toggle(p,582,y+10,r.on,r.id);
+        }else{
+            p.text(compact(r.value,25),427,y,170,41,13,dim,false,false,false,true);
+            if(r.id)p.glyph(0xE76C,615,y+20,11,dim);
+        }
+    }
+    if((int)rows.size()>pageRows()){
+        int range=(int)rows.size()-pageRows();float unit=pageRows()*44.f/rows.size();
+        p.box(642,82+pageScroll*unit,3,unit*pageRows(),1.5,white,.45f);
+        p.text(L"Scroll for more",207,h-31,200,23,12,dim);
+        p.text(to_wstring(pageScroll+1)+L" – "+to_wstring(pageScroll+pageRows())+L"  /  "+to_wstring(range+pageRows()),505,h-31,128,23,12,dim,true);
+    }
+}
+void openPrefs(int target){
+    if(test)return;
+    page=clamp(target,0,pageCount-1);pageScroll=0;settingsHover=-1;
+    atLogin=launchValue()==launchCommand();
+    if(page==7)samplePC(true);
+    if(page==8||page==9)localData(page==8,page==9);
+    if(page==4)syncTrack();
+    if(page==5)switches::refresh();
+    if(page==5&&permission!=NoticeAccess::Pending)connectNotices(false);
+    if(panel==PREFS)drawPanel();else showPanel(PREFS);
+}
+void repaintStats(){if((panel==PREFS&&page==7)||panel==CENTER)drawPanel();}
+int choose(const vector<Str>& values,Str current){
+    if(values.size()<=16)return launcher::choose(values,current);
+    HMENU list=CreatePopupMenu();if(!list)return -1;
+    HMENU sub=list;
+    for(size_t i=0;i<values.size();i++){
+        if(values.size()>25&&i%18==0){
+            sub=CreatePopupMenu();
+            auto name=compact(values[i],18)+L"  –  "+compact(values[min(i+17,values.size()-1)],18);
+            AppendMenuW(list,MF_POPUP,(UINT_PTR)sub,name.c_str());
+        }
+        AppendMenuW(sub,MF_STRING|(values[i]==current?MF_CHECKED:0),i+1,values[i].c_str());
+    }
+    POINT pt;GetCursorPos(&pt);inMenu=true;
+    int id=TrackPopupMenu(list,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTALIGN,pt.x,pt.y,0,pop,nullptr);
+    DestroyMenu(list);inMenu=false;return id-1;
+}
+void removeBar();
+bool bindStartKey(bool);
+void syncGlass();
+void slidePreference(int x){
+    auto s=sliderFor(activeSlider);
+    if(!s.field||s.at(x)==*s.field)return;
+    *s.field=s.at(x);
+    motion::request();
+}
+void finishPreference(){
+    int id=exchange(activeSlider,0);
+    if(GetCapture()==pop)ReleaseCapture();
+    if(!test){
+        if(id==5)WritePrivateProfileStringW(L"Layout",L"Zoom",to_wstring(zoom).c_str(),settings.c_str());
+        else opt.profile(true);
+    }
+    if(id==4){
+        syncGlass();shelf.draw(shelfWidth,78,shelfBackground,dockFactor());drawBar();
+    }else if(id!=79)position();
+    drawPanel();
+}
+void settingsClick(int x,int y){
+    if(x>595&&y<54){hidePanel();return;}
+    if(x<182&&y>=54){
+        int id=navAt(y);if(id>=0)openPrefs(id);return;
+    }
+    if(x<201||x>=636||y<82)return;
+    int n=(y-82)/44;
+    if(n>=pageRows()||n+pageScroll>=(int)rows.size())return;
+    int id=rows[n+pageScroll].id;if(!id)return;
+    auto& w=page==1&&editingSecond?opt.secondWidgets:opt.widgets;
+    if(sliderFor(id).field){
+        if(x>=392&&x<=571){activeSlider=id;SetCapture(pop);slidePreference(x);motion::request();}
+        return;
+    }
+    bool resize=false;
+    if(id>=100){
+        int key=id-100;
+        int value=choose({zoneLabel(0),zoneLabel(1),zoneLabel(2),zoneLabel(3)},zoneLabel(w.zone[key]));
+        if(value>=0){
+            w.zone[key]=value;
+            if(key==ui::Desktops&&value)desktops::refresh();
+            if((key==ui::WifiButton||key==ui::BluetoothButton)&&value)radios();
+            if(key==ui::Weather&&value&&opt.location.empty()){opt.profile(true);drawBar();openPrefs(6);return;}
+            if(key==ui::Wireless||key==ui::Limits)localData();
+            if(key==ui::Monitor||key==ui::Privacy)samplePC();
+        }
+    }else switch(id){
+    case 77:{
+        int j=choose(launcher::sources,launcher::sources[opt.startSource]);
+        if(j>=0)opt.startSource=j;
+        break;
+    }
+    case 82:opt.webPreview=!opt.webPreview;break;
+    case 78:WritePrivateProfileStringW(L"StartHidden",nullptr,nullptr,settings.c_str());break;
+    case 74:
+        if(bindStartKey(!opt.winStart))opt.winStart=!opt.winStart;
+        else utility::tell(L"Windows key unavailable");
+        break;
+    case 75:{
+        auto file=chooseFile(L"Choose a Start icon",L"PNG image\0*.png\0\0");
+        if(file.empty())return;
+        auto art=readStartArt(file);
+        if(!art){utility::tell(L"Could not read this PNG");return;}
+        startArt=art;opt.startImage=file;rebuild(true);break;
+    }
+    case 76:startArt.reset();opt.startImage.clear();rebuild(true);break;
+    case 6:opt.previews=!opt.previews;hidePreview();break;
+    case 7:startup();atLogin=launchValue()==launchCommand();break;
+    case 8:autoDock=!autoDock;resetEdge();break;
+    case 9:sideGesture=!sideGesture;dockSides();break;
+    case 10:swapShell();resize=true;break;
+    case 80:hidePanel();run(L"https://github.com/Pabschmir/Drift#install-or-update");return;
+    case 11:checkUpdates();return;
+    case 12:run(sysFile(L"Taskmgr.exe"));return;
+    case 13:PostMessage(bar,WM_CLOSE,0,0);return;
+    case 14:opt.nativeTray=!opt.nativeTray;trayExpanded=false;KillTimer(bar,35);break;
+    case 68:
+        if(opt.center.has(tiles::Picker)){
+            if(opt.center.order.size()==1)return;
+            erase(opt.center.order,int(tiles::Picker));
+        }
+        else opt.center.order.push_back(tiles::Picker);
+        break;
+    case 66:editingSecond=!editingSecond;pageScroll=0;break;
+    case 67:if(editingSecond)opt.secondSeconds=!opt.secondSeconds;else opt.seconds=!opt.seconds;break;
+    case 64:opt.secondBar=!opt.secondBar;editingSecond=opt.secondBar;resize=true;break;
+
+    case 60:case 61:{
+        auto& edge=id==60?opt.dockEdge:editingSecond?opt.secondEdge:opt.barEdge;
+        int pick=choose({L"Left",L"Top",L"Right",L"Bottom"},edgeLabels[edge]);
+        if(pick>=0&&pick!=edge){
+            if(id==61&&!editingSecond)removeBar();
+            edge=pick;resize=true;hidePreview();hideTip();
+        }
+        break;
+    }
+    case 62:{
+        int pick=choose({L"Off",L"Indonesia"},opt.holidays?L"Indonesia":L"Off");
+        if(pick>=0){opt.holidays=pick==1;syncHolidays(true);}
+        break;
+    }
+    case 63:syncHolidays(true);drawPanel();return;
+    case 57:lowDock=!lowDock;resize=true;break;
+    case 58:showPanel(TRAY);return;
+    case 59:showPanel(INBOX);return;
+    case 56:opt.trayClickMenu=!opt.trayClickMenu;break;
+    case 55:{
+        int choice=choose({L"Compact • scroll",L"Show all"},opt.fullTray?L"Show all":L"Compact • scroll");
+        if(choice>=0){opt.fullTray=choice==1;trayFirst=0;}
+        break;
+    }
+    case 15:w=editingSecond?Options::minimal():ui::Layout{};break;
+    case 16:{
+        int i=choose({L"1",L"2",L"3"},to_wstring(opt.clockCount));
+        if(i>=0){opt.clockCount=i+1;}
+        break;
+    }
+    case 20:case 21:case 22:{NameDialog data{opt.city[id-20],true,L"Clock label"};if(inputName(data)){opt.city[id-20]=data.text.substr(0,18);}break;}
+    case 25:case 26:case 27:{
+        DYNAMIC_TIME_ZONE_INFORMATION zone{};vector<Str> all;
+        for(DWORD i=0;EnumDynamicTimeZoneInformation(i,&zone)==ERROR_SUCCESS;i++)all.emplace_back(zone.TimeZoneKeyName);
+        sort(all.begin(),all.end());
+        int i=choose(all,opt.zone[id-25]);if(i>=0){opt.zone[id-25]=all[i];opt.city[id-25]=zoneTitle(all[i]);}break;
+    }
+    case 30:{auto file=chooseFile(L"Link a local or Drive-synced calendar",L"iCalendar\0*.ics\0\0");if(!file.empty()){opt.calendar=file;reloadSchedule();}break;}
+    case 31:reloadSchedule();break;
+    case 32:opt.calendar.clear();reloadSchedule();break;
+    case 33:w.zone[ui::Music]=w.zone[ui::Music]?0:3;break;
+    case 34:opt.cover=!opt.cover;syncTrack();break;
+    case 35:{
+        vector<Str> all={L"Spotify",L"Automatic"};all.insert(all.end(),players.begin(),players.end());
+        int i=choose(all,opt.player);if(i>=0){opt.player=all[i];syncTrack();}break;
+    }
+    case 36:syncTrack();break;
+    case 37:forceNotice();return;
+    case 38:{int i=choose({L"Top left",L"Top center",L"Top right"},rows[n+pageScroll].value);if(i>=0){opt.anchor=i;forceNotice();}break;}
+    case 81:opt.hideNative=!opt.hideNative;break;
+    case 39:opt.banners=!opt.banners;break;
+    case 40:opt.quiet=!opt.quiet;break;
+    case 41:w.zone[ui::Badges]=w.zone[ui::Badges]?0:3;break;
+    case 42:accessClick();return;
+    case 43:testWindowsToast();return;
+    case 44:systemSwitch(true);return;
+    case 45:{NameDialog data{opt.location,true,L"Town or postal code, e.g. Dalung, ID"};
+        if(inputName(data)){opt.location=data.text;getWeather();}break;}
+    case 46:opt.fahrenheit=!opt.fahrenheit;if(!opt.location.empty())getWeather();break;
+    case 47:getWeather();break;
+    case 48:opt.location.clear();getWeather();break;
+    case 49:run(L"https://open-meteo.com/");return;
+    case 50:{auto file=chooseFile(L"Choose BatteryHub status.json",L"Status JSON\0*.json\0\0");if(!file.empty()){opt.batteryTool=file;localData(true);}break;}
+    case 51:localData(true);break;
+    case 52:opt.batteryTool.clear();localData(true);break;
+    case 53:localData(false,true);break;
+    case 54:{
+        auto file=chooseFile(L"Import banner position",L"Drift position\0*.ini\0\0");
+        if(file.empty())return;
+        int x=GetPrivateProfileIntW(L"Personal",L"BannerX",-1,file.c_str());
+        int y=GetPrivateProfileIntW(L"Personal",L"BannerY",-1,file.c_str());
+        int anchor=GetPrivateProfileIntW(L"Personal",L"Anchor",-1,file.c_str());
+        if(x<0||y<0||x>10000||y>10000||anchor<0||anchor>3){
+            MessageBoxW(pop,L"No valid banner position in this file.",L"Drift",MB_OK);return;
+        }
+        opt.anchor=anchor;opt.customX=x;opt.customY=y;forceNotice();break;
+    }
+    }
+    if(id==8||id==9||id==10||id==57)persist();
+    else if(!test)opt.profile(true);
+    if(resize)position();else{drawBar();drawPanel();}
+}

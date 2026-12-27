@@ -1,0 +1,55 @@
+#define NOMINMAX
+#include <windows.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <vector>
+#include <deque>
+#include <queue>
+#include <mutex>
+#include <atomic>
+#include <array>
+#include <string>
+#include <set>
+#include <algorithm>
+#include <cassert>
+using namespace std;
+using Str=wstring;
+Str lower(Str s){for(auto& c:s)c=towlower(c);return s;}
+#include "../source/FileQuery.h"
+struct LocalMatch{Str name,path;bool folder;int art;bool requested;int rank;};
+vector<LocalMatch> files;
+vector<int> picks;
+int firstApps(){return 0;}
+int capacity(){return 10;}
+int panel=0,START_APPS=0,selected=0,scroll=0,workers=1;
+bool keyboardFocus=false,looking=true;
+atomic<unsigned> revision{1};
+Str hiddenKey(Str s){return s;}
+void queueSearchDraw(){}
+template<class F> void post(HWND,F f){f();}
+#include "../source/VolumeIndex.h"
+int wmain(){
+    wchar_t path[MAX_PATH]{};
+    GetFullPathNameW(L"source",MAX_PATH,path,nullptr);
+    Str root=Str(path,2);
+    DWORD serial=0;
+    assert(GetVolumeInformationW((root+L"\\").c_str(),nullptr,0,&serial,nullptr,nullptr,nullptr,0));
+    auto& v=volumes[root[0]-L'A'];
+    v.serial=serial;v.checked=v.touched=GetTickCount64();v.pending.push_back(path);
+    scanVolume(root,FileQuery(L"*.h !bar"),1,nullptr);
+    assert(!looking&&files.size()>12&&v.catalog.size()==1);
+    auto count=files.size();
+    files.clear();
+    scanVolume(root,FileQuery(L"query ext:h"),1,nullptr);
+    assert(files.size()==1&&files[0].name==L"FileQuery.h");
+    printf("%zu matches on initial scan, cached query passed\n",count);
+    for(int j=0;j<100000;++j){
+        auto name=L"test document "+to_wstring(j)+L".pdf";
+        auto& words=v.catalog[0].names;
+        words.push_back(0);words.insert(words.end(),name.c_str(),name.c_str()+name.size()+1);
+    }
+    files.clear();LARGE_INTEGER start,end,freq;QueryPerformanceFrequency(&freq);QueryPerformanceCounter(&start);for(int j=0;j<20;j++)
+    scanVolume(root,FileQuery(L"unlikelyfilename"),1,nullptr);
+    QueryPerformanceCounter(&end);printf("100k cached names in %.2f ms avg\n",50.*(end.QuadPart-start.QuadPart)/freq.QuadPart);
+    expireVolumes(true);assert(v.catalog.empty());
+}

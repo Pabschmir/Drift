@@ -1,0 +1,129 @@
+#include "Jump.h"
+jumps::List jumpTasks;
+void option(int id,Str name,bool selected=false,wchar_t glyph=0,Art image={}){
+    int height=id?29:(name.empty()?9:23);
+    commands.push_back({id,std::move(name),selected,commandHeight,glyph,std::move(image)});
+    commandHeight+=height;
+}
+void separator(){option(0,L"");}
+void newInstance(const Item& item){
+    if(test||item.kind!=APP||item.path.empty())return;
+    auto actual=item.hwnd?windowExe(item.hwnd):item.path;
+    auto exe=dockKey(actual);
+    if(exe.ends_with(L"\\systemsettings.exe")){run(L"ms-settings:");return;}
+    if(exe.ends_with(L"\\explorer.exe")){run(L"shell:MyComputerFolder");return;}
+    // Honor shortcut arguments and let each app apply its own single-instance policy.
+    if(dockKey(item.path).ends_with(L".lnk")){run(item.path);return;}
+    Str args;
+    if(exe.ends_with(L"\\zen.exe")||exe.ends_with(L"\\firefox.exe"))args=L"-new-window about:blank";
+    if(exe.ends_with(L"\\chrome.exe")||exe.ends_with(L"\\msedge.exe")||exe.ends_with(L"\\brave.exe"))args=L"--new-window";
+    if(exe.ends_with(L"\\code.exe"))args=L"--new-window";
+    if(!args.empty()){
+        ShellExecuteW(nullptr,L"open",actual.c_str(),args.c_str(),nullptr,SW_SHOWNORMAL);return;
+    }
+    if(auto id=packageId(item.hwnd);!id.empty()){run(L"shell:AppsFolder\\"+id);return;}
+    run(item.path);
+}
+void offerStart(){
+    if(pins.size()<shelfui::maxPins&&find(pins.begin(),pins.end(),startTarget)==pins.end())
+        option(35,L"Add Start menu",false,0xE710);
+}
+void appCommands(bool loading){
+    resetCommands();
+    const auto& item=menuItem;
+    bool tasks=false,docs=false;
+    if(loading)option(0,L"Checking app tasks…");
+    for(int i=0;i<int(jumpTasks.size());i++){
+        auto& t=jumpTasks[i];
+        if(t.document&&!docs){if(tasks)separator();option(0,L"Recent");docs=true;}
+        if(!t.document&&!tasks){option(0,L"Tasks");tasks=true;}
+        option(500+i,t.title,false,t.glyph,t.image);
+    }
+    if(tasks||docs||loading)separator();
+    auto icon=iconCache.find(appIconKey(item));
+    Str name=item.name;
+    if(item.windows.size()>1)name+=L" ("+to_wstring(item.windows.size())+L")";
+    option(item.hwnd?20:23,name,false,0xE8A7,icon!=iconCache.end()?icon->second:Art{});
+    if(item.hwnd){
+        if(item.windows.size()>1)option(25,L"Show window previews");
+        if(!IsIconic(item.hwnd))option(21,L"Minimize");
+        if(none_of(jumpTasks.begin(),jumpTasks.end(),[](auto& t){return lower(t.title)==L"open new window";}))
+            option(23,L"Open new window");
+    }
+    if(item.hwnd)option(30,L"Windows Jump List");
+    option(24,L"Show in Explorer");
+    separator();
+    offerStart();if(pins.size()<shelfui::maxPins)option(37,L"Pin a widget…");
+    if(item.pinned||pins.size()<shelfui::maxPins)option(11,item.pinned?L"Unpin from Drift":L"Pin to Drift");
+    if(!folders.empty())option(12,L"Add to folder…");
+    if(item.pinned)option(32,L"Add separator after");
+    if(folders.size()<8)option(15,L"New app folder");
+    if(item.hwnd){
+        if(!item.key.ends_with(L"\\explorer.exe")&&!item.key.ends_with(L"\\systemsettings.exe")&&
+           !item.key.ends_with(L"\\applicationframehost.exe"))option(29,L"End task…");
+        option(22,item.windows.size()>1?L"Close front window":L"Close window");
+        if(item.windows.size()>1)option(28,L"Close all windows");
+    }
+    finishCommands();
+}
+void menu(int index,int tool){
+    hidePanel();resetCommands();menuTool=tool;menuItem={};jumpTasks.clear();
+    unsigned generation=++menuSerial;
+    GetCursorPos(&menuPoint);
+    if(index>=int(items.size()))return;
+    if(index>=0)menuItem=items[index];
+    if(index!=-2&&tool<0)offerStart();
+    if(index>=0&&widgetIndex(menuItem.path)>=0){
+        option(13,L"Open "+menuItem.name);option(32,L"Add separator after");separator();option(11,L"Unpin widget");
+        finishCommands();showPanel(COMMANDS);return;
+    }
+    if(pins.size()<shelfui::maxPins&&index!=-2&&tool<0)option(37,L"Pin a widget…");
+    if(index>=0&&menuItem.path==startTarget){
+        option(36,L"Open Start");option(32,L"Add separator after");separator();option(11,L"Unpin Start");
+        finishCommands();showPanel(COMMANDS);return;
+    }
+    if(index>=0&&menuItem.kind==APP){
+        if(auto w=preferredWindow(menuItem))menuItem.hwnd=w;
+        menuPoint.y-=px(8);menuPoint.x-=px(146);
+        appCommands(true);showPanel(COMMANDS);
+        // The shell may load handlers. Do that work outside drawing/input callbacks.
+        background([to=bar,generation,item=menuItem]{
+            jumps::List list;
+            try{list=jumps::collect(item);}catch(...){}
+            post(to,[generation,list=std::move(list)]{
+                if(generation!=menuSerial||panel!=COMMANDS||closing)return;
+                jumpTasks=list;appCommands(false);popHeight=0;drawPanel();
+            });
+        });
+        return;
+    }
+    if(index>=0&&menuItem.kind==DIVIDER){
+        if(menuItem.token>=0)option(33,L"Remove separator");
+        else option(0,L"Running apps");
+        option(32,L"Add separator");
+        if(folders.size()<8)option(15,L"New app folder");
+    }else if(index>=0&&menuItem.kind==BIN){
+        option(13,L"Open Recycle Bin");option(14,L"Empty Recycle Bin…");
+    }else if(index==-2){
+        option(18,L"Settings");option(19,L"Task Manager");
+        separator();option(5,L"Exit Drift      Ctrl+Alt+Shift+D");
+    }else if(tool>=0){
+        option(34,L"Rename shortcut…");
+        option(10,L"Remove from "+folders[activeFolder].name);
+    }else{
+        if(index>=0&&menuItem.kind==FOLDER){
+            activeFolder=menuItem.group;
+            option(32,L"Add separator after");
+            option(16,L"Rename folder");if(folders.size()>1)option(17,L"Remove folder");
+            if(folderApps().size()<12)option(2,L"Add app to "+folders[activeFolder].name);
+            separator();
+        }
+        if(folders.size()<8)option(15,L"New app folder");
+        if(index<0)option(32,L"Add separator");
+
+        if(pins.size()<shelfui::maxPins)option(1,L"Pin an app…");
+        if(index<0&&folderApps().size()<12)option(2,L"Add app to "+folders[activeFolder].name);
+        if(commands.empty())return;
+    }
+    finishCommands();showPanel(COMMANDS);
+}

@@ -1,0 +1,437 @@
+enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE};
+PanelType panel=NONE;
+int dockWidget=-1;
+constexpr PanelType widgetPanels[]={PLAYER,CALENDAR,MIX,CENTER,INBOX,ENERGY,TRAY,FORECAST,RETICLE};
+static_assert(size(widgetPanels)==size(widgetPins));
+enum Button:int{EMPTY,OPTIONS,PREVIOUS,PLAY,NEXT,QUICK,SOUND,POWER,CLOCK,BELL,ARROW,SONGTEXT,CLIMATE,PCSTATUS,DEVICES,USAGE,ZONES,CAPTUREINFO,FRONTAPP,EJECTDEV,PICKCOLOR,SESSIONMENU,TASKVIEW,STOPRECORD,NETWORKBUTTON,RADIOBUTTON,UTILITY0,BADGE0=UTILITY0+(tiles::Count-tiles::Cpu),BADGE1,BADGE2,BADGE3,PIN0,PIN1,PIN2,PIN3,PIN4};
+struct ButtonArea{Button id;float x,w;};
+vector<ButtonArea> buttons;
+Button hot=EMPTY;
+int folderMenu=-1;
+int monthDelta=0,popHeight=0,toolHover=-1;
+constexpr int popWidth=344,barHeight=30;
+void menu(int index=-1,int tool=-1);
+void pickTarget(int);
+void hidePanel(bool switching=false);
+void showPanel(PanelType type,int widget);
+void showPanel(PanelType type){showPanel(type,-1);}
+void openWidget(int index){showPanel(widgetPanels[index],index);}
+#include "Desktops.h"
+namespace utility {Str hint(int);}
+#include "PopupExtras.h"
+void openPrefs(int page=0);
+#include "Bluetooth.h"
+#include "QuickTools.h"
+int choose(const vector<Str>&,Str);
+#include "Recorder.h"
+#include "Crosshair.h"
+#include "Utilities.h"
+#include "Start.h"
+#include "Flyouts.h"
+#include "Folders.h"
+Str launcher::pagePrompt(Str existing){
+    NameDialog data{existing,!existing.empty(),existing.empty()?L"New page":L"Rename page"};
+    return inputName(data)?data.text:Str{};
+}
+Str launcher::folderPrompt(Str existing){
+    NameDialog data{existing,!existing.empty(),existing.empty()?L"New Start folder":L"Rename Start folder"};
+    return inputName(data)?data.text:Str{};
+}
+#include "Settings.h"
+#include "Player.h"
+namespace companion{bool opened=false;}
+ULONGLONG folderOpened=0;
+motion::Value shortcutHover[12],folderMenuHover[2];
+bool folderClosing=false;
+void hidePanel(bool switching){
+    bool retreat=panel==TOOLS&&!switching&&!closing&&motion::enabled&&!test&&IsWindowVisible(pop);
+    if(folderClosing){KillTimer(pop,95);folderClosing=false;}
+    center::reset();motion::reset();folderMenu=-1;companion::opened=false;
+    if(panel==PLAYER)mini::stop();
+    if(panel==START_APPS){launcher::resultsView::hide();KillTimer(pop,89);launcher::historyOpen=false;launcher::dragPin={};KillTimer(pop,91);launcher::origins.clear();launcher::motionStart=0;KillTimer(pop,87);launcher::cancelFiles();++launcher::generation;launcher::suggestions.clear();}
+    hideTip();hidePreview();KillTimer(pop,29);
+    bool collapse=panel==TRAY&&!closing;
+    noticeOpen=false;
+    panel=NONE;lightDraft=-1;drag=-1;toolHover=-1;audio.clear();KillTimer(pop,2);KillTimer(pop,30);expanded=-1;pressedWifi=-1;
+    if(GetCapture()==pop)ReleaseCapture();if(retreat){
+        Ptr<IDCompositionScaleTransform> scale;
+        check(comp->CreateScaleTransform(&scale));
+        scale->SetCenterX(fly.width*.5f);scale->SetCenterY(opt.dockEdge==ABE_TOP?0.f:float(fly.height));
+        auto ease=tween(1.f,.92f,.105f);
+        scale->SetScaleX(ease.Get());scale->SetScaleY(ease.Get());
+        fly.visual->SetTransform(scale.Get());
+        fly.visual->SetOffsetY(tween(0.f,float(px(opt.dockEdge==ABE_TOP?-7:7)),.105f).Get());
+        check(comp->Commit());folderClosing=SetTimer(pop,95,105,nullptr)!=0;
+    }
+    if(!switching&&!folderClosing)ShowWindow(pop,SW_HIDE);if(collapse)drawBar();
+}
+void sendKey(WORD key,bool win=false){
+    if(test)return;
+    INPUT inputs[4]{};int n=0;
+    auto put=[&](WORD vk,DWORD flags){auto& i=inputs[n++];i.type=INPUT_KEYBOARD;i.ki.wVk=vk;i.ki.dwFlags=flags;};
+    if(win)put(VK_LWIN,0);put(key,0);put(key,KEYEVENTF_KEYUP);if(win)put(VK_LWIN,KEYEVENTF_KEYUP);
+    SendInput(n,inputs,sizeof(INPUT));
+}
+Str dateText(SYSTEMTIME st,const wchar_t* pattern){
+    wchar_t buf[128]={};GetDateFormatEx(L"en-GB",0,&st,pattern,buf,size(buf),nullptr);return buf;
+}
+Str timeText(SYSTEMTIME st){
+    wchar_t buf[32]={};swprintf_s(buf,L"%02d:%02d",st.wHour,st.wMinute);return buf;
+}
+#include "NowPlaying.h"
+#include "Bar.h"
+void paintBar(Paint& p){renderBar(p,false);}
+#include "Companion.h"
+int trayIconCenter(const TrayItem& item){
+    if(item.eject)for(const auto& b:buttons)if(b.id==EJECTDEV)return int(b.x+b.w/2);
+    for(const auto& b:buttons){
+        int i=slotIndex(b.id);
+        if(i>=0&&slots[i].path==item.path)return int(b.x+b.w/2);
+    }
+    return trayCenter;
+}
+Button hitBar(int x){for(auto b:buttons)if(x>=b.x&&x<b.x+b.w)return b.id;return EMPTY;}
+void drawBar(){strip.draw(barSide()?barHeight:barWidth,barSide()?barWidth:barHeight,paintBar,barFactor());songStrip.update(false);companion::draw();check(comp->Commit());}
+int chosenDay=0,agendaScroll=0;
+vector<ui::Event> appointments;
+void monthClick(int x,int y){
+    if(y<78){openPrefs(3);return;}
+    if(y<123){monthDelta=x<250?0:clamp(monthDelta+(x<296?-1:1),-1200,1200);chosenDay=agendaScroll=0;}
+    else if(y>=152&&y<344&&x>=18&&x<326){
+        SYSTEMTIME now;GetLocalTime(&now);
+        int offset=now.wYear*12+now.wMonth-1+monthDelta;
+        now.wYear=offset/12;now.wMonth=offset%12+1;now.wDay=1;
+        FILETIME ft{};if(!SystemTimeToFileTime(&now,&ft)||!FileTimeToSystemTime(&ft,&now))return;
+        int d=1+(y-152)/32*7+(x-18)/44-(now.wDayOfWeek+6)%7;
+        now.wDay=d;if(d>0&&SystemTimeToFileTime(&now,&ft)){chosenDay=d;agendaScroll=0;}
+    }
+    drawPanel();
+}
+void calendar(Paint& p){
+    SYSTEMTIME today,first;GetLocalTime(&today);first=today;
+    first.wDay=1;
+    int offset=today.wYear*12+today.wMonth-1+monthDelta;
+    first.wYear=offset/12;first.wMonth=offset%12+1;
+    FILETIME ft;SystemTimeToFileTime(&first,&ft);FileTimeToSystemTime(&ft,&first);
+    p.text(dateText(first,L"MMMM yyyy"),20,82,205,39,18,white,false,true);
+    p.glyph(0xE76B,277,102,13);p.glyph(0xE76C,315,102,13);
+    const wchar_t* days[]={L"Mo",L"Tu",L"We",L"Th",L"Fr",L"Sa",L"Su"};
+    for(int i=0;i<7;i++)p.text(days[i],18+44*i,123,44,26,12,dim,true);
+    int count=31;SYSTEMTIME last=first;
+    while(count>27){last.wDay=count;if(SystemTimeToFileTime(&last,&ft))break;--count;}
+    int selectedDay=chosenDay>0?min(count,chosenDay):monthDelta?1:today.wDay;
+    appointments.clear();
+    for(int d=1;d<=count;d++){
+        int n=(first.wDayOfWeek+6)%7+d-1;
+        float x=18+44*(n%7),y=152+32*(n/7);bool on=d==selectedDay;
+        auto date=first;date.wDay=d;auto key=dateKey(date);
+        auto it=lower_bound(schedule.begin(),schedule.end(),key,[](auto& e,auto& k){return e.start<k;});
+        auto holiday=holidayDates.find(key);
+        if(on&&holiday!=holidayDates.end())appointments.push_back({key,holiday->second});
+        if(it!=schedule.end()&&it->start.starts_with(key)){
+            p.box(x+(holiday!=holidayDates.end()?24:20),y+28,4,4,2,dim);
+            if(on)for(;it!=schedule.end()&&it->start.starts_with(key);++it)appointments.push_back(*it);
+        }
+        bool special=holiday!=holidayDates.end();
+        if(on)p.box(x+8,y,28,28,14,accent);
+        if(special)p.box(x+17,y+28,5,4,2,0xFFAC74);
+        p.text(to_wstring(d),x,y,44,28,13,on?night:special?0xFFAC74:white,true,on||special);
+    }
+    p.box(18,76,308,1,0,white,.1f);
+    int step=312/opt.clockCount;
+    for(int i=0;i<opt.clockCount;i++){
+        float x=20+step*i;
+        p.text(compact(opt.city[i],step/8),x,8,step-8,22,12,dim);
+        p.text(zoneNow(i),x,28,step-8,34,22,white,false,true);
+    }
+    if(popHeight>360){
+        p.box(18,350,308,1,0,white,.12f);
+        if(appointments.empty())p.text(L"No events for this day",18,361,308,35,13,dim,true);
+        int countRows=max(1,(popHeight-372)/26);
+        agendaScroll=clamp(agendaScroll,0,max(0,(int)appointments.size()-countRows));
+        for(int i=0;i<countRows&&i+agendaScroll<(int)appointments.size();i++){
+            auto& e=appointments[agendaScroll+i];int y=359+i*26;
+            bool special=e.start.size()==8&&holidayDates.contains(e.start)&&holidayDates.at(e.start)==e.title;
+            p.text(special?L"Holiday":e.start.size()>8?e.start.substr(8,2)+L":"+e.start.substr(10,2):L"All day",20,y,60,26,12,special?0xFFAC74:dim);
+            p.text(compact(e.title,35),82,y,239,26,13,white);
+        }
+    }
+}
+Str shortcutName(int i){
+    auto& path=folderApps()[i];auto& names=folders[activeFolder].aliases;
+    return names.contains(path)?names.at(path):dockName(path);
+}
+void folderHint(){
+    if(test||!tip||panel!=TOOLS||toolHover<0||toolHover>=int(folderApps().size()))return;
+    auto text=shortcutName(toolHover);
+    Ptr<IDWriteTextFormat> fmt;Ptr<IDWriteTextLayout> line;DWRITE_TEXT_METRICS m{};
+    if(FAILED(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_STRETCH_NORMAL,12,L"en-US",&fmt))||
+        FAILED(dw->CreateTextLayout(text.c_str(),UINT(text.size()),fmt.Get(),4096,30,&line))||FAILED(line->GetMetrics(&m)))return;
+    int width=min(int(screenW/dpi)-8,int(ceil(m.width))+26);
+    POINT pt{};GetCursorPos(&pt);
+    int x=clamp(int(pt.x)-px(width)/2,2,max(2,screenW-px(width)-2));
+    int y=pt.y+px(20);if(y+px(32)>bottom)y=pt.y-px(40);
+    tooltip.draw(width,32,[&](Paint& p){
+        p.box(1,1,width-2,30,9,night,.97f);p.box(1,1,width-2,30,9,white,.17f,true);
+        p.text(text,6,0,width-12,32,12,white,true);
+    });
+    check(comp->Commit());
+    SetWindowPos(tip,HWND_TOPMOST,x,y,px(width),px(32),SWP_NOACTIVATE|SWP_SHOWWINDOW);
+}
+int toolIndex(int x,int y){
+    if(y<53||x<12||x>=332)return -1;
+    int n=(y-53)/78*4+(x-12)/80;return n<(int)folderApps().size()?n:-1;
+}
+RECT shortcutMenuBox(){
+    int x=folderMenu%4<2?143:12,y=clamp(51+78*(folderMenu/4),6,max(6,popHeight-87));
+    return {x,y,x+189,y+78};
+}
+void folder(Paint& p){
+    if(!validGroup(activeFolder))return;
+    p.text(audioLabel(folders[activeFolder].name,22),20,9,232,36,18,white,false,true);
+    p.glyph(0xE70F,270,28,15,dim);
+    if(folderApps().size()<12)p.glyph(0xE710,315,28,16,accent);
+    if(folderApps().empty())p.text(L"Use + to add an app",10,57,324,51,14,dim,true);
+    for(int i=0;i<(int)folderApps().size();i++){
+        float x=12+80*(i%4),y=53+78*(i/4);
+        float t=motion::enabled&&folderOpened?clamp((float(GetTickCount64()-folderOpened)-i*10.f)/180.f,0.f,1.f):1.f;
+        float lift=shortcutHover[i].display(i==toolHover?1.f:0.f,false,115);
+        if(t<1){motion::request();y+=10*(1-t)*(1-t)*(opt.dockEdge==ABE_TOP?-1:1);}
+        p.box(x+2,y,76,72,12,white,.105f*lift);
+        float size=36+3*lift-6*(1-t)*(1-t);
+        paintFolderIcon(p,folderApps()[i],x+40-size/2,y+25-size/2-lift,size);
+        Str s=shortcutName(i);if(s.size()>10)s=s.substr(0,8)+L"…";
+        p.text(s,x+1,y+45,78,24,12,white,true);
+    }
+    if(folderMenu>=0){
+        auto r=shortcutMenuBox();int x=r.left,y=r.top;
+        p.glass(x,y,189,78,13,1.f);
+        for(int j=0;j<2;j++){
+            auto m=motion::pointer;
+            bool over=m.x>=x&&m.x<x+189&&m.y>=y+39*j&&m.y<y+39*(j+1);
+            p.box(x+4,y+4+j*37,181,33,9,j?0xFF7373:white,folderMenuHover[j].display(over?.14f:0.f));
+        }
+        p.glyph(0xE70F,x+21,y+21,14);p.text(L"Rename shortcut…",x+40,y+3,145,36,13);
+        p.box(x+12,y+39,165,1,0,white,.09f);
+        p.glyph(0xE74D,x+21,y+58,14,0xFFA7A7);p.text(L"Remove from folder",x+40,y+40,145,35,13,0xFFB4AE);
+    }
+}
+#include "WeatherPanel.h"
+void paintPanel(Paint& p){
+    if(panel==RETICLE){crosshair::paint(p);return;}
+    if(panel==FORECAST){forecastPanel(p);return;}
+    if(panel==PLAYER){mini::paint(p);return;}
+    if(panel==PREFS){settingsUI(p);return;}
+    if(panel==START_APPS){launcher::paint(p);return;}
+    p.glass(1,1,342,popHeight-2,17,clamp(tint(),.82f,.93f));
+
+    if(panel==MIX)mixer(p);else if(panel==CALENDAR)calendar(p);else if(panel==TOOLS)folder(p);
+    else if(panel==CENTER)centerUI(p);else if(panel==ENERGY)powerUI(p);
+    else if(panel==INBOX)inboxUI(p);else if(panel==TRAY)trayUI(p);
+    else if(panel==RECORDING)recorder::paint(p);else if(panel==POWER_LIST)powerMenu::paint(p);else if(panel==BT_LIST)blue::paint(p);
+    else if(panel==WIFI_LIST)wifiUI(p);else if(panel==COMMANDS)commandUI(p);
+}
+void repaintIcons(const vector<IconKey>& changed){
+    auto dirty=[&](const IconKey& key){return find(changed.begin(),changed.end(),key)!=changed.end();};
+    auto folderDirty=[&](const Str& path){return dirty({path,nullptr})||dirty(folderIconKey(path));};
+    bool painted=false;
+    for(size_t i=0;i<items.size()&&i<sprites.size();++i){
+        auto& it=items[i];
+        bool redraw=it.kind==APP&&dirty(appIconKey(it));
+        if(it.kind==FOLDER&&validGroup(it.group)){
+            auto& paths=folders[it.group].apps;
+            redraw=any_of(paths.begin(),paths.begin()+min(size_t(4),paths.size()),folderDirty);
+        }
+        if(!redraw)continue;
+        sprites[i].draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it);},dockFactor());
+        painted=true;
+    }
+    if(painted)check(comp->Commit());
+    if(panel==TOOLS&&validGroup(activeFolder)&&any_of(folderApps().begin(),folderApps().end(),folderDirty))drawPanel();
+}
+void renderPanel(bool commit){
+    if(panel==NONE)return;
+    int width=panel==START_APPS?launcher::width():panel==PREFS?prefsWidth:popWidth;
+    int h=panel==PLAYER?mini::height:panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&!opt.holidays)?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):65+78*max(1,((int)folderApps().size()+3)/4);
+    if(h!=popHeight){
+        popHeight=h;
+        int x=screenW-px(popWidth+8),y=top+barHeightPx()+px(6);
+        if(panel==START_APPS){
+            x=(screenW-px(width))/2;y=launcher::originY(h);
+        }else if(panel==PREFS){x=(screenW-px(width))/2;y=max(y,(screenH-px(h))/2);}
+        else if(panel==COMMANDS){
+            x=menuPoint.x-px(14);
+            bool fromDock=menuPoint.y>screenH/2;
+            int request=fromDock?int(menuPoint.y)-px(h+3):int(menuPoint.y);
+            y=clamp(request,top+barHeightPx()+px(4),max(top+barHeightPx()+px(4),screenH-px(h+8)));
+        }else if(dockWidget>=0||panel==TOOLS){
+            auto folderIt=find_if(items.begin(),items.end(),[](const Item& i){return dockWidget>=0?i.path==widgetPins[dockWidget].path:panel==START_APPS?i.path==startTarget:i.kind==FOLDER&&i.group==activeFolder;});
+            int slotIndex=folderIt==items.end()?0:int(folderIt-items.begin());
+            auto anchor=byDock(dxp(slot(slotIndex)),px(width),px(h));x=anchor.x;y=anchor.y;
+        }else{
+            int id=panel==POWER_LIST?ui::PowerMenu:panel==PLAYER?ui::Music:panel==MIX?ui::Volume:panel==CALENDAR?ui::Clock:panel==ENERGY?ui::Power:
+                panel==WIFI_LIST?ui::WifiButton:panel==BT_LIST?ui::BluetoothButton:panel==RETICLE?ui::ToolReticle:panel==FORECAST?ui::Weather:panel==INBOX?ui::Bell:panel==TRAY?ui::Tray:ui::Controls;
+            for(auto& box:widgetBoxes)if(box.id==id){
+                auto anchor=byBar(bx(box.x+box.w/2),px(width),px(h));x=anchor.x;y=anchor.y;
+            }
+        }
+        if(companion::opened){
+            auto r=companion::popupBounds(width,h);
+            SetWindowPos(pop,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
+        }else SetWindowPos(pop,HWND_TOPMOST,clamp(x,0,max(0,screenW-px(width))),y,px(width),px(h),SWP_NOACTIVATE);
+    }
+    fly.draw(width,h,[](Paint& p){paintPanel(p);motion::ripple(p);},companion::opened?companion::popupScale/dpi:1.f);
+    playerSong.start=151;playerSong.width=panel==PLAYER?177:0;
+    playerSong.update(false,fly,companion::opened?companion::popupScale/dpi:1.f,true);
+    if(commit)check(comp->Commit());
+}
+void drawPanel(){renderPanel(true);}
+void showPanel(PanelType type,int widget){
+    bool nested=panel!=NONE&&companion::opened&&GetForegroundWindow()==pop&&
+        (type==RECORDING||type==WIFI_LIST||type==BT_LIST||type==PREFS||(type==CENTER&&(panel==WIFI_LIST||panel==BT_LIST||panel==RECORDING)));
+    bool second=nested||companion::invoking;
+    bool back=type==CENTER&&(panel==WIFI_LIST||panel==BT_LIST||panel==RECORDING);
+    bool same=panel==type&&companion::opened==second;bool switching=panel!=NONE&&!same;
+    hidePanel(switching);if(same)return;
+    dockWidget=widget;
+    companion::opened=second;
+    panel=type;monthDelta=audioStart=popHeight=0;
+    if(type==CENTER||type==ENERGY){powerStatus.clear();powerInfo();if(type==CENTER){switches::refresh();controlHint.clear();brightness();radios();readNetworkName();readBluetoothNames();}}
+    if(type==CENTER){scanTray(true);samplePC(true);if(!test&&opt.center.has(tiles::Microphone))utility::microphone(false);}
+    if(type==RECORDING){recorder::message.clear();recorder::desktop=true;recorder::mic=false;}
+    if(type==BT_LIST){blue::searching=false;blue::scroll=0;if(blue::pendingId.empty()&&!blue::busy)blue::status.clear();controlHint.clear();blue::refresh();radios();}
+    if(type==TOOLS){
+        folderOpened=GetTickCount64();
+        for(auto& s:shortcutHover)s={};
+        for(auto& s:folderMenuHover)s={};
+    }
+    if(type==START_APPS)launcher::start();
+    if(type==PLAYER)mini::start();
+    if(type==TRAY){trayScroll=0;scanTray();}
+    if(type==WIFI_LIST){radios();readNetworkName();selectedWifi.clear();networkScroll=0;queryNetworks();SetTimer(pop,29,6500,nullptr);}
+    if(type==CALENDAR){syncHolidays();chosenDay=agendaScroll=0;}
+    if(type==INBOX){closeToast();if(!notifyPaused&&permission!=NoticeAccess::Pending)connectNotices(false);scrollNotices=0;noticeOpen=true;markSeen();readAlerts();}
+    drawBar();
+    if(panel==MIX){deviceMessage.clear();enumeratePorts();scanAudio();SetTimer(pop,2,1250,nullptr);SetTimer(pop,30,33,nullptr);}
+    renderPanel(false);
+    fly.visual->SetOffsetX(0.f);
+    if(!motion::enabled){fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(static_cast<IDCompositionTransform*>(nullptr));}
+    else if(dockWidget>=0||panel==TOOLS){
+        Ptr<IDCompositionScaleTransform> zoomIn;
+        check(comp->CreateScaleTransform(&zoomIn));
+        RECT bounds{},base{};GetWindowRect(pop,&bounds);GetWindowRect(dock,&base);
+        float pivot=px(popWidth/2.f);
+        for(int i=0;i<int(items.size());i++)if(dockWidget>=0?items[i].path==widgetPins[dockWidget].path:panel==START_APPS?items[i].path==startTarget:items[i].kind==FOLDER&&items[i].group==activeFolder)
+            pivot=clamp(float(base.left-bounds.left)+sprites[i].x1+dxp(shelfui::pivot(items[i])),0.f,float(px(popWidth)));
+        if(dockSide()){pivot=opt.dockEdge==ABE_LEFT?0:px(popWidth);}
+        zoomIn->SetCenterX(pivot);zoomIn->SetCenterY(dockSide()?px(popHeight/2):opt.dockEdge==ABE_TOP?0:float(px(popHeight)));
+        auto scale=tween(.86f,1.f,.19f);
+        zoomIn->SetScaleX(scale.Get());zoomIn->SetScaleY(scale.Get());
+        fly.visual->SetTransform(zoomIn.Get());
+        fly.visual->SetOffsetY(tween(float(px(opt.dockEdge==ABE_TOP?-9:9)),0,.18f).Get());
+    }else{
+        float scale=second?companion::popupScale:dpi;
+        int edge=second?opt.secondEdge:opt.barEdge;
+        float dx=switching?(back?-30:30):edge==ABE_RIGHT?19:edge==ABE_LEFT?-19:0;
+        float dy=switching?0:edge==ABE_BOTTOM?19:edge==ABE_TOP?-19:0;
+        fly.visual->SetOffsetX(tween(dx*scale,0,.21f).Get());
+        fly.visual->SetOffsetY(tween(dy*scale,0,.21f).Get());
+        Ptr<IDCompositionScaleTransform> zoomIn;check(comp->CreateScaleTransform(&zoomIn));
+        zoomIn->SetCenterX(panel==START_APPS?fly.width*.5f:(panel==PREFS?prefsWidth:popWidth)*.5f*scale);
+        zoomIn->SetCenterY(panel==START_APPS?fly.height*.5f:edge==ABE_BOTTOM?float(fly.height):0.f);
+        auto grow=tween(switching?.99f:.956f,1,.205f);
+        zoomIn->SetScaleX(grow.Get());zoomIn->SetScaleY(grow.Get());fly.visual->SetTransform(zoomIn.Get());
+    }
+    check(comp->Commit());
+    ShowWindow(pop,SW_SHOW);SetForegroundWindow(pop);SetFocus(pop);
+}
+void toggleTray(){
+    hidePanel();
+    if(opt.nativeTray){activateTray({});return;}
+    trayExpanded=!trayExpanded;
+    trayFirst=0;
+    if(trayExpanded){scanTray();SetTimer(bar,35,2500,nullptr);}
+    else KillTimer(bar,35);
+    drawBar();
+}
+void click(Button what){
+    hideTip();
+    if(what>=UTILITY0&&what<BADGE0){utility::perform(tiles::Cpu+int(what)-UTILITY0);return;}
+    if(what==NETWORKBUTTON){showPanel(WIFI_LIST);return;}
+    if(what==RADIOBUTTON){showPanel(BT_LIST);return;}
+    if(what==STOPRECORD){hidePanel();recorder::requestStop();return;}
+    if(what==TASKVIEW){hidePanel();sendKey(VK_TAB,true);return;}
+    if(what==PICKCOLOR){picker::start();return;}
+    if(what==SESSIONMENU){showPanel(POWER_LIST);return;}
+    if(what==EJECTDEV){hidePanel();if(ejectItem.eject)activateTray(ejectItem);return;}
+    if(what==FRONTAPP){titleActions();return;}
+    if(what==SONGTEXT){showPanel(PLAYER);return;}
+    if(what==CLIMATE){showPanel(FORECAST);return;}
+    if(what==PCSTATUS){openPrefs(7);return;}
+    if(what==DEVICES){openPrefs(8);return;}
+    if(what==USAGE){openPrefs(9);return;}
+    if(what==CAPTUREINFO){openPrefs(1);return;}
+    if(what==ZONES){showPanel(CALENDAR);return;}
+    if(what==ARROW){toggleTray();return;}
+    if(what>=PIN0){
+        int i=slotIndex(what);if(i<0)return;
+        auto item=slots[i];hidePanel();activateTray(item);return;
+    }
+    if(what==CLOCK){showPanel(CALENDAR);return;}
+    if(what==SOUND){showPanel(MIX);return;}
+    if(what==BELL||what==QUICK||what==POWER){
+        showPanel(what==BELL?INBOX:what==QUICK?CENTER:what==POWER?ENERGY:TRAY);return;
+    }
+    hidePanel();
+    switch(what){
+        case OPTIONS:menu(-2);break;
+        case PREVIOUS:syncTrack(1);break;
+        case PLAY:syncTrack(2);break;
+        case NEXT:syncTrack(3);break;
+
+        default:break;
+    }
+}
+void panelClick(int x,int y){
+    motion::touch(x,y);
+    if(panel==RETICLE){crosshair::click(x,y);return;}
+    if(panel==FORECAST){forecastClick(x,y);return;}
+    if(panel==START_APPS){launcher::down(x,y-launcher::header);return;}
+    if(panel==BT_LIST){blue::click(x,y);return;}
+    if(panel==RECORDING){recorder::click(x,y);return;}
+    if(panel==POWER_LIST){powerMenu::click(x,y);return;}
+    if(panel==PLAYER){mini::clickAt(x,y);return;}
+    if(panel==PREFS){settingsClick(x,y);return;}
+    if(panel==COMMANDS){int i=commandAt(y);if(i>=0)dispatch(commands[i].id);return;}
+    if(panel==WIFI_LIST){wifiClick(x,y);return;}
+    if(panel>=CENTER){extraClick(x,y);return;}
+    if(panel==TOOLS){
+        if(folderMenu>=0){
+            auto r=shortcutMenuBox();int i=exchange(folderMenu,-1);
+            if(PtInRect(&r,{x,y})&&i<int(folderApps().size())){
+                Str path=folderApps()[i];int folder=activeFolder;
+                if(y<r.top+39){
+                    NameDialog data{shortcutName(i),true,L"Rename shortcut"};drawPanel();
+                    if(inputName(data)&&validGroup(folder)){
+                        auto& names=folders[folder].aliases;
+                        if(data.text==dockName(path))names.erase(path);else names[path]=data.text;
+                        persist();
+                    }
+                }else{
+                    folders[folder].aliases.erase(path);folderApps().erase(folderApps().begin()+i);persist();rebuild(true);
+                }
+            }
+            toolHover=-1;drawPanel();return;
+        }
+        int i=toolIndex(x,y);
+        if(i>=0){hidePanel();run(folderApps()[i]);}
+        else if(x>=248&&x<=286&&y<50){hideTip();nameFolder(true);}
+        else if(x>286&&y<50&&folderApps().size()<12){hideTip();pickTarget(activeFolder);}
+    }else if(panel==CALENDAR){monthClick(x,y);
+    }else if(panel==MIX){
+        if(y<45&&x>287){hidePanel();return;}
+        mixerClick(x,y);
+        drawPanel();
+    }
+}

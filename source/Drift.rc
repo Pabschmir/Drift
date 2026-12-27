@@ -1,0 +1,31 @@
+#include <winver.h>
+101 ICON "Drift.ico"
+#ifdef DRIFT_LOCAL_OCR
+114 RCDATA "eng.traineddata"
+115 RCDATA "Third-party notices.txt"
+#endif
+1 VERSIONINFO
+ FILEVERSION 0,9,2,0
+ PRODUCTVERSION 0,9,2,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS VS_FF_PRERELEASE
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0
+ BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+           VALUE "FileDescription", "Drift desktop preview"
+           VALUE "FileVersion", "0.9.2.0"
+           VALUE "InternalName", "Drift"
+           VALUE "ProductName", "Drift"
+           VALUE "ProductVersion", "0.9.2"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+ END

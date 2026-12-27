@@ -1,0 +1,65 @@
+#pragma once
+namespace tiles {
+enum Id {Net,Blue,Night,Quiet,Brightness,Mode,Picker,Eject,Record,Cpu,Ram,Memory,Disk,Traffic,Gpu,Shot,Ocr,Notes,Translate,Shazam,Awake,Topmost,Clip,Microphone,Convert,Reticle,Count};
+constexpr const wchar_t* names[]={L"Network connection",L"Bluetooth",L"Night light",L"Do not disturb",L"Brightness",L"Power modes",L"Color picker",L"Eject devices",L"Record desktop",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"Shazam",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair"};
+static_assert(std::size(names)==Count);
+struct Config {
+    std::vector<int> order{Net,Blue,Night,Quiet,Brightness,Mode,Picker,Eject,Record};
+    std::array<int,Count> span{2,2,2,2,4,4,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
+    std::array<bool,Count> pinned{true,true,true,true,true};
+    void sortPins(){
+        pinned[Brightness]=true;
+        std::stable_partition(order.begin(),order.end(),[&](int i){return pinned[i];});
+    }
+    bool has(int id)const{return std::find(order.begin(),order.end(),id)!=order.end();}
+    void move(int id,int index){
+        if(id<0||id>=Count)return;
+        std::erase(order,id);
+        order.insert(order.begin()+std::clamp(index,0,int(order.size())),id);
+    }
+    void resize(int id,int width){
+        if(id<0||id>=Count||id==Mode||id==Brightness)return;
+        if(width==2||width==4||(width==1&&id>=Picker))span[id]=width;
+    }
+};
+struct Box{
+    int id,x,y,w,h;
+    bool contains(int a,int b)const{return x<=a&&a<x+w&&y<=b&&b<y+h;}
+};
+struct Grid {
+    std::vector<Box> cells;
+    int total=0,fixed=0;
+    Grid(const Config& cfg,bool compact,bool divide=false,bool gallery=false){
+        if(gallery){
+            int count=0;
+            for(int id=0;id<Count;id++)if(!cfg.has(id)){
+                int y=count/3*80;
+                cells.push_back({id,16+count%3*107,y,98,72});
+                total=y+72;++count;
+            }
+            return;
+        }
+        bool lower=false;
+        int col=0,y=0,rh=0;
+        for(int id:cfg.order){
+            if(divide&&!lower&&!cfg.pinned[id]){
+                if(col)y+=rh+8;
+                col=rh=0;lower=true;fixed=y;
+            }
+            int span=cfg.span[id];
+            int h=id==Mode?73:id==Brightness||id==Night||id==Quiet?(compact?38:46):compact?54:72;
+            if(col+span>4){y+=rh+8;col=0;rh=0;}
+            rh=std::max(rh,h);
+            cells.push_back({id,16+col*80,y,80*span-8,h});
+            col+=span;
+        }
+        total=y+rh;
+        if(divide&&!lower)fixed=total;
+    }
+    int hit(int x,int y)const{
+        for(auto b:cells)if(b.contains(x,y))return b.id;
+        return -1;
+    }
+    int top(int id)const{for(auto b:cells)if(b.id==id)return b.y;return -1000;}
+};
+}

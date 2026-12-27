@@ -1,0 +1,126 @@
+#include "Layout.h"
+#include "CenterLayout.h"
+namespace ui=layout;
+struct Options {
+    static ui::Layout minimal(){
+        ui::Layout l;l.zone.fill(0);l.zone[ui::Bell]=1;l.zone[ui::Clock]=2;l.zone[ui::Music]=3;return l;
+    }
+    ui::Layout widgets,secondWidgets=minimal();
+    int secondEdge=1;
+    tiles::Config center;
+    bool seconds=false,secondSeconds=true;
+    bool visible(int i)const{return widgets.zone[i]||(secondBar&&secondWidgets.zone[i]);}
+    int barEdge=1,dockEdge=3;
+    bool holidays=false,secondBar=false;
+    int secondSize=120;
+    int barSize=100,dockSize=100,iconSize=100,opacity=82,anchor=2,customX=5000,customY=0,clockCount=2;
+    bool hideNative=true,webPreview=true;
+    bool trayClickMenu=false,fullTray=false,nativeTray=false,cover=true,previews=true,banners=true,quiet=false,fahrenheit=false;
+    int startSource=1,startColumns=8,aimStyle=0,aimColor=1;
+    array<int,4> aim{10,3,2,95};
+    bool winStart=false,zenSites=false,windowsRecent=false;
+    Str startImage;
+    Str player=L"Spotify",location,calendar,batteryTool;
+    Str zone[3]={L"Singapore Standard Time",L"GMT Standard Time",L"Eastern Standard Time"};
+    Str city[3]={L"Bali",L"Edinburgh",L"New York"};
+    void profile(bool write){
+        // Read once and merge existing keys so a slider release needs only one INI write.
+        map<Str,Str> section;
+        bool batch=write;
+        if(write){
+            vector<wchar_t> raw(32768);
+            DWORD size=GetPrivateProfileSectionW(L"Personal",raw.data(),DWORD(raw.size()),settings.c_str());
+            batch=size<raw.size()-2;
+            if(batch)for(auto p=raw.data();*p;p+=wcslen(p)+1){
+                Str row=p;auto eq=row.find(L"=");
+                if(eq!=Str::npos)section[row.substr(0,eq)]=row.substr(eq+1);
+            }
+        }
+        auto stringOpt=[&](Str name,Str value){
+            if(batch){section[name]=value;return value;}
+            if(write){WritePrivateProfileStringW(L"Personal",name.c_str(),value.c_str(),settings.c_str());return value;}
+            wchar_t result[4096]{};
+            GetPrivateProfileStringW(L"Personal",name.c_str(),value.c_str(),result,4096,settings.c_str());return Str(result);
+        };
+        auto number=[&](Str name,int value,int lo=0,int hi=1){
+            if(write){stringOpt(name,to_wstring(value));return value;}
+            return clamp((int)GetPrivateProfileIntW(L"Personal",name.c_str(),value,settings.c_str()),lo,hi);
+        };
+        aimStyle=number(L"AimStyle",aimStyle,0,2);aimColor=number(L"AimColor",aimColor,0,5);
+        aim[0]=number(L"AimSize",aim[0],3,26);aim[1]=number(L"AimGap",aim[1],0,12);
+        aim[2]=number(L"AimThickness",aim[2],1,6);aim[3]=number(L"AimOpacity",aim[3],10,100);
+        startSource=number(L"StartSource",startSource,0,4);
+        startColumns=number(L"StartColumns",startColumns,4,10);
+        zenSites=number(L"ZenSites",zenSites);windowsRecent=number(L"WindowsRecent",windowsRecent);
+        winStart=number(L"WinStart",winStart);startImage=stringOpt(L"StartImage",startImage);
+        barEdge=number(L"BarEdge",barEdge,0,3);dockEdge=number(L"DockEdge",dockEdge,0,3);
+        if(!write&&number(L"CenterPicker",1)==0)erase(center.order,int(tiles::Picker));
+        auto savedControls=stringOpt(L"ControlOrder",center.order.empty()?L"-":ui::encode(center.order));
+        center.order=ui::decode(savedControls,tiles::Count);
+        if(center.order.empty()&&savedControls!=L"-")center=tiles::Config{};
+        for(int i=0;i<tiles::Count;i++)
+            center.resize(i,number(L"ControlWidth"+to_wstring(i),center.span[i],1,4));
+        for(int i=0;i<tiles::Count;i++)center.pinned[i]=number(L"ControlPinned"+to_wstring(i),center.pinned[i]);
+        center.sortPins();
+        secondEdge=number(L"SecondEdge",secondEdge,0,3);
+        seconds=number(L"Seconds",seconds);secondSeconds=number(L"SecondSeconds",secondSeconds);
+        for(int i=0;i<ui::WidgetCount;i++)
+            secondWidgets.zone[i]=number(i==ui::Picker?L"SecondPicker":L"SecondPlace"+to_wstring(i),secondWidgets.zone[i],0,3);
+        secondWidgets.order=ui::decode(stringOpt(L"SecondOrder",ui::encode(secondWidgets.order)),ui::WidgetCount,true);
+        secondBar=number(L"SecondBar",secondBar);
+        secondSize=number(L"SecondBarSize",secondSize,80,180);
+        holidays=number(L"IndonesiaHolidays",holidays);
+        barSize=number(L"BarSize",barSize,80,140);dockSize=number(L"DockSize",dockSize,80,150);
+        iconSize=number(L"IconSize",iconSize,80,115);opacity=number(L"Opacity",opacity,0,100);
+        anchor=number(L"Anchor",anchor,0,3);
+        customX=number(L"BannerX",customX,0,10000);customY=number(L"BannerY",customY,0,10000);clockCount=number(L"Clocks",clockCount,1,3);
+        trayClickMenu=number(L"TrayClickMenu",trayClickMenu);
+        fullTray=number(L"FullTray",fullTray);
+        nativeTray=number(L"NativeTray06",nativeTray);
+        cover=number(L"Artwork",cover);previews=number(L"Previews",previews);
+        hideNative=number(L"HideNative",hideNative);webPreview=number(L"WebPreview",webPreview);
+        banners=number(L"Banners",banners);quiet=number(L"Quiet",quiet);fahrenheit=number(L"Fahrenheit",fahrenheit);
+        player=stringOpt(L"Media",player);location=stringOpt(L"Location",location);
+        calendar=stringOpt(L"Calendar",calendar);batteryTool=stringOpt(L"BatteryTool",batteryTool);
+        for(int i=0;i<3;i++){
+            zone[i]=stringOpt(L"TimeZone"+to_wstring(i),zone[i]);city[i]=stringOpt(L"City"+to_wstring(i),city[i]);
+        }
+        if(!write&&centerClock)widgets.zone[ui::Clock]=2;
+        for(int i=0;i<ui::WidgetCount;i++)widgets.zone[i]=number(i==ui::Picker?L"Picker":L"Place"+to_wstring(i),widgets.zone[i],0,3);
+        auto saved=ui::decode(stringOpt(L"Order",ui::encode(widgets.order)),ui::WidgetCount);
+        widgets.order=ui::decode(ui::encode(saved),ui::WidgetCount,true);
+        centerClock=widgets.zone[ui::Clock]==2;
+        if(batch){
+            Str block;
+            for(auto& [key,value]:section){block+=key+L"="+value;block.push_back(0);}
+            if(!WritePrivateProfileSectionW(L"Personal",block.c_str(),settings.c_str()))
+                for(auto& [key,value]:section)WritePrivateProfileStringW(L"Personal",key.c_str(),value.c_str(),settings.c_str());
+        }
+    }
+} opt;
+float barFactor(){return opt.barSize*.01f;}
+float dockFit=1.f;
+float dockFactor(){return min(opt.dockSize*.01f,dockFit);}
+int bx(float n){return px(n*barFactor());}
+int dxp(float n){return px(n*dockFactor());}
+float tint(){return opt.opacity*.01f;}
+int barHeightPx(){return bx(30);}
+void post(HWND,std::function<void()>);
+void background(std::function<void()>);
+void drawPanel();void drawBar();void refreshIcons();
+void hidePreview();bool previewOpen();
+Str appPath(){
+    wchar_t file[4096]{};GetModuleFileNameW(nullptr,file,4096);return file;
+}
+Str sysFile(const wchar_t* name){
+    wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);return Str(sys)+L"\\"+name;
+}
+Str chooseFile(const wchar_t* title,const wchar_t* filter){
+    if(test||inMenu)return {};
+    wchar_t path[4096]{};
+    OPENFILENAMEW f{sizeof(f)};f.hwndOwner=IsWindowVisible(pop)?pop:bar;
+    f.lpstrFile=path;f.nMaxFile=4096;f.lpstrFilter=filter;f.lpstrTitle=title;
+    f.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_DONTADDTORECENT|OFN_NODEREFERENCELINKS;
+    inMenu=true;BOOL ok=GetOpenFileNameW(&f);inMenu=false;
+    return ok?Str(path):Str{};
+}

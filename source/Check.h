@@ -1,0 +1,587 @@
+// Hidden smoke test. Render a separate contact sheet using sample mixer values.
+// Only Drift's own surfaces are drawn. No desktop capture, launches or volume changes.
+void contactSheet(bool widgets=false){
+    Ptr<ID2D1DeviceContext> dc;check(d2->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&dc));
+    Ptr<ID2D1Bitmap1> surface,readback;
+    UINT w=widgets?2330:1120,h=widgets?1408:656;
+    auto format=D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
+    auto desc=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,format);
+    check(dc->CreateBitmap(D2D1::SizeU(w,h),nullptr,0,&desc,&surface));
+    dc->SetTarget(surface.Get());dc->BeginDraw();dc->Clear(D2D1::ColorF(0x344553));
+    dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    Paint p(dc.Get());barWidth=w;
+    // Sample wallpaper gradient only in the preview, behind the actual translucent controls.
+    for(int i=0;i<int(w);++i){
+        float t=i/1119.f;
+        int r=85+int(45*t),g=r,b=r+1;
+        p.box(i,0,1,h,0,(r<<16)|(g<<8)|b);
+    }
+    track={L"Evening drive",L"Sample artist",L"Spotify",true};
+    wifi=1;bluetooth=1;replaceBar=true;notifyEnabled=true;
+    switches::state[0]=1;switches::state[1]=0;
+    networks.current=L"Home 5G";connectedBluetooth=L"Headphones";light=65;
+    networks.rows={{L"Home 5G",L"Home",{},96,true,true},{L"Studio",L"Studio",{},83,false,true},{L"Guest",L"Guest",{},64,false,true},{L"Hotspot",L"",{},38,false,true}};
+    trayExpanded=true;tray.clear();
+    for(auto& path:folderApps())tray.push_back({path,label(path),L""});
+    alerts={{31,8,L"WhatsApp",L"",L"Venue team",L"The floor plan is ready for review."},
+        {30,7,L"ChatGPT",L"",L"Your file is ready",L"Open the draft running order."},
+        {28,4,L"Spotify",L"",L"New releases",L"Your Friday playlist is ready."}};
+    alerts[0].source=L"5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App";
+    alerts[1].source=L"OpenAI.Codex_2p2nqsd0c76g0!App";
+    wchar_t spotify[2048]={};ExpandEnvironmentStringsW(L"%APPDATA%\\Spotify\\Spotify.exe",spotify,2048);
+    alerts[2].source=spotify;
+    std::thread loadIcons([]{
+    winrt::init_apartment();
+    for(auto& n:alerts){
+        winrt::Windows::ApplicationModel::AppDisplayInfo display{nullptr};
+        if(n.id!=28)try{auto app=winrt::Windows::ApplicationModel::AppInfo::GetFromAppUserModelId(n.source);if(app)display=app.DisplayInfo();}catch(...){}
+        n.logo=logoFor(display,n.source);
+    }
+    winrt::uninit_apartment();
+    });loadIcons.join();
+    battery={62,1,false,L"4h 18m left"};trayPins=pins;
+    foregroundTitle=L"ChatGPT";hot=FRONTAPP;
+    ejectItem={L"explorer.exe",L"Eject devices",{},L"",{},L"",true};
+    paintBar(p);
+    auto at=[&](float x,float y){dc->SetTransform(D2D1::Matrix3x2F::Translation(x,y));};
+    // Illustrative levels only. The normal flyout samples live Core Audio meters.
+    ports[0]={{L"Headphones (USB DAC)",L"out1"},{L"Speakers (Realtek Audio)",L"out2"}};
+    ports[1]={{L"Microphone array",L"in1"}};
+    defaults[0]=L"out1";defaults[1]=L"in1";
+    audio={{L"Master volume",{},.74f},{L"Spotify",{},.60f},{L"WhatsApp",{},.84f},{L"ChatGPT",{},.42f}};
+    audio[0].levelNow=.47f;audio[1].levelNow=.39f;audio[2].levelNow=.21f;
+    audio[1].art=alerts[2].logo;audio[2].art=alerts[0].logo;audio[3].art=alerts[1].logo;
+    expanded=0;deviceScroll=0;audioStart=0;
+    if(widgets){
+        desktopArea={0,0,px(1200),px(1000)};bottom=px(1000);top=0;
+        opt.center=tiles::Config{};
+        for(int id:{15,9,14,10,11,12,13,23,16,17,18,19,20,21,22,24})opt.center.order.push_back(id);
+        opt.center.resize(13,2);
+        stats.cpu=27;stats.ram=54;stats.memory=L"17.3 GB";stats.storage=83;
+        stats.gpuLoad=63;stats.speed=L"↓3.8M ↑40K";stats.network=stats.speed+L" B/s";stats.networkLoad=71;
+        at(20,48);panel=CENTER;popHeight=extraHeight();paintPanel(p);
+        track.enabled[1]=track.enabled[2]=track.enabled[3]=true;track.tint=0x9BE6CE;track.position=90;track.duration=244;
+        for(int i=0;i<24;i++)mini::levels[i]=.13f+float((i*11)%17)/22;
+        mini::envelope=.57f;
+        at(390,48);panel=PLAYER;popHeight=mini::height;paintPanel(p);
+        at(410,312);paintDockMusic(p);
+        track.playing=false;at(572,312);paintDockMusic(p);track.playing=true;
+        desktopArea.bottom=px(438);center::scroll=center::extent();
+        at(390,388);panel=CENTER;popHeight=extraHeight();paintPanel(p);
+        desktopArea.bottom=px(1000);opt.center=tiles::Config{};
+        center::scroll=0;center::editing=center::gallery=true;
+        at(756,48);popHeight=extraHeight();paintPanel(p);
+        center::reset();
+        int previewH=screenH;screenH=px(1150);desktopArea.bottom=px(1150);
+        at(1126,48);panel=START_APPS;popHeight=extraHeight();
+        launcher::apps.clear();
+        launcher::apps.push_back({L"Utilities",L"utilities",{},{},true,L"",true});
+        for(Str name:{L"Calculator",L"Calendar",L"Camera",L"ChatGPT",L"Clock",L"Drift",L"File Explorer",L"Media Player",L"Notepad",L"Paint",L"Photos",L"Settings",L"Spotify",L"Claude"})
+            launcher::apps.push_back({name,lower(name)});
+        thread icons([]{
+            try{
+                winrt::init_apartment();
+                auto catalog=launcher::catalog();
+                for(auto& a:launcher::apps)for(auto& entry:catalog)if(entry.name==a.name&&!entry.folder){
+                    a.image=launcher::artwork(entry.item);break;
+                }
+                winrt::uninit_apartment();
+            }catch(...){}
+        });icons.join();
+        for(int j:{1,2,3,4}){auto entry=launcher::apps[j];entry.parent=L"Utilities/";launcher::apps.push_back(entry);}
+        opt.zenSites=opt.windowsRecent=true;
+        launcher::tab=1;launcher::suggestions={{L"GitHub",L"https://github.com/",0},{L"YouTube",L"https://www.youtube.com/",0},
+            {L"ChatGPT",L"https://chatgpt.com/",0},{L"Spotify",L"https://open.spotify.com/",0}};
+        for(auto& s:launcher::suggestions)s.kind=1;
+        launcher::pinned={launcher::apps[0],launcher::apps[1],launcher::apps[4],launcher::apps[13],launcher::apps[14]};
+        for(int j:{9,10}){auto child=launcher::apps[j];child.parent=L"Utilities/";launcher::pinned.push_back(child);}
+        launcher::filter();paintPanel(p);
+        if(GetEnvironmentVariableW(L"DRIFT_BENCH",nullptr,0)){
+            for(int n=0;n<24;n++)launcher::pinned.push_back(launcher::apps[1+n%12]);
+            launcher::filter();
+            for(int round=0;round<4;++round){
+                auto start=GetTickCount64();
+                for(int frame=0;frame<80;++frame){launcher::over=frame%24;paintPanel(p);check(dc->Flush());}
+                if(auto f=_wfopen(L"render-ms.txt",L"a")){fprintf(f,"%.3f ms/frame\n",double(GetTickCount64()-start)/80);fclose(f);}
+            }
+        }
+        launcher::pinned.clear();screenH=previewH;
+        outlook=parseWeather(JObject::Parse(LR"({"current":{"time":"2026-12-28T01:15","apparent_temperature":16,"relative_humidity_2m":62,"wind_speed_10m":14,"wind_direction_10m":225},"hourly":{"time":["2026-12-28T01:00","2026-12-28T02:00","2026-12-28T03:00","2026-12-28T04:00","2026-12-28T05:00","2026-12-28T06:00","2026-12-28T07:00","2026-12-28T08:00"],"uv_index":[3],"weather_code":[2,2,3,61,61,3,0,2],"temperature_2m":[17,17,17,17,16,16,15,15],"is_day":[0,0,0,0,0,0,1,1]},"daily":{"temperature_2m_min":[9,9,8,8,8],"temperature_2m_max":[18,17,17,16,16],"weather_code":[2,61,3,0,0]}})"));
+        if(outlook.hours.size()!=8||outlook.days[1].label!=L"Tue"||outlook.direction!=L"SW")throw E_FAIL;
+        conditions=L"Partly cloudy";degrees=L"17°C";place=L"Stockholm, SE";
+        at(1921,48);weatherSummary(p);at(1943,142);forecastPanel(p);
+        at(20,911);crosshair::paint(p);
+        page=2;pageScroll=0;at(386,847);settingsUI(p);
+        at(1118,900);companion::width=806;
+        opt.secondWidgets.move(ui::WifiButton,3);opt.secondWidgets.move(ui::BluetoothButton,3);
+        opt.secondWidgets.move(ui::ToolReticle,3);
+        renderBar(p,true);
+        for(auto id:{NETWORKBUTTON,RADIOBUTTON,PLAY,NEXT,PREVIOUS,SONGTEXT,Button(UTILITY0+(tiles::Reticle-tiles::Cpu))})
+            if(none_of(companion::hits.begin(),companion::hits.end(),[&](auto b){return b.id==id;}))throw E_FAIL;
+        at(1118,955);activeFolder=0;panel=TOOLS;popHeight=143;paintPanel(p);
+        at(1500,955);paintDockMusic(p);track.playing=false;at(1660,955);paintDockMusic(p);
+
+    }else{
+    at(20,49);panel=MIX;popHeight=mixerH();paintPanel(p);
+    at(388,49);panel=INBOX;popHeight=extraHeight();paintPanel(p);
+    at(756,49);panel=TOOLS;activeFolder=1;popHeight=143;paintPanel(p);
+    at(756,207);panel=CENTER;popHeight=extraHeight();paintPanel(p);
+    for(int n=0;n<1;n++){
+        magnify(1,true);
+        float x=(1120-shelfWidth)*.5f,y=425;at(x,y);shelfBackground(p);p.box(sprites.back().x1/dpi+6-(sprites.back().goal*64-32)/2,39,1,26,0,white,.25f);
+        for(size_t i=0;i<items.size();i++){
+            auto& s=sprites[i];float k=s.goal;
+            dc->SetTransform(D2D1::Matrix3x2F(k,0,0,k,x+s.x1/dpi+32-32*k,y+67-64*k));paintItem(p,items[i]);
+        }
+    }
+    }
+    check(dc->EndDraw());dc->SetTarget(nullptr);
+    desc.bitmapOptions=D2D1_BITMAP_OPTIONS_CPU_READ|D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
+    check(dc->CreateBitmap(D2D1::SizeU(w,h),nullptr,0,&desc,&readback));
+    check(readback->CopyFromBitmap(nullptr,surface.Get(),nullptr));
+    D2D1_MAPPED_RECT map{};check(readback->Map(D2D1_MAP_OPTIONS_READ,&map));
+    Ptr<IWICStream> file;Ptr<IWICBitmapEncoder> encoder;Ptr<IWICBitmapFrameEncode> frame;
+    check(wic->CreateStream(&file));check(file->InitializeFromFilename(widgets?L"Drift-widgets.png":L"Drift-preview.png",GENERIC_WRITE));
+    check(wic->CreateEncoder(GUID_ContainerFormatPng,nullptr,&encoder));
+    check(encoder->Initialize(file.Get(),WICBitmapEncoderNoCache));check(encoder->CreateNewFrame(&frame,nullptr));
+    check(frame->Initialize(nullptr));check(frame->SetSize(w,h));auto fmt=GUID_WICPixelFormat32bppBGRA;
+    check(frame->SetPixelFormat(&fmt));check(frame->WritePixels(h,map.pitch,h*map.pitch,map.bits));
+    check(frame->Commit());check(encoder->Commit());readback->Unmap();
+}
+// Allocate a non-persistent, isolated audio session without starting playback.
+bool verifyMixer(){
+    if(!output)return false;
+    Ptr<IAudioClient> client;
+    if(FAILED(output->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,(void**)client.GetAddressOf())))return false;
+    WAVEFORMATEX* fmt=nullptr;GUID sessionId;
+    if(FAILED(CoCreateGuid(&sessionId))||FAILED(client->GetMixFormat(&fmt)))return false;
+    HRESULT hr=client->Initialize(AUDCLNT_SHAREMODE_SHARED,0x00080000,1000000,0,fmt,&sessionId);
+    CoTaskMemFree(fmt);if(FAILED(hr))return false;
+    Ptr<IAudioRenderClient> render;
+    if(SUCCEEDED(client->GetService(IID_PPV_ARGS(&render)))){
+        UINT frames=0;BYTE* buffer=nullptr;
+        if(SUCCEEDED(client->GetBufferSize(&frames))&&SUCCEEDED(render->GetBuffer(frames,&buffer))){
+            render->ReleaseBuffer(frames,AUDCLNT_BUFFERFLAGS_SILENT);client->Start();Sleep(100);
+        }
+    }
+    scanAudio();client->Stop();
+    if(audio.size()<2){
+        Channel own;
+        if(SUCCEEDED(client->GetService(IID_PPV_ARGS(&own.ctl)))){
+            own.pid=GetCurrentProcessId();own.read();audio.push_back(own);
+        }
+    }
+    for(auto& row:audio)if(row.ctl&&row.pid==GetCurrentProcessId()){
+        float old=row.volume;BOOL muted=row.muted;
+        auto original=track.source;
+        mini::channels={row};track.source=mini::volumeSource=row.name;
+        mini::setVolume(.37f);row.toggle();row.read();
+        track.source=original;mini::volumeSource.clear();mini::channels.clear();
+        bool ok=fabs(row.volume-.37f)<.005f&&muted!=row.muted;
+        row.level(old);row.ctl->SetMute(muted,nullptr);return ok;
+    }
+    return false;
+}
+void checkFolderSave(){
+    wchar_t temp[MAX_PATH],scratch[MAX_PATH];
+    if(!GetTempPathW(MAX_PATH,temp)||!GetTempFileNameW(temp,L"drf",0,scratch))throw E_FAIL;
+    HANDLE file=CreateFileW(scratch,GENERIC_WRITE,0,nullptr,TRUNCATE_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(file==INVALID_HANDLE_VALUE)throw E_FAIL;
+    DWORD bytes=0;WORD bom=0xfeff;WriteFile(file,&bom,2,&bytes,nullptr);CloseHandle(file);
+    settings=scratch;
+    folders.push_back({L"Work",{pins[0],pins[1],folders[0].apps[0],folders[0].apps[2]}});
+    opt.trayClickMenu=true;opt.fullTray=true;opt.anchor=3;opt.customX=9800;opt.customY=2300;opt.clockCount=3;opt.widgets.move(ui::Music,2);
+    folders[1].aliases[pins[1]]=L"Work shortcut";
+    opt.center.pinned[tiles::Cpu]=true;opt.center.move(tiles::Cpu,0);opt.center.resize(tiles::Cpu,1);
+    opt.center.resize(tiles::Record,4);erase(opt.center.order,int(tiles::Picker));
+    opt.widgets.move(ui::Desktops,1);
+    opt.secondWidgets.move(ui::Volume,1,ui::Bell);opt.secondEdge=3;
+    shelfOrder.ids={0,100,200,1,101};
+    for(auto& widget:widgetPins)pins.push_back(widget.path);
+    opt.aim={14,5,3,64};opt.aimStyle=2;opt.aimColor=5;
+    opt.widgets.move(ui::WifiButton,3);opt.secondWidgets.move(ui::BluetoothButton,1);
+    saveLayout();folders[1].name=L"Studio";saveLayout();
+    if(GetEnvironmentVariableW(L"DRIFT_SAVE_BENCH",nullptr,0)){
+        LARGE_INTEGER frequency;QueryPerformanceFrequency(&frequency);
+        auto ms=[&](){LARGE_INTEGER now;QueryPerformanceCounter(&now);return now.QuadPart*1000./frequency.QuadPart;};
+        auto start=ms();
+        for(int n=0;n<8;n++){opt.center.resize(tiles::Record,n%2?4:2);saveLayout();}
+        auto middle=ms();
+        for(int n=0;n<8;n++)opt.center.resize(tiles::Record,n%2?4:2);
+        opt.profile(true);
+        auto end=ms();
+        if(auto f=_wfopen(L"edit-ms.txt",L"w")){
+            fprintf(f,"8 full saves %.3f ms, batched edits %.3f ms",middle-start,end-middle);fclose(f);
+        }
+    }
+    opt=Options{};
+    folders.resize(1);loadLayout(scratch);
+    if(pins.size()!=2+size(widgetPins)||opt.aim[0]!=14||opt.aim[3]!=64||opt.aimStyle!=2||opt.aimColor!=5||
+        opt.widgets.zone[ui::WifiButton]!=3||opt.secondWidgets.zone[ui::BluetoothButton]!=1)throw E_FAIL;
+    for(int id:{1,2,3,4,5,65,79}){
+        auto s=sliderFor(id);if(!s.field||s.at(405)!=s.low||s.at(556)!=s.high)throw E_FAIL;
+    }
+    for(int i=0;i<int(size(widgetPins));++i)
+        if(widgetIndex(pins[i+2])!=i||dockName(pins[i+2])!=widgetPins[i].name)throw E_FAIL;
+    rebuild(true);
+    for(int i=0;i<int(items.size());++i)if(shelfui::mediaTile(items[i])){
+        for(float dx:{-50.f,-10.f,23.f,54.f})if(dockIndex(slot(i)+dx)!=i)throw E_FAIL;
+    }
+    pins.resize(2);reconcileDock();
+    bool ok=folders.size()==2&&folders[1].name==L"Studio"&&folders[0].name==L"Tools"&&folders[1].apps.size()==4&&folders[1].apps[1]==pins[1];
+    settings.clear();DeleteFileW(scratch);
+    if(opt.center.order.front()!=tiles::Cpu||opt.center.span[tiles::Cpu]!=1||opt.center.span[tiles::Record]!=4||
+       opt.center.has(tiles::Picker)||opt.widgets.zone[ui::Desktops]!=1)throw E_FAIL;
+    if(!ok||folders[1].aliases[pins[1]]!=L"Work shortcut"||opt.secondWidgets.zone[ui::Volume]!=1||opt.secondEdge!=3)throw E_FAIL;
+    if(!ok||!opt.trayClickMenu||!opt.fullTray||opt.anchor!=3||opt.customX!=9800||opt.customY!=2300||opt.clockCount!=3||opt.widgets.zone[ui::Music]!=2)throw E_FAIL;
+    opt=Options{};
+    rebuild(true);
+    if(items.size()!=6||items[1].kind!=FOLDER||items[2].kind!=DIVIDER||
+        items[3].token!=1||items[4].group!=1||items.back().kind!=BIN)throw E_FAIL;
+    for(int i=0;i<int(items.size());++i)if(dockIndex(slot(i))!=i)throw E_FAIL;
+    shelfOrder.ids.clear();rebuild(true);
+}
+// Synthetic bitmap only. This check never reads desktop pixels.
+bool checkOcr(){
+    bool ok=false;
+    thread worker([&]{
+        try{
+            winrt::init_apartment();
+            HDC dc=CreateCompatibleDC(nullptr);BITMAPINFO bi{};
+            bi.bmiHeader={sizeof(BITMAPINFOHEADER),440,-92,1,32,BI_RGB};
+            void* bits=nullptr;auto bitmap=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,nullptr,0);
+            auto prior=SelectObject(dc,bitmap);
+            auto font=CreateFontW(-46,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Segoe UI");
+            auto old=SelectObject(dc,font);PatBlt(dc,0,0,440,92,WHITENESS);
+            TextOutW(dc,32,13,L"Drift 12345",11);GdiFlush();
+            vector<uint8_t> bytes;
+            if(bits)bytes.assign((uint8_t*)bits,(uint8_t*)bits+440*92*4);
+            SelectObject(dc,old);SelectObject(dc,prior);DeleteObject(font);DeleteObject(bitmap);DeleteDC(dc);
+            if(!bytes.empty())ok=utility::scan::recognize(bytes,440,92).find(L"12345")!=Str::npos;
+            winrt::uninit_apartment();
+        }catch(...){}
+    });worker.join();return ok;
+}
+void selfCheck(){
+    if(GetEnvironmentVariableW(L"DRIFT_CHECK_ANSWER",nullptr,0)){
+        auto item=launcher::lookup(L"harry potter actors");
+        if(item.body.find(L"Daniel Radcliffe")==Str::npos||!item.url.starts_with(L"https://en.wikipedia.org/"))throw E_FAIL;
+        if(auto f=_wfopen(L"answer-check.txt",L"w")){fprintf(f,"Cast preview passed");fclose(f);}
+    }
+    if(GetEnvironmentVariableW(L"DRIFT_CHECK_BROWSER",nullptr,0)){
+        namespace web=launcher::resultsView;
+        if(GetEnvironmentVariableW(L"DRIFT_CHECK_GOOGLE",nullptr,0))utility::pad::fetchRates();
+        web::open();auto until=GetTickCount64()+13000;
+        while(((!web::failed&&!web::ready)||utility::pad::loading)&&GetTickCount64()<until){
+            MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}
+            Sleep(10);
+        }
+        if(auto f=_wfopen(L"browser-check.txt",L"w")){fprintf(f,"Embedded page %s",web::ready?"loaded":web::failed?"failed":"timeout");fprintf(f,", exchange rates %s",utility::pad::rates.contains(L"GBP")&&utility::pad::rates.contains(L"IDR")?"available":"unavailable");fclose(f);}
+        web::shutdown();
+    }
+    if(GetEnvironmentVariableW(L"DRIFT_CHECK_GLASS",nullptr,0)){
+        HWND sample=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOREDIRECTIONBITMAP,L"STATIC",L"",WS_POPUP,0,0,500,49,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        bool ok=sample&&glass::rounded.apply(sample,500,49,14)&&glass::rounded.apply(sample,49,500,14);
+        glass::rounded.reset();if(sample)DestroyWindow(sample);
+        if(auto f=_wfopen(L"glass-check.txt",L"w")){fprintf(f,"Rounded backdrop %s",ok?"ready":"unavailable");fclose(f);}
+    }
+    bool ocrOK=checkOcr();
+    utility::pad::open(tiles::Convert);
+    if(!utility::pad::input||utility::pad::result.find(L"0.62137")!=0)throw E_FAIL;
+    SetWindowTextW(utility::pad::input,L"1,5");
+    if(utility::pad::result.find(L"0.932")!=0)throw E_FAIL;
+    utility::pad::command(13);
+    if(utility::pad::result!=L"2.414016")throw E_FAIL;
+    SendMessageW(utility::pad::win,WM_CLOSE,0,0);
+    int startCount=0;
+    if(GetEnvironmentVariableW(L"DRIFT_CHECK_SUGGESTIONS",nullptr,0)){
+        vector<launcher::Suggestion> sample;
+        launcher::zenSuggestions(sample);
+        launcher::siteIcons(sample);
+        int loadedIcons=count_if(sample.begin(),sample.end(),[](auto& s){return bool(s.image);});
+        launcher::recentWindows(sample);
+        int counts[3]{};
+        for(auto& item:sample)++counts[item.kind];
+        if(auto f=_wfopen(L"suggestion-check.txt",L"w")){
+            fprintf(f,"Frequent %d, last visited %d, recent Windows items %d",counts[0],counts[1],counts[2]);fprintf(f,", cached site icons %d",loadedIcons);fclose(f);
+        }
+    }
+    thread enumerate([&]{
+        try{
+            winrt::init_apartment();
+            auto list=launcher::catalog();startCount=int(list.size());
+            if(GetEnvironmentVariableW(L"DRIFT_PREPARE_PAGES",nullptr,0)){
+                vector<vector<Str>> names={{},{L"Zen",L"Microsoft Edge"},{L"ChatGPT",L"Claude"},
+                    {L"Visual Studio Code",L"DaVinci Resolve"},{L"WhatsApp",L"Discord",L"TeamSpeak 3 Client"},
+                    {L"Spotify",L"OBS Studio (64bit)"},{L"Steam",L"Epic Games Launcher",L"VALORANT",L"Riot Client",L"Xbox"},
+                    {L"Calculator",L"Settings"},{L"Notion",L"Notepad"}};
+                for(int i=1;i<int(names.size());++i)for(auto& name:names[i])for(auto a:list){
+                    if(a.folder||a.folded!=lower(name))continue;
+                    a.target=launcher::pinTarget(a);a.parent=launcher::rootFor(i);
+                    PIDLIST_ABSOLUTE id=nullptr;
+                    if(a.target.empty()||FAILED(SHParseDisplayName(a.target.c_str(),nullptr,&id,0,nullptr)))continue;
+                    CoTaskMemFree(id);launcher::pinned.push_back(a);break;
+                }
+                auto path=fs::absolute(L"Start-pages.ini").wstring();
+                if(auto f=_wfopen(path.c_str(),L"wb")){WORD bom=0xfeff;fwrite(&bom,2,1,f);fclose(f);}
+                launcher::storePins(path);launcher::pinned.clear();
+            }
+            winrt::uninit_apartment();
+        }catch(...){}
+    });enumerate.join();
+    if(launcher::Calculation{L"10 x 20"}.result()!=L"200"||launcher::convertQuery(L"5 km to miles")!=L"3.106855961 mi"||
+       launcher::convertQuery(L"32 F to C")!=L"0 °C"||launcher::convertQuery(L"1kg to g")!=L"1000 g")throw E_FAIL;
+    auto savedPages=launcher::categories;
+    for(int c=4;c<=10;c++){
+        opt.startColumns=c;if(launcher::pitch()*launcher::cols()>launcher::width()-32)throw E_FAIL;
+    }
+    opt.startColumns=8;
+    launcher::pinned={{L"Folder",L"folder",{},{},true,L"@1/",true},{L"App",L"app",{},{},true,L"@1/Folder/"},{L"Other",L"other",{},{},true,L"@2/"}};
+    launcher::results={0,2};launcher::reorder(0,1);
+    if(!launcher::pinned[2].folder||launcher::shifted(1,0,1)!=0)throw E_FAIL;
+    launcher::movePage(2,3);
+    if(launcher::pinned[1].parent!=L"@3/Folder/")throw E_FAIL;
+    launcher::movePage(2,1);launcher::reorder(1,0);launcher::results.clear();
+    launcher::removePage(1);
+    if(launcher::categories.size()!=8||launcher::pinned[1].parent!=L"Folder/"||launcher::pinned[2].parent!=L"@1/")throw E_FAIL;
+    launcher::categories=savedPages;launcher::pinned.clear();
+    {
+        using namespace launcher;
+        if(!FileQuery(LR"(\downloads invoice *.pdf)").matches(L"C:\\Downloads\\invoice 2025.pdf",L"invoice 2025.pdf",false)||
+            FileQuery(L"ext:png;jpg !backup").matches(L"",L"backup.jpg",false)||
+            !FileQuery(L"folder:projects|work").matches(L"",L"work",true)||
+            FileQuery(L"file:project").matches(L"",L"projects",true)||
+            !FileQuery(L"video: \"family trip\"").matches(L"",L"Family Trip.mov",false)||
+            !question(L"harry potter actors")||question(L"D:\\Private\\photos")||question(L"invoice.pdf"))throw E_FAIL;
+        vector<Suggestion> demo={{L"",L"https://www.youtube.com/",0},{L"",L"https://github.com/",0},
+            {L"",L"https://youtube.com/watch",1},{L"",L"https://www.youtube.com/latest",1}};
+        blendSites(demo);
+        if(demo.size()!=2||demo[0].name!=L"YouTube"||demo[1].name!=L"GitHub")throw E_FAIL;
+        readPercentages(L"Wireless mouse 8k dongle-L\n80%, charging\r\nKeyboard: 72%",false);
+        if(accessories.size()!=2||accessories[0].value!=L"80% · Charging"||accessories[1].value!=L"72%"||
+           deviceSymbol(accessories[0].name)==deviceSymbol(accessories[1].name))throw E_FAIL;
+        accessories.clear();
+    }
+    launcher::FileQuery video(L"D:\\holiday ext:mp4");
+    if(video.drive!=L"d:"||!video.matches(L"",L"Holiday.MP4",false)||video.matches(L"",L"holiday.jpg",false)||
+       launcher::siteName(L"https://www.youtube.com/")!=L"YouTube")throw E_FAIL;
+    auto savedRates=utility::pad::rates;
+    utility::pad::rates={{L"GBP",.8},{L"IDR",16000}};
+    if(launcher::convertQuery(L"50gbp to idr")!=L"1,000,000.00 IDR"||
+       launcher::convertQuery(L"1.234,50 gbp to idr")!=L"24,690,000.00 IDR"||
+       launcher::convertQuery(L"1,234.50 gbp to idr")!=L"24,690,000.00 IDR"||
+       launcher::Calculation{L"20% of 500"}.result()!=L"100")throw E_FAIL;
+    utility::pad::rates=savedRates;
+    launcher::pinned={{L"First",L"first"},{L"Second",L"second"},{L"Third",L"third"}};
+    if(!launcher::combine(0,1)||!launcher::pinned[1].folder||!launcher::combine(3,1))throw E_FAIL;
+    launcher::filter();if(launcher::total()!=1)throw E_FAIL;
+    launcher::pinFolder=L"Folder/";launcher::filter();if(launcher::total()!=3)throw E_FAIL;
+    launcher::pinFolder.clear();launcher::ungroup(1);launcher::filter();if(launcher::total()!=3)throw E_FAIL;
+    launcher::pinned.clear();
+    launcher::apps={{L"Example editor",L"example editor"},{L"Editor",L"editor"},{L"Calendar",L"calendar"}};
+    if(launcher::Calculation{L"10*20"}.result()!=L"200"||launcher::Calculation{L"=2*(3+4)"}.result()!=L"14"||
+        !launcher::Calculation{L"5/0"}.result().empty()||launcher::Calculation{L"2+3*4"}.result()!=L"14"||
+        !launcher::webAddress(L"?a & b").ends_with(L"a%20%26%20b"))throw E_FAIL;
+    if(launcher::site(L"youtube.com")!=L"https://youtube.com"||!launcher::site(L"draft.pdf").empty()||
+        !launcher::site(L"file://test.com").empty()||!launcher::site(L"search terms").empty())throw E_FAIL;
+    {
+        auto area=desktopArea;int h=screenH;auto edgeBefore=opt.dockEdge;
+        opt.dockEdge=ABE_BOTTOM;
+        for(int logical:{720,900,1080,1440}){
+            screenH=px(logical);desktopArea={0,px(30),screenW,screenH};
+            int height=launcher::height(),y=launcher::originY(height);
+            int original=px(clamp(int((launcher::bottomLimit()-desktopArea.top)/dpi)-86,356,628));
+            if(y!=min((screenH-original)/2+px(52),launcher::bottomLimit()-original)||
+               y+px(height)>launcher::bottomLimit()||px(height)+1<original)throw E_FAIL;
+        }
+        desktopArea=area;screenH=h;opt.dockEdge=edgeBefore;
+    }
+    launcher::query=L"youtube.com";launcher::filter();
+    if(launcher::destination!=L"https://youtube.com"||launcher::total())throw E_FAIL;
+    launcher::query=L"/report";launcher::filter();
+    launcher::files={{L"report.pdf",L"report.pdf",false}};
+    if(launcher::total()!=1||launcher::appIndex(0)!=-1||launcher::hit(50,100)!=0)throw E_FAIL;
+    launcher::query=L"EDit";launcher::filter();
+    if(launcher::results!=vector<int>{1,0}||dockName(startTarget)!=L"Start")throw E_FAIL;
+    launcher::query.clear();
+    launcher::apps.push_back({L"Work",L"work",{},{},true,L"",true});
+    launcher::apps[2].parent=L"Work/";
+    launcher::location=L"Work/";launcher::filter();
+    if(launcher::results!=vector<int>{2}||launcher::hit(55,launcher::gridY()+15)!=0)throw E_FAIL;
+    launcher::back();if(!launcher::home()||launcher::total()!=0)throw E_FAIL;
+    launcher::browseFolders=true;launcher::filter();
+    if(launcher::results!=vector<int>{0,1,3})throw E_FAIL;
+    launcher::back();if(launcher::total()!=0)throw E_FAIL;
+    launcher::query=L"Editor";launcher::filter();launcher::key(0x41,true);
+    launcher::character(1); // WM_CHAR generated by Ctrl+A
+    if(!launcher::querySelected)throw E_FAIL;
+    launcher::character(L'Z');if(launcher::query!=L"Z"||launcher::querySelected)throw E_FAIL;
+    launcher::key(0x41,true);launcher::key(VK_DELETE,false);
+    if(!launcher::home()||launcher::total()!=0)throw E_FAIL;
+    launcher::allApps=true;launcher::filter();if(launcher::results!=vector<int>{0,1,2})throw E_FAIL;
+    launcher::allApps=false;launcher::filter();
+    checkFolderSave();
+    for(int i=0;i<4;++i)for(int j=0;j<4;++j){
+        opt.dockEdge=i;opt.barEdge=j;position();
+        recorder::active=true;drawBar();
+        if(hitBar(55)!=STOPRECORD||hitBar(16)!=OPTIONS)throw E_FAIL;
+        for(auto box:widgetBoxes)if(box.x<72)throw E_FAIL;
+        recorder::active=false;drawBar();if(hitBar(55)==STOPRECORD)throw E_FAIL;
+        RECT d=dockBounds(shelfWidth),b{},overlap{};
+        GetWindowRect(bar,&b);
+        if(IntersectRect(&overlap,&d,&b)||d.left<0||d.top<0||d.right>screenW||d.bottom>screenH)throw E_FAIL;
+        for(int n=0;n<int(items.size());++n){
+            auto pt=dockMatrix(float(dxp(78))).TransformPoint({float(dxp(slot(n))),float(dxp(50))});
+            auto back=logicalDock({LONG(pt.x),LONG(pt.y)});
+            if(dockIndex(back.x/(dpi*dockFactor()))!=n||abs(back.y-dxp(50))>1)throw E_FAIL;
+        }
+        auto anchor=byBar(40,px(344),px(286));
+        if(anchor.x<0||anchor.y<0||anchor.x+px(344)>screenW||anchor.y+px(286)>screenH)throw E_FAIL;
+    }
+    opt.dockEdge=ABE_BOTTOM;opt.barEdge=ABE_TOP;position();
+    auto dates=parseHolidays(R"({"2026-12-25":{"summary":"Hari Raya Natal"},"2026-02-31":{"summary":"Bad date"}})");
+    if(dates.size()!=1||dates[L"20261225"]!=L"Hari Raya Natal")throw E_FAIL;
+    auto previousLink=linkState;
+    for(auto state:{LinkState::Local,LinkState::Offline,LinkState::Online}){
+        linkState=state;panel=CENTER;drawPanel();
+    }
+    linkState=previousLink;panel=NONE;
+    mini::Dynamics meter;
+    meter.sample(.5f);
+    auto quiet=meter.sample(.42f),loud=meter.sample(.58f);
+    if(loud-quiet<.35f||meter.sample(0)!=0)throw E_FAIL;
+    mini::levels[15]=.625f;mini::stop();
+    if(mini::levels[15]!=.625f)throw E_FAIL;
+    if(ui::trayCandidate(L"explorer.exe")||!ui::trayCandidate(L"warp.exe"))throw E_FAIL;
+    auto anchor=trayMenuOrigin({3435,35},{0,30,3440,1440},157,90,4);
+    if(anchor.x!=3279||anchor.y!=35)throw E_FAIL;
+    anchor=trayMenuOrigin({-1919,-20},{-1920,40,0,1080},186,112,4);
+    if(anchor.x!=-1916||anchor.y!=44)throw E_FAIL;
+    if(!matchesTray({L"",L"Cloudflare WARP"},L" Cloudflare One Client\nConnected"))throw E_FAIL;
+    auto g=shelfui::Grid::layout(65,1920,8,true);
+    if(g.first()!=64||g.count!=1||g.hit(g.x(0)+20,54)!=1||g.hit(g.x(0)+g.card-14,20)!=-1)throw E_FAIL;
+    if(g.hit(g.mediaX()+49,g.mediaY()+12)!=112)throw E_FAIL;
+    Item group;group.windows={bar,pop,dock};
+    vector<HWND> recent;
+    for(HWND w:{pop,bar,pop})shelfui::remember(recent,w);
+    if(shelfui::primary(group,recent,[](HWND w){return !!IsWindow(w);})!=pop)throw E_FAIL;
+    if(shelfui::primary(group,recent,[](HWND w){return w!=pop;})!=bar)throw E_FAIL;
+    if(!matchesTray({L"",L"WhatsApp.Root"},L"WhatsApp")||
+       !matchesTray({L"",L"GoogleDriveFS"},L"Google Drive")||
+       !matchesTray({L"",L"playitd-tray"},L"playit playit: Agent running")||
+       matchesTray({L"",L"PowerToys"},L"PowerToys Awake [Passive]"))throw E_FAIL;
+    if(!matchesTray({L"",L"Cloudflare WARP"},L"Cloudflare WARP: Connected")||
+       !matchesTray({L"",L"ChatGPT"},L"ChatGPT")||matchesTray({L"",L"ChatGPT"},L"Calculator"))throw E_FAIL;
+    if(picker::hex(RGB(2,175,253))!=L"#02AFFD")throw E_FAIL;
+    opt.widgets=ui::Layout{};barWidth=1500;track={};drawBar();
+    auto widgetVisible=[](int id){return any_of(widgetBoxes.begin(),widgetBoxes.end(),[=](auto b){return b.id==id;});};
+    if(widgetVisible(ui::Music)||widgetVisible(ui::Picker)||hitBar(barWidth-20)!=SESSIONMENU)throw E_FAIL;
+    track.title=L"Example";opt.widgets.move(ui::Picker,1);drawBar();
+    if(!widgetVisible(ui::Music)||!widgetVisible(ui::Picker))throw E_FAIL;
+    draggingWidget=ui::Clock;dropSide=1;dropAt=38;drawBar();
+    if(glide::before<0||opt.widgets.zone[ui::Clock]!=3)throw E_FAIL;
+    dropSide=0;draggingWidget=-1;track={};opt.widgets=ui::Layout{};
+    panel=WIFI_LIST;position();if(panel!=WIFI_LIST)throw E_FAIL;
+    panel=NONE;
+    enumeratePorts();int ins=(int)ports[1].size(),outs=(int)ports[0].size();
+    mixerClick(95,65);if(expanded!=0)throw E_FAIL;
+    mixerClick(95,65);mixerClick(95,106);if(expanded!=1)throw E_FAIL;
+    mixerClick(95,106);if(expanded!=-1)throw E_FAIL;
+    int powerMode=battery.mode;
+    int mediaCount=-1,wifiCount=-1,trayCount=-1,pairedCount=-1,btAudio=0;
+    std::thread probe([&]{
+        winrt::init_apartment();
+        try{mediaCount=Sessions::RequestAsync().get().GetSessions().Size();}catch(...){}
+        try{wifiCount=radio::Radio::GetRadiosAsync().get().Size();}catch(...){}
+        try{trayCount=liveTray().size();}catch(...){}
+        try{auto rows=blue::paired();pairedCount=int(rows.size());for(auto& r:rows)if(!r.filters.empty())btAudio++;}catch(...){}
+        winrt::uninit_apartment();
+    });probe.join();
+    if(remaining(3600)!=L"1h 0m left"||remaining(0xffffffff)!=L"Estimate unavailable")throw E_FAIL;
+    tray={{pins[0],L"Explorer",L""}};pinTray(pins[0]);if(!pinnedTray(pins[0]))throw E_FAIL;pinTray(pins[0]);
+    alerts={{1,5,L"Sample",L"",L"Title",L"Body"}};
+    if(unread()!=1||badgeCount(L"Sample.exe",L"Sample")!=1||badgeCount(L"Other.exe",L"Other"))throw E_FAIL;markSeen();if(unread()||badgeCount(L"Sample.exe",L"Sample"))throw E_FAIL;seenThrough=0;alerts.clear();
+    alerts={{4,40,L"Notification",L"OpenAI.Codex_2p2nqsd0c76g0!App"},
+            {3,30,L"WhatsApp",L"5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"},
+            {2,20,L"Notepad",L"Notepad"}};
+    syncDockBadges();
+    if(sprites.size()<2||sprites[1].badge!=1||badgeCount(L"ChatGPT.exe",L"ChatGPT")!=1||
+       badgeCount(L"WhatsApp.Root.exe",L"WhatsApp.Root")!=1)throw E_FAIL;
+    removeDismissed({2,3});
+    if(sprites[1].badge||alerts.size()!=1||alerts.front().id!=4)throw E_FAIL;
+    panel=INBOX;popHeight=0;drawPanel();
+    extraClick(272,24);
+    if(!alerts.empty())throw E_FAIL;
+    panel=NONE;
+    foregroundTitle=L"ChatGPT";if(titleWidth()>90||titleWidth()<48)throw E_FAIL;
+    foregroundTitle=Str(100,L'W');if(titleWidth()!=168)throw E_FAIL;foregroundTitle.clear();
+    if(toolIndex(51,73)!=0||toolIndex(80,2)!=-1)throw E_FAIL;
+    magnify(1);magnify(-1);scanAudio();
+    int sessions=(int)audio.size();
+    float level=0;
+    bool meterOk=!audio.empty()&&audio.front().meter&&SUCCEEDED(audio.front().meter->GetPeakValue(&level));
+    Ptr<AudioPolicy> policy;HRESULT policyReady=CoCreateInstance(policyClass,nullptr,CLSCTX_INPROC_SERVER,policyId,(void**)policy.GetAddressOf());
+    bool audioChecked=verifyMixer();
+    if(!fileArt(pins[0]))throw E_FAIL;
+    hot=POWER;drawBar();auto slotsBefore=buttons.size();hot=EMPTY;drawBar();if(slotsBefore!=buttons.size())throw E_FAIL;
+    barWidth=max(barWidth,900);trayExpanded=true;drawBar();if(slots.size()!=1)throw E_FAIL;
+    auto oldWidth=barWidth;barWidth=2400;tray.resize(15,tray.front());opt.fullTray=false;drawBar();
+    if(slots.size()!=7)throw E_FAIL;
+    opt.fullTray=true;drawBar();if(slots.size()!=15)throw E_FAIL;
+    opt.fullTray=false;barWidth=oldWidth;tray.resize(1);
+    trayExpanded=false;drawBar();if(!slots.empty())throw E_FAIL;
+    for(int i=0;i<5;i++)if(mini::hit(mini::centers[i],214)!=mini::jobs[i])throw E_FAIL;
+    if(mini::hit(172,158)!=7||mini::seekFraction(0)!=0||mini::seekFraction(172)!=.5||
+       mini::seekFraction(340)!=1||mini::timeLabel(183)!=L"3:03"||mini::timeLabel(3601)!=L"1:00:01")throw E_FAIL;
+    Track sample;sample.duration=183;sample.position=78;
+    if(sample.elapsed()!=78)throw E_FAIL;
+    sample.position=999;if(sample.elapsed()!=183)throw E_FAIL;
+    panel=CENTER;center::editing=true;
+    auto saved=opt.center;
+    for(int id=tiles::Cpu;id<tiles::Count;id++)opt.center.move(id,0);
+    drawPanel();center::scroll=center::extent();drawPanel();
+    auto last=opt.center.order.back();
+    center::held=last;center::start={100,200};center::scroll=0;center::move(25,100);
+    if(center::target!=0||opt.center.order.back()!=last)throw E_FAIL;
+    center::finish(true);if(opt.center.order.back()!=last)throw E_FAIL;
+    auto full=opt.center;
+    auto first=center::grid().cells.front();
+    centerClick(first.x+first.w-10,center::header()+first.y+10);
+    if(opt.center.has(first.id))throw E_FAIL;
+    centerClick(53,65);
+    if(!center::gallery||center::grid().cells.size()!=1||center::hit(45,119)!=first.id)throw E_FAIL;
+    centerClick(45,119);
+    if(!opt.center.has(first.id)||!center::grid().cells.empty())throw E_FAIL;
+    center::toggleGallery();center::scroll=0;
+    center::held=first.id;center::start={55,110};center::move(-30,130);center::finish(false);
+    if(opt.center.has(first.id))throw E_FAIL;
+    opt.center=full;
+    center::reset();opt.center.sortPins();
+    auto savedArea=desktopArea;desktopArea={0,0,px(900),px(445)};
+    center::scroll=center::extent();
+    auto sticky=center::grid();
+    if(!center::scroll||center::frozen(sticky)!=sticky.fixed)throw E_FAIL;
+    for(auto b:sticky.cells)if(opt.center.pinned[b.id]&&center::hit(b.x+6,center::header()+b.y+5)!=b.id)throw E_FAIL;
+    auto endBox=sticky.cells.back();
+    if(center::hit(endBox.x+5,center::header()+endBox.y+endBox.h-5-center::scroll)!=endBox.id)throw E_FAIL;
+    desktopArea=savedArea;center::reset();opt.center=saved;
+    auto grid=center::grid();
+    for(auto b:grid.cells)if(grid.hit(b.x+b.w/2,b.y+b.h/2)!=b.id)throw E_FAIL;
+    for(int i=0;i<pageCount;i++)if(navAt(navTop(i)+tabStep()/2)!=navOrder[i])throw E_FAIL;
+    for(page=0;page<pageCount;page++){panel=PREFS;popHeight=0;drawPanel();if(rows.empty())throw E_FAIL;}
+    page=0;
+    blue::rows={{L"id",L"Audio",true,{L"filter"}},{L"id2",L"Keyboard",false,{}}};
+    for(auto type:{PLAYER,CALENDAR,TOOLS,MIX,ENERGY,CENTER,TRAY,INBOX,WIFI_LIST,BT_LIST,POWER_LIST,RECORDING,START_APPS}){panel=type;popHeight=0;drawPanel();}
+    check(comp->WaitForCommitCompletion());
+    for(int k:{100,130,150,170}){
+        zoom=k;
+        for(int i=0;i<(int)items.size();i++){
+            magnify(i,true);
+            if(dockIndex(slot(i))!=i)throw E_FAIL;
+        }
+    }
+    PROCESS_MEMORY_COUNTERS_EX mem{sizeof(mem)};
+    GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&mem,sizeof(mem));
+    zoom=150;auto discovery=sessionResult;sessionResult=S_OK;contactSheet();contactSheet(true);sessionResult=discovery;
+    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Converter window passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.9.2. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, eleven settings pages and Control Center geometry, folder roundtrip, tray matching, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
+}

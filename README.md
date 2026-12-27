@@ -2,7 +2,9 @@
 
 A customizable desktop bar and app dock for **Windows 11**. Group your apps, preview open windows and control music, audio and devices from the desktop.
 
-**[Download Drift Setup for Windows 11](https://github.com/Pabschmir/Drift/releases/download/v0.9.1/Drift-Setup.exe)** · [Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.9.1) · 0.9.1 preview · x64 and ARM64
+**[Download Drift Setup for Windows 11](https://github.com/Pabschmir/Drift/releases/download/v0.9.2/Drift-Setup.exe)** · [Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.9.2) · 0.9.2 preview · x64 and ARM64
+
+**Want to work on Drift?** [Build from source and open a pull request](CONTRIBUTING.md). See [source](source), [tests](tests) and [installer](installer).
 
 ## Install or update
 
@@ -35,18 +37,22 @@ Moving from a portable ZIP? Turn off its sign-in option and quit that copy first
 
 Windows 11 on Intel, AMD or ARM64. Embedded web results use Microsoft Edge WebView2. Screen text recognition uses installed Windows OCR languages. OBS Studio is optional for recording.
 
-**Privacy** — Last visited shows local Zen browser history by default. Select **Settings → General → Start suggestions → Off** to hide it. Search can scan local and removable drives. Web searches send queries to Google. Currency conversions use Frankfurter reference rates.
+**Search and privacy**
+
+- Suggested mixes recent and frequently visited Zen sites. Change or disable this in **Settings → General → Start suggestions**.
+- Start with `/` for a local file search. Try `/ invoice *.pdf !draft`, `/ folder:projects`, `/ D: video:` or `/ ext:jpg;png`. Drift caches filenames in memory while searching and releases idle indexes after ten minutes. Press F5 to rebuild. Results are limited to 512. Hidden folders, system entries and network drives are excluded.
+- Question-like searches and queries beginning with `?` can send text to Wikipedia for inline previews. Turn off **Web previews via Wikipedia** in General settings to disable these requests. Full web searches use Google. Currency conversions use Frankfurter reference rates.
 
 - **Online features** use [Open-Meteo](https://open-meteo.com/) for weather and [APIHariLibur](https://github.com/guangrei/APIHariLibur_V2) for Indonesian holidays. Both are optional.
 - **Device controls** depend on your hardware and drivers. Some wireless receivers need [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) for battery readings. Support for Night light and Do not disturb varies by Windows version.
 
 > [!IMPORTANT]
-> This preview is unsigned, so Windows may display a warning. Windows notification sync and unread badges require a separately registered build and are unavailable in this installer.
+> This preview is unsigned. Windows may display a warning or block local package registration. Setup attempts per-user notification registration and checks the listener capability. Grant access in Windows to enable sync. To retry, open **Settings → Notifications → Set up access**. Some systems report inbox error `0x80040154` even after successful registration. Notification sync and duplicate banner suppression are experimental.
 
 ## Quick start
 
 1. Run the installer above or launch Drift from Windows Start.
-2. Click the **three strokes** at the top left for Settings. Move the pointer to the bottom edge to reveal the dock.
+2. Click the **three strokes** at the top left for Settings. Enable **Launch at sign-in** and **Replace Windows taskbar** for automatic replacement at login. Move the pointer to the bottom edge to reveal the dock.
 3. Drag apps into your preferred order. Right-click for folders and separators. Hold **Ctrl** and drag an app onto a folder to add a shortcut.
 4. Click the **sliders** on the bar to open Control Center. Click the **pencil** to add controls, drag to reorder or click a tile to resize or remove it.
 
@@ -79,7 +85,7 @@ Drift creates separate OBS scene collections with a local Lua script for the sto
 **SHA-256 for Drift-Setup.exe**
 
 ```text
-57df1f522014e9c56a20a80a51519a79199368f3929966ca7f3254dcc7df16e0
+ea98a9297ae41dcadf4964eacf827ca48e7fbf1ffd9623f3fcf4e9fccf3f662d
 ```
 
 </details>
