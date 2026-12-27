@@ -2,15 +2,27 @@
 
 A customizable desktop bar and dock for Windows 11. Organize apps into folders, keep media controls within reach, and give your second monitor its own layout.
 
-## [Download Drift for Windows 11 ↓](https://github.com/Pabschmir/Drift/raw/refs/heads/main/Drift-0.6.0-Preview.zip)
+## [Download Drift for Windows 11 ↓](https://github.com/Pabschmir/Drift/raw/refs/heads/main/Drift-0.7.0-Preview.zip)
 
-**0.6.0 preview** · Portable ZIP · Intel, AMD and Windows on ARM
+**0.7.0 preview** · Portable ZIP · Intel, AMD and Windows on ARM
 
 1. Extract the ZIP to a folder you can write to.
 2. Open **Drift-x64.exe** on an Intel or AMD PC, or **Drift-arm64.exe** on Windows on ARM. Run just one.
 3. Click the three strokes on the bar for Settings. Move to the bottom edge for the dock.
 
 Press **Ctrl + Alt + Shift + D** to quit. Leave the Windows taskbar enabled while trying Drift for the first time.
+
+### New in 0.7.0
+
+- Open **Control Center → Pencil** to add, resize and rearrange controls. Small controls group together. Hover over icons to see their names.
+- Enable **Virtual desktops** in Desktop bar settings to follow the Windows desktop name.
+- Rename folders and shortcuts without closing the folder. Store Spotify pins now survive app updates.
+
+### Record with OBS Studio
+
+Start with OBS closed. Open **Control Center → Record desktop**, choose desktop audio and microphone independently, then select **Start recording**. Click the **red stop button beside the Drift logo** on either bar to finish and save in OBS. You can also stop directly in OBS.
+
+Recording is optional. Drift creates its own collections from a standard OBS Untitled collection with one visible Display Capture and the selected audio inputs. The stop button uses a local Lua script in those Drift collections. No WebSocket server is needed. OBS may remember the last collection, so use its Scene Collection menu to switch back.
 
 ### Things to try
 
@@ -28,4 +40,5 @@ Drift saves settings next to the app. To remove it, turn off Launch at sign-in i
 
 [Report an issue](https://github.com/Pabschmir/Drift/issues) with your Windows version, display layout and steps to reproduce it. Issues are public. Please omit personal data and your Drift.ini file.
 
-ZIP SHA-256 `43948f80f6a13dac7c0d0ca2df1d8b8a9c4b0541c25b5550f487adfc5e33747e`
+ZIP SHA-256 `ad9327322ba93fbf18abcb2b7a7aed8834b39f350eab7e63b86bcbadf498c42f`
+
