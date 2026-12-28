@@ -28,6 +28,7 @@ void position();
 #include "DockDrop.h"
 #include "DesktopTools.h"
 #include "ExperienceSettings.h"
+#include "DesktopProfiles.h"
 void dispatch(int id){
     Item item=menuItem;int tool=menuTool;++menuSerial;hidePanel();
     if(id==71){plusui::undoLast();return;}
@@ -204,7 +205,7 @@ void position(){
         }
         if(!SetWindowRgn(bar,mask,FALSE))DeleteObject(mask);
     }else SetWindowRgn(bar,nullptr,FALSE);
-    syncGlass();companion::place();drawBar();rebuild(true);resetEdge();if(keep){popHeight=0;drawPanel();}placing=false;
+    dockScreen::refresh();syncGlass();companion::place();drawBar();rebuild(true);resetEdge();if(keep){popHeight=0;drawPanel();}placing=false;
 }
 void refresh(){
     if(test||closing||inMenu)return;
@@ -257,7 +258,7 @@ struct Frost {
         RECT r{};GetWindowRect(front,&r);
         int width=r.right-r.left,height=r.bottom-r.top;
         bool popup=front==pop;
-        if((front==bar&&islandActive())||(!opt.opacity&&!popup)||(popup&&(panel==NONE||picker::active))||!IsWindowVisible(front)||width<3||height<3){
+        if((isDock&&(tucked||fullscreen))||appearance::solid||!appearance::blur||(front==bar&&islandActive())||(!opt.opacity&&!popup)||(popup&&(panel==NONE||picker::active))||!IsWindowVisible(front)||width<3||height<3){
             if(window)ShowWindow(window,SW_HIDE);
             return;
         }
@@ -278,15 +279,15 @@ struct Frost {
             if(!window||(!isDock&&!popup&&!apply(window,&data))){destroy();return;}
         }
         if(isDock){
-            if(!glass::rounded.apply(window,width,height,14.f*dpi*dockFactor())){
+            if(!glass::rounded.apply(window,width,height,appearance::curve(14)*dpi*dockFactor())){
                 ShowWindow(window,SW_HIDE);return;
             }
-            auto shape=CreateRoundRectRgn(0,0,width+1,height+1,dxp(28),dxp(28));
+            auto shape=CreateRoundRectRgn(0,0,width+1,height+1,dxp(appearance::curve(14)*2),dxp(appearance::curve(14)*2));
             if(!SetWindowRgn(window,shape,FALSE))DeleteObject(shape);
         }
         if(popup){
             int inset=max(1,px(1));width-=2*inset;height-=2*inset;r.left+=inset;r.top+=inset;
-            float radius=(panel==START_APPS||panel==FORECAST?21:panel==PREFS?19:17)*(companion::opened?companion::popupScale:dpi);
+            float radius=appearance::curve(panel==START_APPS||panel==FORECAST?21:panel==PREFS?19:17)*(companion::opened?companion::popupScale:dpi);
             if(!popupClip.apply(window,width,height,radius)){ShowWindow(window,SW_HIDE);return;}
         }
         SetWindowPos(window,front,r.left,r.top,width,height,SWP_SHOWWINDOW|SWP_NOACTIVATE);
@@ -294,7 +295,7 @@ struct Frost {
     void destroy(){if(window)DestroyWindow(window);window=nullptr;}
 } dockFrost,barFrost,popupFrost;
 void syncGlass(){
-    dockFrost.sync(dock,true);barFrost.sync(bar,false);
+    dockFrost.sync(dock,true);barFrost.sync(bar,false);if(pop)popupFrost.sync(pop,false);
 }
 // Pass chords through. Mask only the shell menu for a lone Win release.
 constexpr UINT openLauncher=WM_APP+143;
@@ -463,6 +464,15 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(msg==WM_MOUSEMOVE){crosshair::slide(x);return 0;}
         if(msg==WM_LBUTTONUP||msg==WM_CAPTURECHANGED||msg==WM_CANCELMODE){
             crosshair::held=-1;if(GetCapture()==pop)ReleaseCapture();opt.profile(true);drawPanel();return 0;
+        }
+    }
+    if(w==pop&&panel==PREFS&&prefQuery.empty()&&(msg==WM_RBUTTONUP||msg==WM_LBUTTONDBLCLK)){
+        int n=settingsRowAt(x,y);
+        if(n>=0&&n+pageScroll<int(rows.size())){
+            int id=rows[n+pageScroll].id;
+            if(auto slider=sliderFor(id);slider.field){
+                sliderStart=*slider.field;activeSlider=id;*slider.field=defaultSlider(id);finishPreference();return 0;
+            }
         }
     }
     if(w==pop&&activeSlider){
@@ -641,7 +651,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         return 0;}
     case WM_MOUSEMOVE:{
         TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);
-        if(w==dock){if(tucked)reveal();int i=dockIndex(x);if(i!=hover){if(i>=0&&items[i].kind==BIN)refreshBin();queuePreview(i);}magnify(i);}
+        if(w==dock){if(tucked)return 0;int i=dockIndex(x);if(i!=hover){if(i>=0&&items[i].kind==BIN)refreshBin();queuePreview(i);}magnify(i);}
         if(w==pop&&panel==CENTER)center::hover(center::hit(x,y));
         if(w==pop&&((panel==TOOLS&&folderMenu>=0)||panel==CENTER||panel==BT_LIST||panel==MIX||panel==POWER_LIST)){
             motion::pointer={x,y};motion::request();
@@ -709,6 +719,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             }))localData(true);
             lastPoint=pt;
         }
+        if(w==bar&&wp==118){progressFrame();return 0;}
         if(w==bar&&wp==117){studio::finishFocus();return 0;}
         if(w==bar&&wp==104){plusui::alarm();return 0;}
         if(w==bar&&wp==105){bool peek=(GetAsyncKeyState(VK_RMENU)&0x8000)&&!fullscreen;
@@ -740,7 +751,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(wp==60&&w==bar){
             KillTimer(bar,60);
             bool strip=exchange(motion::barFrame,false),popup=exchange(motion::panelFrame,false);
-            if(popup&&panel==PREFS&&activeSlider==4){
+            if(popup&&panel==PREFS&&(activeSlider==4||(activeSlider>=appearance::Tint&&activeSlider<=appearance::Blur))){
                 syncGlass();shelf.draw(shelfWidth,78,shelfBackground,dockFactor());strip=true;
             }
             if(strip)drawBar();
@@ -751,7 +762,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(wp==64&&w==bar){recorder::refresh();return 0;}
         if(w==bar&&plusui::gaming()&&(wp==44||wp==54||wp==57||wp==56||wp==45||wp==48))return 0;
         if(wp==59){
-            updateActivity();utility::pulse();if(plusui::gaming())return 0;
+            updateActivity();appearance::watchGames();utility::pulse();if(plusui::gaming())return 0;
             if(desktops::refresh()||plusui::barLyrics||(islandActive()&&opt.seconds)||(opt.seconds&&opt.widgets.zone[ui::Clock]))drawBar();
             else if(companion::display&&opt.secondSeconds&&opt.secondWidgets.zone[ui::Clock]){companion::draw();check(comp->Commit());}
         }
@@ -789,7 +800,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(wp==3){KillTimer(bar,3);refresh();}
         if(wp==4){KillTimer(bar,4);position();}
         if(wp==10)checkEdge();
-        if(wp==11){KillTimer(bar,11);if(tucked)ShowWindow(dock,SW_HIDE);}
+        if(wp==11){KillTimer(bar,11);if(tucked){ShowWindow(dock,SW_HIDE);dockFrost.sync(dock,true);}}
         if(wp==14){KillTimer(bar,14);syncTrack();}
         if(w==bar&&wp==100){KillTimer(bar,100);if(!notifyPaused)connectNotices(false);return 0;}
         if(wp==15)readAlerts();

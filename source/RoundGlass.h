@@ -34,6 +34,7 @@ struct Rounded {
             target.Root(visual);surface=visual;
         }
         float w=float(width),h=float(height);
+        surface.Opacity(appearance::blur*.01f);
         surface.Size({w,h});outline.Size({w,h});outline.CornerRadius({radius,radius});
         return true;
     }catch(...){return false;}

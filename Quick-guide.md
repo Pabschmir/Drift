@@ -1,4 +1,31 @@
-# Drift 0.9.8 quick guide
+# Drift 0.9.9 quick guide
+
+## Search shortcuts
+
+Click a shortcut under the search field or type `>prefixes` for the full list. Use Tab on a command suggestion to complete it. Right-click a command in `>help` to pin or unpin it. Pinned commands appear first, followed by recently used commands from this session. Drift stores the command examples you pin without the arguments you typed.
+
+| Prefix | Example | Action |
+| --- | --- | --- |
+| `>` | `>focus 25m` | Run a command or widget |
+| `?` | `?sunset today` | Search the web |
+| `/` | `/ invoice *.pdf` | Find local files and folders |
+| `=` | `=12 * 7` | Calculate or convert |
+| `@` | `@explorer` | Switch to an open window |
+| `#` | `#77bb88` | Copy RGB or HSL values |
+| `:` | `:star` | Search emoji and symbols |
+| `!` | `!sound` | Open Windows settings |
+| `~` | `~invoice` | Search clipboard history |
+
+## Personalize Drift
+
+- **Appearance** offers Adaptive glass, Light, Dark, Obsidian, Frost, Graphite, Midnight, Sage, Rose, Lavender, Amber, Crystal and Custom. Choose a tint, glass or matte surface, text and icon colors, corner roundness, border and shadow strength. The backdrop slider blends the Windows blur layer on the dock and flyouts. Appearance-only exports use `.drifttheme` files.
+- **Dock & taskbar** lets you choose the display for the dock. A single dock moves between displays and remembers each display’s size, icon spacing, padding, position and auto-hide settings. The page also controls size, spacing, end padding, indicators, icon color, transfer progress and auto-hide. Percentage bars depend on the title reported by the transferring app. Three dots mean a browser download is active with no known total. Paused and failed transfers use amber and red when identified.
+- **Desktop bar** controls the main and secondary bar sizes independently. **Start & search** changes launcher size, placement and the optional file preview pane. The pane appears in wide layouts when Quick Look is enabled. Right-click a slider or click its value to reset it.
+- **Layouts & profiles** switches between Work, Gaming, Focus, Minimal and Custom. Try `>profile gaming` and `>profile custom`. The first switch away from Custom saves the current bar layout, sizes, dock auto-hide and quiet setting. Save a different setup as Custom from Settings. You can link an application to a profile or switch automatically when a game opens. The game rule takes priority. Drift returns to the previous profile after the last matching window closes.
+- **Notifications** includes a separate Drift chime volume, off by default. This leaves the Windows sound setting alone.
+- **Floating widgets** have a dotted drag handle. Drag the lower-right corner to resize. Double-click the header to collapse or expand. Right-click the header for opacity, size reset or click-through. Reopen the widget or use **Quick tools → Disable widget click-through** to restore input. When snapping is on, hold Alt to move freely.
+
+## Commands
 
 Open Start and type **>** for commands. Select an example to edit it, then press Enter to run it. Use **?** before a phrase to search the web instead. Search ranks matching apps by local launch counts and keeps pinned pages in your chosen order.
 
@@ -51,7 +78,7 @@ Open Start and type **>** for commands. Select an example to edit it, then press
 
 ## Bar and shortcuts
 
-- In **Style & motion**, choose Bar, Pill, Notch or Multi-notch. The compact layouts use a fixed set of controls. Bar supports your full custom layout.
+- In **Appearance**, choose Bar, Pill, Notch or Multi-notch. The compact layouts use a fixed set of controls. Bar supports your full custom layout.
 - In **Keybinds**, select an action and press Ctrl or Alt with a letter, number or F1–F11. Add Shift if needed. Delete removes a binding. Esc cancels editing. Search Settings with Ctrl+F to find an action.
 - **>timer 10m** opens a countdown with a ring. Pin it or close its window and let the timer continue. **>cancel** stops it.
 - **General → Detect games automatically** watches visible app windows in common game folders. Choose an additional executable for another game. Drift reduces background activity until the game closes.
@@ -65,7 +92,7 @@ Drag a corner or edge to resize the lyrics window. **+** brings the words forwar
 
 ## Settings and audio
 
-Drag the Settings header to move the window. Resize it from any edge or corner. Drift remembers its bounds separately for the primary and secondary bars. **Style & motion → Accent color** controls highlights across Drift, including Control Center. Pick **Neutral** for monochrome controls.
+Drag the Settings header to move the window. Resize it from any edge or corner. Drift remembers its bounds separately for the primary and secondary bars. **Appearance → Accent color** controls highlights across Drift, including Control Center. Pick **Neutral** for monochrome controls.
 
 Open **Volume mixer** and click the device beside an app to route its output. **System default** clears the preference. The row shows the active session’s device. Apps that keep their old audio stream may need to restart. If the Windows per-app interface is unavailable, Drift opens the Windows mixer.
 
@@ -97,7 +124,7 @@ Drag a widget by its header. **Pin** keeps it above other apps. **Unpin** restor
 - **Taskbar alignment** switches the Windows 11 taskbar between left and center. While Drift replaces the Windows taskbar, auto-hide changes take effect when Drift releases it. Hold right Alt to reveal commonly hidden widgets.
 - In Layouts & profiles, choose Screen layouts and a preset for each monitor. Hold Shift while dragging a window to snap it.
 - **General** contains gaming mode, which reduces background activity during full-screen use. **Recently changed** lists up to ten switches, sliders, style and widget changes made in Settings during this session.
-- **Style & motion** offers adaptive, dark and light glass, accent presets and a color wheel, opacity, reduced motion and animation speed. Click a slider’s numeric value to restore its default.
+- **Appearance** offers adaptive, dark and light glass, accent presets and a color wheel, opacity, reduced motion and animation speed. Click a slider’s numeric value to restore its default.
 - Under **Dock & taskbar**, **Bounce on new notifications** gives the matching app a short bounce when a new unread Windows notification arrives. Opening a window, refreshing the inbox and dismissing an alert leave the dock still. Turn off **Reveal dock for notifications** to keep the dock hidden. Quiet mode, reduced motion and full-screen use suppress both effects. Red badges still show unread notifications.
 - **Replace Windows taskbar** applies to all displays. Quit Drift or switch replacement off to restore the Windows taskbars.
 - Layouts & profiles lets you import and export presets. Presets contain local shortcut paths. Only import trusted files.

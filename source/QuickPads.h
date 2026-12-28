@@ -33,12 +33,13 @@ struct Window {
         bool pale=plusui::isLight(!(mi.dwFlags&MONITORINFOF_PRIMARY));
         auto rgb=appearance::shade(pale,appearance::color);
         tintColor=RGB(rgb>>16,rgb>>8,rgb);
-        if(win)SetLayeredWindowAttributes(win,0,BYTE(255*clamp(tint(),.89f,.96f)),LWA_ALPHA);
-        base=pale?RGB(243,243,243):RGB(35,35,35);
-        paper=pale?RGB(255,255,255):RGB(49,49,49);
+        if(win)SetLayeredWindowAttributes(win,0,BYTE(255*(appearance::solid?1.f:clamp(tint(),.89f,.96f)*max(.85f,.01f*appearance::coverage))),LWA_ALPHA);
+        auto ground=appearance::surface(pale);
+        base=appearance::nativeColor(ground);
+        paper=appearance::nativeColor(appearance::blend(ground,0xffffff,pale?45:7));
         ink=pale?RGB(26,27,32):RGB(245,246,248);
         mutedInk=pale?RGB(77,81,89):RGB(179,182,191);
-        secondary=pale?RGB(226,228,233):RGB(60,60,60);
+        secondary=appearance::nativeColor(appearance::blend(ground,pale?0:0xffffff,10));
         tintText=pale?RGB(255,255,255):RGB(16,17,20);
         if(bg)DeleteObject(bg);
         if(field)DeleteObject(field);
@@ -224,7 +225,7 @@ void show(int tool,Str value,int slot){
         x,y,px(368),px(h),nullptr,nullptr,inst,this);
     if(!win)return;
     theme();
-    SetWindowRgn(win,CreateRoundRectRgn(0,0,px(368)+1,px(h)+1,px(28),px(28)),FALSE);
+    SetWindowRgn(win,CreateRoundRectRgn(0,0,px(368)+1,px(h)+1,px(appearance::curve(14)*2),px(appearance::curve(14)*2)),FALSE);
     auto add=[&](PCWSTR type,int id,PCWSTR text,int left,int top,int width,int height,DWORD style=0){
         HWND ctl=CreateWindowExW(0,type,text,WS_CHILD|WS_VISIBLE|style,px(left),px(top),px(width),px(height),win,(HMENU)(INT_PTR)id,inst,nullptr);
         auto face=id==16||(id==17&&convert)?heading:id==10?font:small;

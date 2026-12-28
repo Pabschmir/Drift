@@ -37,7 +37,7 @@ inline bool mediaTile(const Item& item){return item.path==L"drift:music";}
 inline bool weatherTile(const Item& item){return item.path==L"drift:weather";}
 inline bool wideTile(const Item& item){return item.labelWidth||mediaTile(item)||weatherTile(item);}
 inline float pivot(const Item& item){return item.labelWidth?item.labelWidth*.5f:mediaTile(item)?72.f:weatherTile(item)?48.f:32.f;}
-inline int span(const Item& item){return item.labelWidth?item.labelWidth+4:mediaTile(item)?148:weatherTile(item)?100:item.kind==DIVIDER?17:item.kind==BIN?52:40;}
+inline int span(const Item& item,int gap=0){return gap+(item.labelWidth?item.labelWidth+4:mediaTile(item)?148:weatherTile(item)?100:item.kind==DIVIDER?17:item.kind==BIN?52:40);}
 inline void layoutLabels(vector<Item>& list,int available){
     int count=0;
     auto eligible=[](const Item& a){return a.kind==APP&&a.hwnd&&!a.name.empty()&&!a.path.starts_with(L"drift:");};
@@ -51,12 +51,12 @@ inline void layoutLabels(vector<Item>& list,int available){
     for(auto& a:list)if(eligible(a))a.labelWidth=min(width,clamp(57+int(a.name.size())*8,96,164));
 }
 inline bool volumeGesture(bool enabled,bool ctrl,bool shift){return ctrl||(enabled&&!shift);}
-inline int insertion(const vector<Item>& list,int moving,float cursor){
-    float left=22;int at=0;
-    cursor-=span(list[moving])*.5f;
+inline int insertion(const vector<Item>& list,int moving,float cursor,int pad=22,int gap=0){
+    float left=float(pad);int at=0;
+    cursor-=span(list[moving],gap)*.5f;
     for(int i=0;i<int(list.size())&&list[i].token>=0;i++){
         if(i==moving)continue;
-        auto width=span(list[i]);
+        auto width=span(list[i],gap);
         if(cursor<left+width*.5f)break;
         left+=width;++at;
     }

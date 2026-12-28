@@ -101,21 +101,25 @@ void replaceSelection(){
     if(querySelected)query.clear();
     querySelected=false;
 }
-int width(){return 32+clamp((int(screenW/dpi)-48)/105,3,7)*105;}
+int width(){
+    int available=max(347,int((desktopArea.right-desktopArea.left)/dpi)-32-(!dockScreen::secondary&&dockSide()?dxp(58):0));
+    int base=32+clamp((int(screenW/dpi)-48)/105,3,7)*105;
+    return clamp(base*appearance::launcherSize/100,347,available);
+}
 int cols(){return min(opt.startColumns,(width()-32)/68);}
 int pitch(){return (width()-32)/cols();}
 constexpr int rowHeight=80;
 
 int bottomLimit(){
-    return int(desktopArea.bottom)-(opt.dockEdge==ABE_BOTTOM?dxp(56):0)-px(14);
+    return int(desktopArea.bottom)-(!dockScreen::secondary&&opt.dockEdge==ABE_BOTTOM?dxp(56):0)-px(14);
 }
 int originalTop(){
     int available=int((bottomLimit()-desktopArea.top)/dpi);
-    int oldHeight=px(clamp(available-86,356,628));
+    int oldHeight=px(clamp(available-86,356,628)*appearance::launcherSize/100);
     return clamp((screenH-oldHeight)/2+px(52),0,max(0,bottomLimit()-oldHeight));
 }
 int height(){
-    return max(1,min(828,int(floor((bottomLimit()-originalTop())/dpi))));
+    return max(1,min(828*appearance::launcherSize/100,int(floor((bottomLimit()-originalTop())/dpi))));
 }
 const vector<Str> placements={L"Default",L"Center",L"Top",L"Bottom",L"Left",L"Right"};
 int originY(int h){
@@ -455,6 +459,16 @@ void paintContent(Paint& p){
             p.text(ratePending?L"":math?(copied?L"Copied":L"Copy   Ctrl+C"):direct?L"Open   Enter":L"Search   Enter",w-154,84,114,64,13,accent,false,true,false,true);
             return;
         }
+        int originalWidth=w,selection=over<0?selected:over;
+        int fileAt=selection-firstApps()-int(picks.size());
+        if(appearance::previewPane&&plusui::quick&&w>=740&&appIndex(selection)<0&&fileAt>=0&&fileAt<int(files.size())){
+            auto& f=files[fileAt];int side=222;w-=side;
+            int top=resultTop(),room=h-62-top;
+            p.box(w,top,side-16,room,14,white,.06f);
+            if(!paintThumbnail(p,f.preview,w+103,top+90,142))p.glyph(f.folder?0xe8b7:0xe8a5,w+103,top+90,45,accent);
+            p.text(compact(f.name,25),w+8,top+169,190,28,13,white,true,true);
+            p.text(f.folder?L"Enter to open":L"Space for Quick View",w+8,top+198,190,24,12,dim,true);
+        }
         for(int i=scroll;i<min(total(),scroll+capacity());i++){
             int y=resultTop()+(i-scroll)*50;
             if(i==(over<0?selected:over))p.box(15,y,w-30,48,10,white,.095f);
@@ -470,10 +484,16 @@ void paintContent(Paint& p){
                 kind=file.folder?L"Folder":L"File";if(file.folder)symbol=0xE8B7;
             }
             if(!paintThumbnail(p,art,43,y+24,app<0?38.f:28.f))p.glyph(symbol,43,y+24,18,dim);
+            auto needle=lower(term());auto match=lower(name).find(needle);
+            if(!needle.empty()&&match!=Str::npos&&match+needle.size()<size_t((w-188)/8)){
+                float x=70+textWidth(name.substr(0,match),14);
+                p.box(x-1,y+(detail.empty()?14:5),textWidth(name.substr(match,needle.size()),14)+4,19,4,accent,.19f);
+            }
             p.text(compact(name,(w-188)/8),70,y+(detail.empty()?0:2),w-191,detail.empty()?48:25,14,white,false,true);
             if(!detail.empty())p.text(compact(detail,(w-180)/6),70,y+24,w-187,20,12,dim);
             if(over==i)p.glyph(0xE712,w-39,y+24,17,white);else p.text(kind,w-122,y,87,48,12,dim,false,false,false,true);
         }
+        w=originalWidth;
         if(!total())p.text(looking?L"Searching files…":localIntent()?L"Try   / invoice *.pdf     ·     D: video:     ·     folder:photos":L"No local matches · Press Enter to search Google",24,resultTop()+2,w-48,53,14,dim,true);
         p.box(16,h-53,w-32,1,0,white,.09f);
         p.text(looking?L"Indexing…   ·   "+to_wstring(files.size())+L" files":partial?L"More in Explorer   Ctrl+F":L"Search PC   Ctrl+F    ·    Refresh   F5",26,h-51,w/2-28,45,13,accent,false,true);
@@ -481,12 +501,13 @@ void paintContent(Paint& p){
         return;
     }
     if(home()){
-        const wchar_t* badges[]={L"=",L"/",L"?",L"↗"};
-        const wchar_t* labels[]={L"Calculate & convert",L"Find files",L"Search web",L"Open site"};
-        for(int i=0;i<4;i++){
-            int x=22+i*(w-44)/4;
-            p.box(x,79,24,21,6,white,.088f);if(i==3)p.glyph(0xE774,x+12,89,15,white);else p.text(badges[i],x,79,24,21,13,accent,true,true);
-            p.text(labels[i],x+32,78,(w-44)/4-35,23,12,dim);
+        const wchar_t* badges[]={L">",L"/",L"?",L"=",L"↗"};
+        const wchar_t* labels[]={L"Commands",L"Find files",L"Search web",L"Calculate",L"All prefixes"};
+        int count=w>=600?5:4;
+        for(int i=0;i<count;i++){
+            int x=22+i*(w-44)/count;
+            p.box(x,79,24,21,6,white,.088f);if(i==4)p.glyph(0xE774,x+12,89,15,white);else p.text(badges[i],x,79,24,21,13,accent,true,true);
+            p.text(w<520?(i==0?L"Help":i==1?L"Files":i==2?L"Web":L"Calc"):labels[i],x+29,78,(w-44)/count-30,23,12,dim);
         }
         if(homeRows()){
             p.text(sources[tab],26,109,w-100,27,13,white,false,true);
@@ -604,9 +625,9 @@ void click(int x,int y){
         if(y>=bodyHeight()-53){if(x<width()/2)searchPC();else resultsView::open();return;}
     }else{
         if(home()&&y>=77&&y<=102&&x>=22){
-            int action=(x-22)/((width()-44)/4);
-            if(action<3){query=action==0?L"=":action==1?L"/":L"?";filter();drawPanel();}
-            else{query=L"https://";filter();drawPanel();}
+            int action=(x-22)/((width()-44)/(width()>=600?5:4));
+            query=action==0?L">help":action==1?L"/":action==2?L"?":action==3?L"=":L">prefixes";
+            filter();drawPanel();
             return;
         }
         if(int page=categoryAt(x,y);page>=0){selectPage(page);return;}
@@ -634,6 +655,7 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
     if(ctrl&&vk=='Z'){plusui::undoLast();filter();drawPanel();return;}
     if(!historyOpen&&hub::active){
         if(vk==VK_ESCAPE&&hub::previewing){filter();drawPanel();return;}
+        if(vk==VK_TAB&&!hub::rows.empty()&&hub::rows[selected].title.starts_with(L">")){hub::set(hub::rows[selected].title);return;}
         if(vk==VK_RETURN){hub::execute(selected);return;}
         if(vk==VK_UP||vk==VK_DOWN){hub::move((vk==VK_UP?-1:1)*(hub::grid?hub::columns():1));return;}
         if(hub::grid&&(vk==VK_LEFT||vk==VK_RIGHT||vk==VK_NEXT||vk==VK_PRIOR)){

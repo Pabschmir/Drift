@@ -61,10 +61,11 @@ HWND active=nullptr;
 shelfui::Order shelfOrder;
 bool movingDock=false;
 void reconcileDock(){shelfOrder.reconcile(int(pins.size()),int(folders.size()));}
+int tileSpan(const Item& item){return shelfui::span(item,appearance::gap);}
 float slot(int i){
-    float x=22;
-    for(int j=0;j<i;++j)x+=shelfui::span(items[j]);
-    return x+(items[i].kind==BIN?32:shelfui::span(items[i])*.5f);
+    float x=float(appearance::padding);
+    for(int j=0;j<i;++j)x+=tileSpan(items[j]);
+    return x+(items[i].kind==BIN?32:tileSpan(items[i])*.5f);
 }
 void saveDockOrder(){
     WritePrivateProfileStringW(L"Layout",L"DockOrder",ui::encode(shelfOrder.ids).c_str(),settings.c_str());
@@ -193,7 +194,9 @@ vector<Item> windowList(){
     list.push_back({L"",L"Recycle Bin",nullptr,BIN});return list;
 }
 struct Sprite:Layer{
-    int badge=0,progress=-1;
+    int badge=0,progress=-1,shown=-1,status=0;
+    ULONGLONG changedAt=0;
+    int previous=-1;
     Layer marker;
     float markStart=0,markEnd=0;
     Ptr<IDCompositionScaleTransform> scale;
@@ -209,6 +212,18 @@ Ptr<IDCompositionAnimation> tween(float a,float b,float duration=dockTweenMs/100
     float v=(b-a)/duration;
     check(anim->AddCubic(0,a,3*v,-3*v/duration,v/(duration*duration)));
     check(anim->End(duration,b));return anim;
+}
+// Two segments meet at zero velocity for a small, single overshoot.
+Ptr<IDCompositionAnimation> settle(float start){
+    if(!motion::enabled)return tween(1,1);
+    Ptr<IDCompositionAnimation> animation;check(comp->CreateAnimation(&animation));
+    float crest=1+(1-start)*.09f;
+    float up=motion::scaledDuration(.145f),down=motion::scaledDuration(.075f);
+    float speed=(crest-start)/up;
+    check(animation->AddCubic(0,start,3*speed,-3*speed/up,speed/(up*up)));
+    float k=(1-crest)/(down*down);
+    check(animation->AddCubic(up,crest,0,3*k,-2*k/down));
+    check(animation->End(up+down,1.f));return animation;
 }
 #include "Placement.h"
 void magnify(int idx,bool instant=false){
@@ -268,7 +283,12 @@ void drawMarkers(){
         bool on=items[i].owns(active),many=items[i].windows.size()>1;
         if(items[i].kind==BIN)m.draw(2,26,[](Paint& p){p.box(0,0,1,26,0,white,.25f);},dockFactor());
         else m.draw(10,4,[on,many](Paint& p){
-            if(many){
+            auto c=on?accent:dim;
+            if(appearance::marker==1)p.box(3,0,4,4,2,c);
+            else if(appearance::marker==2)p.box(0,1,10,2,0,c);
+            else if(appearance::marker==3)p.box(0,0,10,4,2,c);
+            else if(appearance::marker==4){p.box(0,0,10,4,2,c,.34f);p.box(2,1,6,2,1,c);}
+            else if(many){
                 for(int x:{0,6})p.box(x,0,4,3,1.5,on?accent:dim);
             }else p.box(on?0:3,0,on?10:4,3,1.5,on?accent:dim);
         },dockFactor());
@@ -296,27 +316,38 @@ int transferPercent(Str title,bool explorer=false){
     int progress=_wtoi(title.c_str()+start);
     return progress<100?progress:-1;
 }
-int transferFor(const Item& it){
+int transferFor(const Item& it,int* status=nullptr){
     if(it.kind!=APP)return -1;
     int result=-1;
     for(auto w:it.windows){
         wchar_t title[512]{},kind[96]{};
         if(!GetWindowTextW(w,title,512))continue;
         GetClassNameW(w,kind,96);
-        result=max(result,transferPercent(title,!wcscmp(kind,L"OperationStatusWindow")));
+        auto percent=transferPercent(title,!wcscmp(kind,L"OperationStatusWindow"));
+        if(percent<0||percent<result)continue;
+        result=percent;
+        if(status)*status=(StrStrIW(title,L"failed")||StrStrIW(title,L"error"))?2:StrStrIW(title,L"paused")?1:0;
     }
     return result;
 }
 void paintAppIcon(Paint& p,const Item& it,int percent){
-    icon(p,it.path,2,2,60,it.hwnd);
+    p.monochrome=appearance::mono;icon(p,it.path,2,2,60,it.hwnd);p.monochrome=false;
+    if(!appearance::progress)percent=-1;
     if(percent==-2){
         p.box(6,51,52,10,5,0x101318,.92f);
-        for(int j=0;j<3;j++)p.box(20+10*j,54,5,4,2,0x5EDAC7);
+        for(int j=0;j<3;j++)p.box(20+10*j,54,5,4,2,0x5EDAC7,!motion::enabled||j==int(GetTickCount64()/220%3)?1.f:.44f);
     }
     if(percent>=0){
         p.box(6,51,52,10,5,0x101318,.92f);
         p.box(10,54,44,4,2,white,.23f);
-        p.box(10,54,max(3.f,percent*.44f),4,2,0x5EDAC7);
+        UINT color=0x5EDAC7;
+        for(auto w:it.windows){
+            wchar_t label[512]{};GetWindowTextW(w,label,512);
+            if(!wcschr(label,L'%'))continue;
+            if(StrStrIW(label,L"paused"))color=0xF7BF68;
+            if(StrStrIW(label,L"failed")||StrStrIW(label,L"error")){color=0xF47986;break;}
+        }
+        p.box(10,54,max(3.f,percent*.44f),4,2,color);
     }
     if(dockBadge(it))paintBadge(p,52,12,17);
 }
@@ -387,9 +418,26 @@ int family(const Item& it){
 }
 void poll();
 }
+void progressFrame(){
+    bool more=false,dirty=false;
+    auto now=GetTickCount64();
+    if(!fullscreen&&IsWindowVisible(dock)&&items.size()==sprites.size())for(size_t i=0;i<items.size();++i){
+        auto& s=sprites[i];auto& it=items[i];
+        if(!s.changedAt)continue;
+        float t=(now-s.changedAt)/motion::scaledDuration(190);
+        if(s.progress==-2)t=0;
+        int value=s.progress<0?s.progress:int(lround(ease(float(s.previous),float(s.progress),t)));
+        if(t>=1||!motion::enabled)s.changedAt=0;else more=true;
+        if(value==s.shown&&value!=-2)continue;
+        s.shown=value;dirty=true;
+        s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it,value);},dockFactor());
+    }
+    if(dirty)check(comp->Commit());
+    if(!more)KillTimer(bar,118);
+}
 void updateActivity(){
 
-    plusui::playingGame=plusui::autoGame&&any_of(items.begin(),items.end(),[](auto& it){
+    plusui::playingGame=(plusui::autoGame||appearance::autoProfile)&&any_of(items.begin(),items.end(),[](auto& it){
         return it.kind==APP&&!it.windows.empty()&&gameApp(it.path);
     });
 
@@ -400,11 +448,23 @@ void updateActivity(){
     if((browsers[0]==1||browsers[1]==1)&&!plusui::gaming())downloads::poll();
     for(size_t i=0;i<items.size();i++){
         auto& s=sprites[i];auto& it=items[i];
-        int next=transferFor(it);
+        int status=0;
+        int next=appearance::progress?transferFor(it,&status):-1;
         int f=downloads::family(it);
-        if(next<0&&f>=0&&browsers[f]==1&&GetTickCount64()<downloads::until[f])next=-2;
-        if(next==s.progress||!s.visual)continue;
-        s.progress=next;changed=true;
+        if(appearance::progress&&next<0&&f>=0&&browsers[f]==1&&GetTickCount64()<downloads::until[f])next=-2;
+        if(!s.visual)continue;
+        if(next==s.progress&&status==s.status){
+            if(next==-2&&motion::enabled&&IsWindowVisible(dock))SetTimer(bar,118,200,nullptr);
+            continue;
+        }
+        s.status=status;
+        if(motion::enabled&&next>=0&&s.progress>=0&&next!=s.progress&&IsWindowVisible(dock)){
+            s.previous=s.shown>=0?s.shown:s.progress;s.progress=next;s.changedAt=GetTickCount64();
+            SetTimer(bar,118,20,nullptr);continue;
+        }
+        s.shown=s.progress=next;changed=true;
+        s.changedAt=next==-2&&motion::enabled?GetTickCount64():0;
+        if(s.changedAt)SetTimer(bar,118,200,nullptr);
         s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it,next);},dockFactor());
     }
     if(changed)check(comp->Commit());
@@ -412,7 +472,7 @@ void updateActivity(){
 void rebuild(bool force=false){
     if(movingDock)return;
     auto list=windowList();
-    if(plusui::openLabels)shelfui::layoutLabels(list,int(dockSpace()/(dpi*opt.dockSize*.01f))-44);
+    if(plusui::openLabels)shelfui::layoutLabels(list,int(dockSpace()/(dpi*opt.dockSize*.01f))-2*appearance::padding-int(list.size())*appearance::gap);
     HWND fg=GetForegroundWindow();
     if(!force&&list==items){
         if(active!=fg){
@@ -429,13 +489,14 @@ void rebuild(bool force=false){
     set<HWND> known;
     for(auto& item:items)for(auto hwnd:item.windows)known.insert(hwnd);
     bool animate=motion::enabled&&!items.empty()&&!test&&!fullscreen;
-    hidePreview();active=fg;items=std::move(list);shelfWidth=44;for(auto& item:items)shelfWidth+=shelfui::span(item);
+    hidePreview();active=fg;items=std::move(list);shelfWidth=2*appearance::padding;for(auto& item:items)shelfWidth+=tileSpan(item);
     dockFit=shelfui::fitDock(4.f,shelfWidth,dockSpace(),dpi);
     shelf.visual->RemoveAllVisuals();sprites.clear();sprites.resize(items.size());
     shelf.draw(shelfWidth,78,shelfBackground,dockFactor());
     for(int i=0;i<(int)items.size();i++){
         auto& s=sprites[i];auto& it=items[i];s.init();s.badge=dockBadge(it);
-        s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it);},dockFactor());
+        s.shown=s.progress=appearance::progress?transferFor(it,&s.status):-1;
+        s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it,s.progress);},dockFactor());
         check(comp->CreateScaleTransform(&s.scale));s.scale->SetCenterX(shelfui::pivot(it)*dpi*dockFactor());s.scale->SetCenterY(64*dpi*dockFactor());
         s.visual->SetTransform(s.scale.Get());s.visual->SetOffsetY(3*dpi*dockFactor());
         check(shelf.visual->AddVisual(s.visual.Get(),TRUE,nullptr));

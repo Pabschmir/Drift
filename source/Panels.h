@@ -1,7 +1,7 @@
 enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE,COUNTDOWN,SPEEDVIEW,QRVIEW,LYRICVIEW,SHELFVIEW,FOCUSVIEW,GAMEVIEW,VISUALVIEW,DEVICEVIEW};
 PanelType panel=NONE;
 namespace studio {void startFocus(int);}
-namespace floating {void open(PanelType);void updatePlayer();bool hasPlayer();}
+namespace floating {void refreshTheme();void open(PanelType);void updatePlayer();bool hasPlayer();}
 int dockWidget=-1;
 constexpr PanelType widgetPanels[]={PLAYER,CALENDAR,MIX,CENTER,INBOX,ENERGY,TRAY,FORECAST,RETICLE};
 static_assert(size(widgetPanels)==size(widgetPins));
@@ -333,7 +333,14 @@ void renderPanel(bool commit){
             }
         }
         if(panel==PREFS)prefsFrame::position(x,y,width,h);
-        else if(companion::opened){
+        else if(dockScreen::secondary&&(dockWidget>=0||panel==TOOLS)){
+            SetWindowPos(pop,HWND_TOPMOST,x,y,px(width),px(h),SWP_NOACTIVATE);
+        }else if(panel==COMMANDS&&dockScreen::secondary&&PtInRect(&dockScreen::other,menuPoint)){
+            auto a=dockArea();
+            auto left=clamp<LONG>(menuPoint.x-px(14),a.left,max(a.left,a.right-px(width)));
+            auto above=menuPoint.y+px(h)>a.bottom?menuPoint.y-px(h):menuPoint.y;
+            SetWindowPos(pop,HWND_TOPMOST,left,max(a.top,above),px(width),px(h),SWP_NOACTIVATE);
+        }else if(companion::opened){
             auto r=companion::popupBounds(width,h);
             SetWindowPos(pop,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
         }else SetWindowPos(pop,HWND_TOPMOST,clamp(x,0,max(0,screenW-px(width))),y,px(width),px(h),SWP_NOACTIVATE);
@@ -384,7 +391,7 @@ void showPanel(PanelType type,int widget){
             pivot=clamp(float(base.left-bounds.left)+sprites[i].x1+dxp(shelfui::pivot(items[i])),0.f,float(px(popWidth)));
         if(dockSide()){pivot=opt.dockEdge==ABE_LEFT?0:px(popWidth);}
         zoomIn->SetCenterX(pivot);zoomIn->SetCenterY(dockSide()?px(popHeight/2):opt.dockEdge==ABE_TOP?0:float(px(popHeight)));
-        auto scale=tween(.86f,1.f,.19f);
+        auto scale=settle(.88f);
         zoomIn->SetScaleX(scale.Get());zoomIn->SetScaleY(scale.Get());
         fly.visual->SetTransform(zoomIn.Get());
         fly.visual->SetOffsetY(tween(float(px(opt.dockEdge==ABE_TOP?-9:9)),0,.18f).Get());
@@ -398,7 +405,7 @@ void showPanel(PanelType type,int widget){
         Ptr<IDCompositionScaleTransform> zoomIn;check(comp->CreateScaleTransform(&zoomIn));
         zoomIn->SetCenterX(panel==START_APPS?fly.width*.5f:(panel==PREFS?prefsWidth():popWidth)*.5f*scale);
         zoomIn->SetCenterY(panel==START_APPS?fly.height*.5f:edge==ABE_BOTTOM?float(fly.height):0.f);
-        auto grow=tween(switching?.99f:.956f,1,.205f);
+        auto grow=settle(switching?.99f:.956f);
         zoomIn->SetScaleX(grow.Get());zoomIn->SetScaleY(grow.Get());fly.visual->SetTransform(zoomIn.Get());
     }
     check(comp->Commit());

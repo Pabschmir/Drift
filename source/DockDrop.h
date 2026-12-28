@@ -98,14 +98,14 @@ void dockDrag(bool finish,bool cancel){
     ScreenToClient(dock,&pt);pt=logicalDock(pt);
     float factor=dpi*dockFactor(),x=pt.x/factor;
     bool inside=pt.y>=0&&pt.y<dxp(78)&&pt.x>=0&&pt.x<dxp(shelfWidth);
-    int at=shelfui::insertion(items,src,x);
+    int at=shelfui::insertion(items,src,x,appearance::padding,appearance::gap);
     bool fixed=items[src].token>=0;
     int firstRunning=0;
     while(firstRunning<int(items.size())&&(items[firstRunning].token>=0||items[firstRunning].kind==DIVIDER))++firstRunning;
     bool transient=!fixed&&x>=slot(firstRunning)-20;
     if(transient){
         at=firstRunning;
-        for(int i=firstRunning;i<int(items.size())-1;++i)if(i!=src&&x>slot(at)+shelfui::span(items[at])*.5f)++at;
+        for(int i=firstRunning;i<int(items.size())-1;++i)if(i!=src&&x>slot(at)+tileSpan(items[at])*.5f)++at;
     }
     int folder=-1;
     if(inside&&items[src].kind==APP&&(GetKeyState(VK_CONTROL)&0x8000))
@@ -114,11 +114,11 @@ void dockDrag(bool finish,bool cancel){
     if(dockPress.moved&&!finish){
         int gap=inside&&folder<0?at:-1;
         if(dockPress.previous!=gap){
-            float left=22;int rank=0;
+            float left=float(appearance::padding);int rank=0;
             for(int i=0;i<int(items.size());++i){
                 if(i==src)continue;
-                if(rank++==gap)left+=shelfui::span(items[src]);
-                float width=shelfui::span(items[i]);
+                if(rank++==gap)left+=tileSpan(items[src]);
+                float width=tileSpan(items[i]);
                 float center=gap<0||items[i].kind==BIN?slot(i):left+width*.5f;
                 glideDock(i,(center-shelfui::pivot(items[i]))*factor);
                 left+=width;

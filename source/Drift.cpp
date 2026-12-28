@@ -109,9 +109,11 @@ struct Paint{
     ID2D1DeviceContext* dc;
     Ptr<ID2D1SolidColorBrush> brush;
     Paint(ID2D1DeviceContext* p):dc(p){check(dc->CreateSolidColorBrush(D2D1::ColorF(0u),&brush));}
-    bool light=false;
+    bool light=false,joined=false,monochrome=false;
+    float surfaceOpacity=1;
     ID2D1Brush* ink(UINT c,float alpha=1){
         if(c==accent)c=appearance::shade(light,appearance::color);
+        else if(appearance::useText&&c==white)c=appearance::legible(appearance::foreground,light);
         else if(light&&(c==white||c==dim||c==night||c==slate||c==0x222222||c==0x191919||c==0x090909))c^=0xffffff;
         brush->SetColor(D2D1::ColorF(c,alpha));return brush.Get();}
     void box(float x,float y,float w,float h,float r,UINT c,float a=1,bool outline=false){
@@ -120,15 +122,23 @@ struct Paint{
         else dc->FillRoundedRectangle(shape,ink(c,a));
     }
     void glass(float x,float y,float w,float h,float r,float opacity){
+        if(joined&&x<=1&&y<=1&&w>=340)return;
+        namespace a=appearance;
+        r=min({a::curve(r),w*.5f,h*.5f});
+        if(a::solid)opacity=opacity>0?1:0;
+        else opacity*=a::coverage*.01f;
+        opacity*=surfaceOpacity;
+        auto base=a::blend(light?0xeef0f3:0x202226,a::base,a::strength);
+        if(r&&a::shadow)box(x,y+1,w,h,r,0,a::shadow*.003f*opacity);
         D2D1_GRADIENT_STOP stops[]={
-            {0,D2D1::ColorF(light?0xfafafau:0x303030u,opacity)},
-            {.54f,D2D1::ColorF(light?0xeeeeeeu:0x242424u,opacity)},
-            {1,D2D1::ColorF(light?0xdcdcdcu:0x101010u,opacity)}};
+            {0,D2D1::ColorF(a::blend(base,0xffffff,a::solid?0:light?22:9),opacity)},
+            {.54f,D2D1::ColorF(base,opacity)},
+            {1,D2D1::ColorF(a::blend(base,0,a::solid?0:light?6:18),opacity)}};
         Ptr<ID2D1GradientStopCollection> colors;Ptr<ID2D1LinearGradientBrush> fade;
         check(dc->CreateGradientStopCollection(stops,3,&colors));
         check(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({x+w*.42f,y},{x+w*.58f,y+h}),colors.Get(),&fade));
         dc->FillRoundedRectangle(D2D1::RoundedRect({x,y,x+w,y+h},r,r),fade.Get());
-        if(r>0)box(x,y,w,h,r,white,.115f*opacity,true);
+        if(r>0)box(x,y,w,h,r,0xffffff,a::edge*.01f*opacity,true);
     }
     void text(const Str& str,float x,float y,float w,float h,float size=13,UINT col=white,bool mid=false,bool bold=false,bool icon=false,bool right=false){
         if(str.empty()||w<=0||h<=0)return;
@@ -170,6 +180,7 @@ struct Paint{
         dc->FillEllipse(D2D1::Ellipse({x,y},1.1f,1.1f),ink(color));
     }
     void glyph(wchar_t c,float x,float y,float size=16,UINT color=white){
+        if(appearance::useIcons&&(color==white||color==dim))color=appearance::legible(appearance::icons,light);
         text(Str(1,c),x-size,y-size,size*2,size*2,size,color,true,false,true);
     }
     void image(HICON ico,float x,float y,float size){

@@ -5,9 +5,70 @@ bool vertical(int edge){return edge==ABE_LEFT||edge==ABE_RIGHT;}
 bool barSide(){return vertical(opt.barEdge);}
 bool dockSide(){return vertical(opt.dockEdge);}
 RECT desktopArea{};
-int dockSpace(){return dockSide()?desktopArea.bottom-desktopArea.top:desktopArea.right-desktopArea.left;}
+namespace dockScreen {
+struct Monitor {Str id;RECT work;bool primary;};
+vector<Monitor> displays;
+Str selected;
+RECT other{};
+bool secondary=false;
+BOOL CALLBACK list(HMONITOR monitor,HDC,LPRECT,LPARAM){
+    MONITORINFOEXW info{};info.cbSize=sizeof(info);
+    if(GetMonitorInfoW(monitor,&info)){
+        Monitor entry{info.szDevice,info.rcWork,bool(info.dwFlags&MONITORINFOF_PRIMARY)};
+        if(entry.primary)displays.insert(displays.begin(),entry);else displays.push_back(entry);
+    }
+    return TRUE;
+}
+void refresh(){
+    if(test)return;
+    displays.clear();secondary=false;
+    EnumDisplayMonitors(nullptr,nullptr,list,0);
+    if(selected.empty()){
+        wchar_t value[64]{};GetPrivateProfileStringW(L"Layout",L"DockDisplay",L"",value,64,settings.c_str());
+        selected=value;
+    }
+    for(auto& d:displays)if(d.id==selected&&!d.primary){
+        secondary=true;other=d.work;
+        if(opt.secondBar){
+            int h=px(30*opt.secondSize*.01f);
+            if(opt.secondEdge==ABE_TOP)other.top+=h;
+            if(opt.secondEdge==ABE_BOTTOM)other.bottom-=h;
+            if(opt.secondEdge==ABE_RIGHT)other.right-=h;
+            if(opt.secondEdge==ABE_LEFT)other.left+=h;
+        }
+    }
+}
+Str name(const Monitor& m){
+    return (m.primary?Str(L"Main"):m.id.substr(min<size_t>(4,m.id.size())))+L" · "+to_wstring(m.work.right-m.work.left)+L" × "+to_wstring(m.work.bottom-m.work.top);
+}
+Str label(){
+    for(auto& m:displays)if(m.id==selected)return name(m);
+    return L"Main display";
+}
+void switchTo(int index){
+    if(test||index<0||index>=int(displays.size()))return;
+    auto store=[](const Str& id,bool save){
+        Str section=L"Dock - "+id;
+        auto value=[&](PCWSTR key,int n,int low,int high){
+            if(save){WritePrivateProfileStringW(section.c_str(),key,to_wstring(n).c_str(),settings.c_str());return n;}
+            return clamp(int(GetPrivateProfileIntW(section.c_str(),key,n,settings.c_str())),low,high);
+        };
+        opt.dockSize=value(L"Size",opt.dockSize,80,150);opt.iconSize=value(L"Icon",opt.iconSize,80,115);
+        opt.dockEdge=value(L"Edge",opt.dockEdge,0,3);autoDock=value(L"Hide",autoDock,0,1);
+        appearance::gap=value(L"Gap",appearance::gap,0,24);appearance::padding=value(L"Padding",appearance::padding,12,64);
+        appearance::hideDelay=value(L"Delay",appearance::hideDelay,80,1600);
+        appearance::sensitivity=value(L"Reveal",appearance::sensitivity,1,12);
+    };
+    store(secondary?selected:displays.front().id,true);
+    selected=displays[index].id;store(selected,false);
+    WritePrivateProfileStringW(L"Layout",L"DockDisplay",selected.c_str(),settings.c_str());
+    refresh();
+}
+}
+RECT dockArea(){return dockScreen::secondary?dockScreen::other:desktopArea;}
+int dockSpace(){auto a=dockArea();return dockSide()?a.bottom-a.top:a.right-a.left;}
 RECT dockBounds(int span){
-    auto a=desktopArea;
+    auto a=dockArea();
     int w=dxp(span),h=dxp(78),gap=dxp(6);
     int u=(dockSide()?a.top:a.left)+(dockSpace()-w)/2;
     if(dockSide()){
@@ -39,7 +100,12 @@ POINT byBar(int along,int w,int h){
     RECT r{};GetWindowRect(bar,&r);return beside(r,opt.barEdge,along,w,h,px(6));
 }
 POINT byDock(int along,int w,int h){
-    RECT r{};GetWindowRect(dock,&r);return beside(r,opt.dockEdge,along,w,h,px(3));
+    RECT r{};GetWindowRect(dock,&r);
+    if(!dockScreen::secondary)return beside(r,opt.dockEdge,along,w,h,px(3));
+    auto a=dockArea();int gap=px(3);
+    int x=dockSide()?(opt.dockEdge==ABE_LEFT?r.right+gap:r.left-w-gap):r.left+along-w/2;
+    int y=dockSide()?r.top+along-h/2:(opt.dockEdge==ABE_TOP?r.bottom+gap:r.top-h-gap);
+    return {clamp<LONG>(x,a.left,max(a.left,a.right-w)),clamp<LONG>(y,a.top,max(a.top,a.bottom-h))};
 }
 void dockSlide(float amount,bool animate){
     bool reverse=opt.dockEdge==ABE_LEFT||opt.dockEdge==ABE_TOP;

@@ -18,10 +18,13 @@ void hint(Button button){
     if(button==CLIMATE){weatherHint();return;}
     int slotId=slotIndex(button);
     if(button>=UTILITY0&&button<BADGE0)text=utility::hint(tiles::Cpu+int(button)-UTILITY0);
+    else if(button==SOUND)text=L"Volume mixer  ·  Scroll for volume";
+    else if(button==TASKVIEW)text=L"Task View  ·  Win + Tab";
+    else if(button==OPTIONS)text=L"Settings  ·  Ctrl + F to search";
+    else if(button==BELL)text=L"Notifications";
     else if(button==NETWORKBUTTON)text=wifi==0?L"Wi-Fi · Off":L"Wi-Fi networks";
     else if(button==RADIOBUTTON)text=bluetooth==0?L"Bluetooth · Off":L"Bluetooth devices";
     else if(button==STOPRECORD)text=L"Stop recording in OBS";
-    else if(button==TASKVIEW)text=desktops::name+L"  ·  Task View";
     else if(button==EJECTDEV)text=L"Safely eject devices";
     else if(button==POWER){
         powerInfo();text=to_wstring(battery.level)+L"%  ·  "+battery.left;

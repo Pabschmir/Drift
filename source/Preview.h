@@ -95,22 +95,25 @@ void drawPreview(){
         RoundRect(dc,px(x),px(y),px(x+w)+1,px(y+h)+1,px(radius*2),px(radius*2));
         SelectObject(dc,pen);SelectObject(dc,old);DeleteObject(brush);
     };
+    bool pale=plusui::isLight(false);
+    auto surface=appearance::surface(pale);
+    auto card=[&](int n){return appearance::nativeColor(appearance::blend(surface,pale?0:0xffffff,n));};
     auto text=[&](const Str& s,int x,int y,int w,int h,bool icon=false,bool center=false,int height=13,COLORREF color=0xFAFAFA){
         HFONT f=CreateFontW(-px(height),0,0,0,icon?FW_NORMAL:FW_MEDIUM,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,icon?L"Segoe Fluent Icons":L"Segoe UI");
-        auto old=SelectObject(dc,f);SetTextColor(dc,color);
+        auto old=SelectObject(dc,f);SetTextColor(dc,pale&&color==0xFAFAFA?0x202020:pale&&color==0xC8C8C8?0x525252:color);
         RECT r{px(x),px(y),px(x+w),px(y+h)};
         DrawTextW(dc,s.c_str(),-1,&r,DT_NOPREFIX|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|(center?DT_CENTER:0));
         SelectObject(dc,old);DeleteObject(f);
     };
-    auto bg=CreateSolidBrush(RGB(76,76,80));FillRect(dc,&area,bg);DeleteObject(bg);
-    box(1,1,g.w-2,g.h-2,13,RGB(27,27,30));
+    auto bg=CreateSolidBrush(card(18));FillRect(dc,&area,bg);DeleteObject(bg);
+    box(1,1,g.w-2,g.h-2,int(appearance::curve(13)),card(0));
     for(int i=0;i<g.count;++i){
         int x=g.x(i),k=g.first()+i,cell=g.cell(i);
         if(k>=int(peek.app.windows.size()))break;
         auto w=peek.app.windows[k];
         wchar_t name[384]{};GetWindowTextW(w,name,int(size(name)));
         bool hot=abs(peek.hot)==i+1,closeHot=peek.hot==-(i+1);
-        box(x,6,cell,g.picture+37,9,hot?RGB(52,52,56):RGB(39,39,43));
+        box(x,6,cell,g.picture+37,9,card(hot?13:6));
         Str caption=name;
         if(caption.empty())caption=peek.app.name;
         else if(cell>=160&&!StrStrIW(caption.c_str(),peek.app.name.c_str()))caption=peek.app.name+L"  ·  "+caption;
@@ -124,7 +127,7 @@ void drawPreview(){
         const wchar_t* symbols[]={L"\uE892",peek.playing?L"\uE769":L"\uE768",L"\uE893"};
         for(int i=0;i<3;++i){
             int x=g.mediaX()+42*i;
-            box(x+2,g.mediaY(),38,31,8,peek.hot==111+i?RGB(83,83,88):RGB(48,48,53));
+            box(x+2,g.mediaY(),38,31,8,card(peek.hot==111+i?20:8));
             text(symbols[i],x,g.mediaY(),42,31,true,true,14);
         }
     }

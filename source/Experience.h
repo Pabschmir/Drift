@@ -2,7 +2,8 @@
 namespace plusui {
 bool quick=true,game=true,snap=true,adaptive=true,updates=true,reduced=false,light[2]{},peek=false;
 bool isLight(bool second){
-    return appearance::theme==appearance::Light||(adaptive&&light[second]);
+    return adaptive?light[second]:appearance::theme==appearance::Light||
+        (appearance::theme>=appearance::Obsidian&&appearance::luma(appearance::base)>=145);
 }
 int speed=100;
 bool autoGame=true,playingGame=false,barLyrics=false,onlineLyrics=false;
@@ -34,7 +35,9 @@ void settingsIO(bool write){
     if(!write){
         wchar_t path[4096]{};
         GetPrivateProfileStringW(L"LocalTools",L"Game",L"",path,4096,settings.c_str());
-        gamePath=path;onlineLyrics=GetPrivateProfileIntW(L"LocalTools",L"LyricsOnline",0,settings.c_str())!=0;
+        gamePath=path;
+        GetPrivateProfileStringW(L"LocalTools",L"ProfileApp",L"",path,4096,settings.c_str());
+        appearance::linkedApp=path;onlineLyrics=GetPrivateProfileIntW(L"LocalTools",L"LyricsOnline",0,settings.c_str())!=0;
     }
     scrollVolume=val(L"ScrollVolume",scrollVolume);
     openLabels=val(L"OpenLabels",openLabels);
@@ -42,10 +45,11 @@ void settingsIO(bool write){
     revealAlerts=val(L"RevealAlerts",revealAlerts);
     reduced=val(L"ReduceMotion",reduced);speed=clamp(val(L"Speed",speed),50,200);
     int legacy=val(L"Adaptive",adaptive);
-    appearance::theme=clamp(val(L"Theme",write?appearance::theme:(legacy?0:1)),0,2);
+    appearance::theme=clamp(val(L"Theme",write?appearance::theme:(legacy?0:1)),0,int(appearance::Custom));
+    appearance::fields(val);appearance::layoutFields(val);
     appearance::color=clamp(val(L"Accent",write?appearance::color:0),0,int(size(appearance::onDark)));
     appearance::custom=clamp(val(L"CustomAccent",appearance::custom),0,0xffffff);
-    adaptive=appearance::theme==appearance::Automatic;
+    adaptive=appearance::theme==appearance::Automatic||appearance::theme==appearance::Crystal;
     updates=val(L"Updates",updates);
 }
 void toggleGame(){

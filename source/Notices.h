@@ -71,9 +71,9 @@ void hideDuplicate(HWND w){
 void banner(const Alert& a,bool demo=false){
     if(test||!toast||(!demo&&(!opt.banners||plusui::quiet()||noticeOpen||fullscreen)))return;
     if(toastMove.captured)return;
-    currentToast=a;
+    appearance::chime();currentToast=a;
     toastSurface.draw(344,96,[&](Paint& p){
-        p.glass(1,1,342,94,18,.93f);
+        p.light=plusui::isLight(false);p.glass(1,1,342,94,18,.93f);
         p.box(15,18,40,40,12,white,.11f);
         if(!paintLogo(p,a.logo,21,24,28))p.glyph(0xEA8F,35,38,20);
         p.text(compact(a.app,27),67,9,220,23,12,dim);

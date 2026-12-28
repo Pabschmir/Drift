@@ -100,6 +100,12 @@ ID2D1Bitmap* iconBitmap(Paint& p,const Art& logo){
 }
 bool paintLogo(Paint& p,const Art& logo,float x,float y,float s){
     auto bmp=iconBitmap(p,logo);if(!bmp)return false;
+    if(p.monochrome){
+        auto old=p.dc->GetAntialiasMode();p.dc->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+        auto rect=D2D1::RectF(x,y,x+s,y+s);
+        p.dc->FillOpacityMask(bmp,p.ink(plusui::isLight(false)?0x282a2e:0xe4e7eb),&rect,nullptr);
+        p.dc->SetAntialiasMode(old);return true;
+    }
     p.dc->DrawBitmap(bmp,D2D1::RectF(x,y,x+s,y+s),1,D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,nullptr,nullptr);return true;
 }
 

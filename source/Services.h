@@ -466,7 +466,7 @@ int syncDockBadges(long long previousArrival=-1){
             ++bounced;
         }
         if(s.badge==n)continue;
-        s.badge=n;s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it);},dockFactor());
+        s.badge=n;s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it,s.progress);},dockFactor());
         changed=true;
     }
     if(changed||bounced)comp->Commit();

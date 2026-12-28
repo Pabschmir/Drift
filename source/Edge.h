@@ -25,8 +25,8 @@ void dockSides(){
         bool v=dockSide();
         SetWindowPos(w,HWND_TOPMOST,v?across:start,v?start:across,v?dxp(50):end-start,v?end-start:dxp(50),SWP_NOACTIVATE|SWP_SHOWWINDOW);
     };
-    side(sideA,dockSide()?desktopArea.top:desktopArea.left,(dockSide()?r.top:r.left)-dxp(15));
-    side(sideB,(dockSide()?r.bottom:r.right)+dxp(15),dockSide()?desktopArea.bottom:desktopArea.right);
+    side(sideA,dockSide()?dockArea().top:dockArea().left,(dockSide()?r.top:r.left)-dxp(15));
+    side(sideB,(dockSide()?r.bottom:r.right)+dxp(15),dockSide()?dockArea().bottom:dockArea().right);
 }
 Str guardName(DWORD pid){return L"Local\\Drift.Shell."+to_wstring(pid);}
 // Only the guard changes secondary taskbar visibility. Remember exactly which
@@ -143,15 +143,16 @@ void loadTaskbarPreference(){
         WritePrivateProfileStringW(L"Layout",L"RestoreTaskbarReplacementOnce",nullptr,settings.c_str());
     retryTaskbar();
 }
+void syncGlass();
 void placeEdge(){
     if(test||!edge)return;
     if(!autoDock||fullscreen){ShowWindow(edge,SW_HIDE);return;}
-    auto a=desktopArea;
-    if(opt.dockEdge==ABE_BOTTOM&&opt.barEdge!=ABE_BOTTOM)a.bottom=screenH;
-    if(opt.dockEdge==ABE_LEFT)a.right=a.left+2;
-    if(opt.dockEdge==ABE_RIGHT)a.left=a.right-2;
-    if(opt.dockEdge==ABE_TOP)a.bottom=a.top+2;
-    if(opt.dockEdge==ABE_BOTTOM)a.top=a.bottom-2;
+    auto a=dockArea();
+    if(!dockScreen::secondary&&opt.dockEdge==ABE_BOTTOM&&opt.barEdge!=ABE_BOTTOM)a.bottom=screenH;
+    if(opt.dockEdge==ABE_LEFT)a.right=a.left+appearance::sensitivity;
+    if(opt.dockEdge==ABE_RIGHT)a.left=a.right-appearance::sensitivity;
+    if(opt.dockEdge==ABE_TOP)a.bottom=a.top+appearance::sensitivity;
+    if(opt.dockEdge==ABE_BOTTOM)a.top=a.bottom-appearance::sensitivity;
     SetWindowPos(edge,HWND_TOPMOST,a.left,a.top,a.right-a.left,a.bottom-a.top,SWP_NOACTIVATE|SWP_SHOWWINDOW);
 }
 void reveal(){
@@ -159,11 +160,11 @@ void reveal(){
     KillTimer(bar,11);
     if(tucked){
         tucked=false;
-        dockSlide(dxp(42),true);comp->Commit();
+        dockSlide(dxp(56),true);comp->Commit();
         auto r=dockBounds(shelfWidth);
         SetWindowPos(dock,HWND_TOPMOST,r.left,r.top,0,0,SWP_NOACTIVATE|SWP_NOSIZE|SWP_SHOWWINDOW);
     }
-    dockSides();SetTimer(bar,10,235,nullptr);
+    dockSides();SetTimer(bar,10,appearance::hideDelay,nullptr);
 }
 void checkEdge(){
     KillTimer(bar,10);
@@ -173,8 +174,8 @@ void checkEdge(){
     bool trigger=PtInRect(&edgeRect,pt);
     ScreenToClient(dock,&pt);pt=logicalDock(pt);
     bool close=pt.y>=0&&pt.y<=dxp(85)&&(sideGesture||(pt.x>=-dxp(15)&&pt.x<=dxp(shelfWidth+15)));
-    if(GetTickCount64()<attention::holdUntil||movingDock||previewOpen()||close||trigger||inMenu||IsWindowVisible(pop)){SetTimer(bar,10,235,nullptr);return;}
-    hidePreview();tucked=true;dockSides();dockSlide(dxp(60),false);
+    if(GetTickCount64()<attention::holdUntil||movingDock||previewOpen()||close||trigger||inMenu||IsWindowVisible(pop)){SetTimer(bar,10,appearance::hideDelay,nullptr);return;}
+    hidePreview();tucked=true;syncGlass();dockSides();dockSlide(dxp(78),false);
     magnify(-1);comp->Commit();SetTimer(bar,11,UINT(ceil(motion::scaledDuration(100)))+10,nullptr);
 }
 void resetEdge(){
@@ -182,5 +183,5 @@ void resetEdge(){
     KillTimer(bar,11);KillTimer(bar,10);
     tucked=false;dockSlide(0,false);comp->Commit();
     if(!fullscreen)ShowWindow(dock,SW_SHOWNOACTIVATE);
-    dockSides();placeEdge();if(autoDock)SetTimer(bar,10,1300,nullptr);
+    syncGlass();dockSides();placeEdge();if(autoDock)SetTimer(bar,10,1300,nullptr);
 }

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.8">Download 0.9.8</a></strong>
+  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.9">Download 0.9.9</a></strong>
   &nbsp; · &nbsp; <a href="#install-or-update">Installation</a>
   &nbsp; · &nbsp; <a href="Quick-guide.md">Quick guide</a>
   &nbsp; · &nbsp; <a href="CONTRIBUTING.md">Build from source</a>
@@ -20,7 +20,16 @@
 
 <p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Preview builds &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
-## New in 0.9.8
+## New in 0.9.9
+
+![The same Focus widget in Obsidian, Sage, Rose, Midnight, Graphite and Lavender](docs/images/themes.png)
+
+- Choose a preset under **Settings → Appearance**, adjust the glass tint or switch to matte, then share your colors as a `.drifttheme` file.
+- Move the dock between displays and customize its spacing, indicators and auto-hide timing. The blur layer now disappears as the dock slides away.
+- Drag a floating widget by its dotted header, resize it from the lower-right corner or double-click the header to collapse it.
+- Type `>prefixes` for search shortcuts, or try `>profile work` and `>profile gaming` to switch desktops. Right-click commands in `>help` to pin favorites.
+
+### Everyday shortcuts
 
 Open Start and type `>help` to browse commands by name or description. Pin a **file shelf**, **focus timer**, **gaming dashboard**, **audio visualizer** or **device hub** above your apps. Select a video in search and press **Space** to play it muted in Quick View. Press **Esc** to return to your results.
 
@@ -28,17 +37,17 @@ Left-click File Explorer on the dock to reuse its window. Middle-click for a new
 
 ## Install or update
 
-Choose **one** installer from the [0.9.8 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.8). Both support Intel and AMD x64 PCs and Windows on ARM64.
+Choose **one** installer from the [0.9.9 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.9). Both support Intel and AMD x64 PCs and Windows on ARM64.
 
 | Download | When to use it |
 | --- | --- |
-| **[Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/tag/v0.9.8)** | Recommended for notification sync. On a standard Windows 11 PC, you can use it without Developer Mode. Read the certificate steps below first. |
-| **[Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.8/Drift-Setup.exe)** | Classic per-user install. Windows may block notification registration without Developer Mode. |
+| **[Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/tag/v0.9.9)** | Recommended for notification sync. On a standard Windows 11 PC, you can use it without Developer Mode. Read the certificate steps below first. |
+| **[Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.9/Drift-Setup.exe)** | Classic per-user install. Windows may block notification registration without Developer Mode. |
 
 > [!IMPORTANT]
-> This preview is self-signed. Before installing the MSIX, [verify the public certificate and follow the one-time administrator steps](https://github.com/Pabschmir/Drift/releases/tag/v0.9.8). Only trust it if you can confirm the fingerprint with the developer. Windows will ask separately before Drift can read notifications from other apps.
+> This preview is self-signed. Before installing the MSIX, [verify the public certificate and follow the one-time administrator steps](https://github.com/Pabschmir/Drift/releases/tag/v0.9.9). Only trust it if you can confirm the fingerprint with the developer. Windows will ask separately before Drift can read notifications from other apps.
 
-For updates, use the same installation method. Before switching methods, back up your notes and settings, quit Drift and uninstall the previous copy. [Verify the download with SHA-256](https://github.com/Pabschmir/Drift/releases/download/v0.9.8/SHA256SUMS.txt).
+For updates, use the same installation method. Before switching methods, back up your notes and settings, quit Drift and uninstall the previous copy. [Verify the download with SHA-256](https://github.com/Pabschmir/Drift/releases/download/v0.9.9/SHA256SUMS.txt).
 
 ## A tour of Drift
 
@@ -67,13 +76,14 @@ Type `>` in Drift Start to browse commands. Open a widget, drag it by its header
 | `>player`, `>calendar`, `>weather` | A standalone player, calendar or forecast |
 | `>xhair` or `>xhair setting` | Toggle the crosshair or customize its shape, position, color and image |
 | `>screenshot` | Your preferred capture app, including ShareX |
+| `>shelf`, `>focus 25m`, `>devices` | Collect files, start a focus session or manage audio and batteries |
 | `>gamemode` | Toggle gaming mode to reduce background activity in full screen |
 
 ### Choose your theme and dock behavior
 
-| Style & motion | Dock & taskbar |
+| Appearance | Dock & taskbar |
 | --- | --- |
-| ![Light theme with a sky accent and bar preview](docs/images/appearance.png) | ![Dark theme with dock sizing, auto-hide, notifications and hover controls](docs/images/dock.png) |
+| ![Appearance controls for glass, tint, edges and color](docs/images/appearance.png) | ![Dark theme with dock sizing, auto-hide, notifications and hover controls](docs/images/dock.png) |
 
 Drag the Settings header to move the window or any edge to resize it. Under **Desktop bar**, choose one of 14 double-click actions. **Show desktop** is the default. Press <kbd>Ctrl</kbd> + <kbd>F</kbd> in Settings to jump to any control. Try **Search position** to move the launcher to the center or a screen edge, or **Show weather in dock** for a compact forecast.
 

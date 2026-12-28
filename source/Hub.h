@@ -18,8 +18,31 @@ void set(Str s){query=s;querySelected=false;filter();drawPanel();}
 void add(Str name,Str detail,function<void()> go={},function<void()> more={},Str path={}){
     rows.push_back({compact(name,160),compact(detail,200),go,more,path});
 }
+// Store canonical names only. Arguments may contain clipboard text or paths.
+vector<Str> starred,used;
+void saveStars(){
+    if(test)return;
+    Str list;for(auto& s:starred)list+=s+L"|";
+    WritePrivateProfileStringW(L"Launcher",L"Stars",list.c_str(),settings.c_str());
+}
+void loadStars(){
+    static bool loaded=false;if(test||loaded)return;loaded=true;
+    wchar_t buf[2048]{};GetPrivateProfileStringW(L"Launcher",L"Stars",L"",buf,2048,settings.c_str());
+    wistringstream input(buf);Str s;
+    while(getline(input,s,L'|'))if(!s.empty())starred.push_back(s);
+}
+bool star(const Str& title){return find(starred.begin(),starred.end(),title)!=starred.end();}
 void execute(int i,bool menu=false){
     if(i<0||i>=int(rows.size()))return;
+    if(grid&&menu&&rows[i].title.starts_with(L">")){
+        auto title=rows[i].title;
+        if(!erase(starred,title))starred.push_back(title);
+        saveStars();set(query);return;
+    }
+    if(!test&&!grid&&!menu&&query.starts_with(L">")&&rows[i].go){
+        auto command=lower(query.substr(0,query.find(L' ')));
+        erase(used,command);used.insert(used.begin(),command);if(used.size()>8)used.pop_back();
+    }
     auto f=menu?rows[i].more:rows[i].go;
     if(f&&!test)f();
 }
@@ -44,11 +67,11 @@ void paint(Paint& p){
             int x=16+(i-scroll)%columns()*cell,y=82+(i-scroll)/columns()*44;
             bool hot=i==over||(keyboardFocus&&i==selected);
             p.box(x+2,y,cell-4,40,10,hot?accent:white,hot?.21f:.055f);
-            p.text(compact(rows[i].title,(cell-22)/7),x+10,y+1,cell-21,20,12,hot?accent:white,false,true);
+            p.text(compact((star(rows[i].title)?Str(L"★ "):Str{})+rows[i].title,(cell-22)/7),x+10,y+1,cell-21,20,12,hot?accent:white,false,true);
             p.text(compact(rows[i].detail,(cell-22)/6),x+10,y+19,cell-21,18,11,dim);
         }
         int y=bodyHeight()-90;
-        p.text(to_wstring(scroll/limit()+1)+L" / "+to_wstring((rows.size()+limit()-1)/limit())+L"    ·    >help filter",48,y,w-96,32,12,dim,true);
+        p.text(to_wstring(scroll/limit()+1)+L" / "+to_wstring((rows.size()+limit()-1)/limit())+(w>=460?L"    ·    >help filter    ·    Right-click to pin":L"    ·    Right-click to pin"),48,y,w-96,32,12,dim,true);
         p.glyph(0xe76b,32,y+16,13,scroll?white:dim);
         p.glyph(0xe76c,w-32,y+16,13,scroll+limit()<int(rows.size())?white:dim);
         return;
@@ -234,21 +257,69 @@ Str world(Str q){
 #include "LauncherCommands.h"
 bool route(){
     reset();if(query.empty())return false;
-    Str q=lower(query);bool explicitCommand=q.front()==L'>';
+    Str q=lower(query);
+    if(q==L">prefixes"){
+        begin();grid=true;
+        for(auto [symbol,label]:vector<pair<Str,Str>>{{L">",L"Commands & widgets"},{L"?",L"Search the web"},{L"/",L"Find files & folders"},{L"=",L"Calculate or convert"},{L"@",L"Open windows"},{L"#",L"Hex to RGB & HSL"},{L":",L"Emoji & symbols"},{L"!",L"Windows settings"},{L"~",L"Clipboard history"},{L"https://",L"Open a website"}})
+            add(symbol,label,[symbol]{set(symbol);});
+        return true;
+    }
+    if(q.front()==L'@'){
+        begin();auto key=q.substr(1);
+        for(auto& item:items)for(auto w:item.windows){
+            wchar_t title[512]{};GetWindowTextW(w,title,512);
+            if(lower(item.name+L" "+title).find(key)!=Str::npos)add(*title?Str(title):item.name,item.name,[w]{hidePanel();if(IsWindow(w))focusDockWindow(w);});
+        }
+        if(rows.empty())add(L"No matching windows",L"Try an app name or window title");
+        return true;
+    }
+    if(q.front()==L'!'){
+        begin();
+        for(auto [key,label]:vector<pair<Str,Str>>{{L"display",L"Display"},{L"sound",L"Sound"},{L"bluetooth",L"Bluetooth"},{L"network-wifi",L"Wi-Fi"},{L"notifications",L"Notifications"},{L"appsfeatures",L"Installed apps"},{L"personalization",L"Personalization"},{L"windowsupdate",L"Windows Update"},{L"powersleep",L"Power and sleep"}})
+            if(lower(label+L" "+key).find(q.substr(1))!=Str::npos)add(label,L"Windows settings",[key]{hidePanel();run(L"ms-settings:"+key);});
+        if(rows.empty())add(L"Open Windows Settings",L"No matching section",[]{hidePanel();run(L"ms-settings:");});
+        return true;
+    }
+    if(q.front()==L':'){begin();emojis(q.substr(1));return true;}
+    if(q.front()==L'~'){begin();clips(q.substr(1));return true;}
+    if(q.front()==L'#'&&(q.size()!=7||q.find_first_not_of(L"0123456789abcdef",1)!=Str::npos)){
+        begin();add(L"Enter six hexadecimal digits",L"Try #77bb88",[ ]{set(L"#77bb88");});return true;
+    }
+    if(q==L">profile"||q.starts_with(L">profile ")){
+        begin();auto key=q.size()>9?q.substr(9):Str{};
+        for(int i=0;i<int(appearance::profileNames.size());++i){
+            auto name=appearance::profileNames[i];
+            if(lower(name).starts_with(key))add(name,i==appearance::current?L"Current desktop":L"Switch desktop profile",[i]{hidePanel();appearance::switchProfile(i);});
+        }
+        if(rows.empty())add(L"No matching profiles",L"Show profiles",[]{set(L">profile");});
+        return true;
+    }
+    bool explicitCommand=q.front()==L'>';
     if(explicitCommand){q.erase(0,1);q.erase(0,q.find_first_not_of(L' '));}
     auto pos=q.find(L' ');Str cmd=q.substr(0,pos),arg=pos==Str::npos?L"":q.substr(pos+1);
     if(explicitCommand&&extraCommands(q))return true;
     bool help=explicitCommand&&(q.empty()||cmd==L"help");
-    if(help){begin();grid=true;q=arg;pos=Str::npos;}
+    if(help){loadStars();begin();grid=true;q=arg;pos=Str::npos;}
     if(explicitCommand&&(q.empty()||pos==Str::npos)){
         for(auto& entry:commands)if(Str(entry.name).starts_with(q)||(help&&lower(entry.description).find(q)!=Str::npos)){
             if(!active)begin();
             add(L">"+Str(entry.example),entry.description,[s=Str(entry.example)]{set(L">"+s);});
         }
-        for(Str s:{L"everything",L"qr",L"emoji",L"keepawake",L"lyrics",L"island",L"timer 10m",L"shutdown 30m",L"cancel",L"gamemode",L"notes",L"converter",L"calendar",L"player",L"weather",L"crosshair",L"xhair",L"screenshot",L"ocr",L"translate",L"power",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
+        for(Str s:{L"prefixes",L"profile",L"everything",L"qr",L"emoji",L"keepawake",L"lyrics",L"island",L"timer 10m",L"shutdown 30m",L"cancel",L"gamemode",L"notes",L"converter",L"calendar",L"player",L"weather",L"crosshair",L"xhair",L"screenshot",L"ocr",L"translate",L"power",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
             if(help?lower(s).find(q)==Str::npos:(!lower(s).starts_with(q)||q==lower(s)||q==L"translate"||q==L"weather"))continue;
             if(!active)begin();
             add(help?L">"+s:s,L"Edit command",[s]{set(L">"+s);});
+        }
+        if(help){
+            auto rank=[](const Str& title){
+                if(star(title))return -1;
+                return int(find(used.begin(),used.end(),title.substr(0,title.find(L' ')))-used.begin());
+            };
+            stable_sort(rows.begin(),rows.end(),[&](const auto& a,const auto& b){return rank(a.title)<rank(b.title);});
+            for(auto& r:rows){
+                if(r.title==L">prefixes")r.detail=L"All search shortcuts";
+                if(r.title==L">profile")r.detail=L"Switch desktop layout";
+            }
         }
         if(help&&rows.empty())add(L"Clear filter",L"No commands found",[]{set(L">help");});
         if(active)return true;
