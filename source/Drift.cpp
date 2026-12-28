@@ -5,6 +5,8 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <fstream>
+#include "qr/quirc.h"
+#include "qr/qrcodegen.hpp"
 #include <sstream>
 #include "WebView2.h"
 #include "BrowserIds.h"

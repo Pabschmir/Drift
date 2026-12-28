@@ -48,7 +48,7 @@ struct Grid {
             }
             int span=cfg.span[id];
             int h=id==Mode?65:id==Brightness?36:id==Night||id==Quiet?40:
-                id==Net||id==Blue?(compact?46:54):id>=Cpu&&id<=Gpu?54:compact?38:44;
+                id==Net||id==Blue?(compact?46:54):id>=Cpu&&id<=Gpu?54:compact?38:span==1?56:44;
             if(col+span>4){y+=rh+8;col=0;rh=0;}
             rh=std::max(rh,h);
             cells.push_back({id,16+col*80,y,80*span-8,h});

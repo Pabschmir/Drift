@@ -13,8 +13,8 @@ foreach($cpu in 'x64','arm64'){
     $stage=New-Item -ItemType Directory -Path "$work/$cpu"
     $exe="Drift-$cpu.exe"
     $version=(Get-Item $exe).VersionInfo.FileVersion
-    if($version -ne '0.9.6.2'){throw "Unexpected version for $cpu"}
-    $manifest=(Get-Content installer/AppxManifest.xml -Raw).Replace('ARCHITECTURE',$cpu).Replace('0.9.6.0',$version)
+    if($version -ne '0.9.7.3'){throw "Unexpected version for $cpu"}
+    $manifest=(Get-Content installer/AppxManifest.xml -Raw).Replace('ARCHITECTURE',$cpu).Replace('0.9.7.0',$version)
     [IO.File]::WriteAllText("$stage/AppxManifest.xml",$manifest)
     Copy-Item $exe "$stage/Drift.exe"
     Copy-Item build/setup/44.png,build/setup/50.png,build/setup/150.png,WebView2-LICENSE.txt,"build/setup/runtimes/win-$cpu/native/WebView2Loader.dll" -Destination $stage.FullName

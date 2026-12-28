@@ -193,7 +193,7 @@ vector<Item> windowList(){
     list.push_back({L"",L"Recycle Bin",nullptr,BIN});return list;
 }
 struct Sprite:Layer{
-    int badge=0;
+    int badge=0,progress=-1;
     Layer marker;
     float markStart=0,markEnd=0;
     Ptr<IDCompositionScaleTransform> scale;
@@ -228,7 +228,7 @@ void magnify(int idx,bool instant=false){
         s.start=ease(s.start,s.goal,k);s.x0=ease(s.x0,s.x1,k);
         s.goal=shelfui::wideTile(items[i])?1.f:items[i].kind==DIVIDER?.5f:(32*opt.iconSize*.01f+extra[i])/64;s.x1=(slot(i)+shift+extra[i]*.5f-shelfui::pivot(items[i]))*dpi*dockFactor();
         s.markStart=ease(s.markStart,s.markEnd,k);
-        s.markEnd=s.x1+(items[i].kind==BIN?6-extra[i]*.5f:27)*dpi*dockFactor();
+        s.markEnd=s.x1+(items[i].kind==BIN?6-extra[i]*.5f:shelfui::pivot(items[i])-5)*dpi*dockFactor();
         if(s.marker.visual){
             if(instant){s.marker.visual->SetOffsetX(s.markEnd);s.markStart=s.markEnd;}
             else s.marker.visual->SetOffsetX(tween(s.markStart,s.markEnd).Get());
@@ -279,10 +279,70 @@ void paintBadge(Paint&,float,float,float);
 void paintDockMusic(Paint&);
 void paintDockWeather(Paint&);
 void refreshDockWeather();
-int tileWidth(const Item& it){return shelfui::mediaTile(it)?144:shelfui::weatherTile(it)?96:64;}
-void paintItem(Paint& p,const Item& it){
+int tileWidth(const Item& it){return it.labelWidth?it.labelWidth:shelfui::mediaTile(it)?144:shelfui::weatherTile(it)?96:64;}
+Str lower(Str);
+int transferPercent(Str title,bool explorer=false){
+    title=lower(title);auto at=title.find(L'%');
+    if(at==Str::npos||!at)return -1;
+    if(!explorer&&title.find(L"download")==Str::npos&&title.find(L"copying")==Str::npos&&
+        title.find(L"transferring")==Str::npos&&title.find(L"upload")==Str::npos&&
+        title.find(L"moving")==Str::npos&&title.find(L"extracting")==Str::npos)return -1;
+    while(at&&title[at-1]==' ')--at;
+    auto start=at;while(start&&iswdigit(title[start-1]))--start;
+    if(start>=2&&(title[start-1]==L'.'||title[start-1]==L',')&&iswdigit(title[start-2])){
+        at=start-1;start=at;while(start&&iswdigit(title[start-1]))--start;
+    }
+    if(start==at||at-start>3)return -1;
+    int progress=_wtoi(title.c_str()+start);
+    return progress<100?progress:-1;
+}
+int transferFor(const Item& it){
+    if(it.kind!=APP)return -1;
+    int result=-1;
+    for(auto w:it.windows){
+        wchar_t title[512]{},kind[96]{};
+        if(!GetWindowTextW(w,title,512))continue;
+        GetClassNameW(w,kind,96);
+        result=max(result,transferPercent(title,!wcscmp(kind,L"OperationStatusWindow")));
+    }
+    return result;
+}
+void paintAppIcon(Paint& p,const Item& it,int percent){
+    icon(p,it.path,2,2,60,it.hwnd);
+    if(percent==-2){
+        p.box(6,51,52,10,5,0x101318,.92f);
+        for(int j=0;j<3;j++)p.box(20+10*j,54,5,4,2,0x5EDAC7);
+    }
+    if(percent>=0){
+        p.box(6,51,52,10,5,0x101318,.92f);
+        p.box(10,54,44,4,2,white,.23f);
+        p.box(10,54,max(3.f,percent*.44f),4,2,0x5EDAC7);
+    }
+    if(dockBadge(it))paintBadge(p,52,12,17);
+}
+void paintItem(Paint& p,const Item& it,int percent=-1){
     if(shelfui::mediaTile(it)){paintDockMusic(p);return;}
     if(shelfui::weatherTile(it)){paintDockWeather(p);return;}
+    if(it.labelWidth){
+        using Matrix=D2D1::Matrix3x2F;
+        Matrix original;p.dc->GetTransform(&original);
+        p.light=plusui::isLight(false);
+        p.box(0,29,it.labelWidth,39,10,white,it.owns(active)?.18f:.083f);
+        if(opt.dockEdge==ABE_TOP||opt.dockEdge==ABE_RIGHT)
+            p.dc->SetTransform(Matrix::Scale(1,-1,{0,48.5f})*original);
+        Str text=it.name;
+        int cap=max(3,(it.labelWidth-47)/7);
+        if(int(text.size())>cap){
+            if(IS_LOW_SURROGATE(text[cap-1]))--cap;
+            text=text.substr(0,cap-1)+L"…";
+        }
+        p.text(text,40,29,it.labelWidth-46,39,12,white,false,true);
+        auto inv=dockMatrix(0);inv.Invert();
+        float k=.44f*opt.iconSize*.01f;
+        p.dc->SetTransform(Matrix::Translation(-32,-32)*Matrix::Scale(k,k)*inv*Matrix::Translation(21,48.5f)*original);
+        paintAppIcon(p,it,percent);
+        p.dc->SetTransform(original);return;
+    }
     if(it.kind!=DIVIDER&&opt.dockEdge!=ABE_BOTTOM){
         auto inv=dockMatrix(64);inv.Invert();
         D2D1::Matrix3x2F original;p.dc->GetTransform(&original);
@@ -300,15 +360,70 @@ void paintItem(Paint& p,const Item& it){
             }else if(it.kind==BIN){
                 binIcon(p,binFull);
             }else{
-                icon(p,it.path,2,2,60,it.hwnd);
-                if(dockBadge(it))paintBadge(p,52,12,17);
+                paintAppIcon(p,it,percent);
             }
+}
+bool gameApp(const Str& path){
+    auto s=lower(path);
+    if(!plusui::gamePath.empty()&&s==lower(plusui::gamePath))return true;
+    if(!s.ends_with(L".exe")||s.ends_with(L"launcher.exe")||s.ends_with(L"crashreportclient.exe"))return false;
+    return s.find(L"\\steamapps\\common\\")!=Str::npos||s.find(L"\\xboxgames\\")!=Str::npos||
+        s.find(L"\\epic games\\")!=Str::npos||s.find(L"\\gog galaxy\\games\\")!=Str::npos||
+        s.ends_with(L"-win64-shipping.exe")||s.ends_with(L"\\robloxplayerbeta.exe");
+}
+namespace downloads {
+// Browsers don't expose a common byte total. Show activity only while
+// a partial file is growing and just one matching browser is open.
+struct Sample{uint64_t bytes=0;int count=0;};
+array<Sample,2> prior{};
+array<ULONGLONG,2> until{};
+bool pending=false;
+int family(const Item& it){
+    if(it.windows.empty())return -1;
+    auto app=shelfui::mediaToken(it.path);
+    if(app==L"firefox"||app==L"zen")return 0;
+    if(app==L"msedge"||app==L"chrome"||app==L"brave"||app==L"vivaldi")return 1;
+    return -1;
+}
+void poll();
+}
+void updateActivity(){
+
+    plusui::playingGame=plusui::autoGame&&any_of(items.begin(),items.end(),[](auto& it){
+        return it.kind==APP&&!it.windows.empty()&&gameApp(it.path);
+    });
+
+    if(fullscreen||test||sprites.size()!=items.size())return;
+    bool changed=false;
+    array<int,2> browsers{};
+    for(auto& it:items){int f=downloads::family(it);if(f>=0)browsers[f]++;}
+    if((browsers[0]==1||browsers[1]==1)&&!plusui::gaming())downloads::poll();
+    for(size_t i=0;i<items.size();i++){
+        auto& s=sprites[i];auto& it=items[i];
+        int next=transferFor(it);
+        int f=downloads::family(it);
+        if(next<0&&f>=0&&browsers[f]==1&&GetTickCount64()<downloads::until[f])next=-2;
+        if(next==s.progress||!s.visual)continue;
+        s.progress=next;changed=true;
+        s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it,next);},dockFactor());
+    }
+    if(changed)check(comp->Commit());
 }
 void rebuild(bool force=false){
     if(movingDock)return;
-    auto list=windowList();HWND fg=GetForegroundWindow();
+    auto list=windowList();
+    if(plusui::openLabels)shelfui::layoutLabels(list,int(dockSpace()/(dpi*opt.dockSize*.01f))-44);
+    HWND fg=GetForegroundWindow();
     if(!force&&list==items){
-        if(active!=fg){active=fg;drawMarkers();comp->Commit();}
+        if(active!=fg){
+            auto old=active;active=fg;
+            for(size_t i=0;i<items.size();i++){
+                auto& it=items[i];auto& s=sprites[i];
+                if(it.labelWidth&&(it.owns(old)||it.owns(fg)))
+                    s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it,s.progress);},dockFactor());
+            }
+            drawMarkers();comp->Commit();
+        }
         return;
     }
     set<HWND> known;
@@ -321,7 +436,7 @@ void rebuild(bool force=false){
     for(int i=0;i<(int)items.size();i++){
         auto& s=sprites[i];auto& it=items[i];s.init();s.badge=dockBadge(it);
         s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it);},dockFactor());
-        check(comp->CreateScaleTransform(&s.scale));s.scale->SetCenterX(32*dpi*dockFactor());s.scale->SetCenterY(64*dpi*dockFactor());
+        check(comp->CreateScaleTransform(&s.scale));s.scale->SetCenterX(shelfui::pivot(it)*dpi*dockFactor());s.scale->SetCenterY(64*dpi*dockFactor());
         s.visual->SetTransform(s.scale.Get());s.visual->SetOffsetY(3*dpi*dockFactor());
         check(shelf.visual->AddVisual(s.visual.Get(),TRUE,nullptr));
         if(it.hwnd||it.kind==BIN){

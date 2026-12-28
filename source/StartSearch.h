@@ -10,8 +10,15 @@ Str normalizedUnit(Str s){
         {L"pounds",L"lb"},{L"pound",L"lb"},{L"lbs",L"lb"},{L"kgs",L"kg"},{L"kilograms",L"kg"},{L"grams",L"g"},
         {L"litres",L"l"},{L"liters",L"l"},{L"gallons",L"usgal"},{L"gal",L"usgal"},{L"kph",L"km/h"},
         {L"kmh",L"km/h"},{L"m2",L"m²"},{L"ft2",L"ft²"},{L"sqft",L"ft²"},{L"sqm",L"m²"},
+        {L"swedishcrown",L"sek"},{L"swedishcrowns",L"sek"},{L"swedishkronor",L"sek"},{L"kronor",L"sek"},
+        {L"norwegiankroner",L"nok"},{L"danishkroner",L"dkk"},{L"icelandickrona",L"isk"},
+        {L"dollars",L"usd"},{L"euros",L"eur"},{L"yen",L"jpy"},{L"rupiah",L"idr"},
         {L"£",L"gbp"},{L"$",L"usd"},{L"€",L"eur"},{L"rp",L"idr"}
     };
+    if(s.size()>3)for(auto u:units::groups.back()){
+        Str name=lower(u.description);erase_if(name,[](auto c){return iswspace(c);});
+        if(s==name||s==name+L"s")return lower(u.name);
+    }
     auto it=aliases.find(s);return it==aliases.end()?s:it->second;
 }
 Str convertQuery(Str s,bool request=true){

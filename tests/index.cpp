@@ -37,7 +37,10 @@ int wmain(){
     auto& v=volumes[root[0]-L'A'];
     v.serial=serial;v.checked=v.touched=GetTickCount64();v.pending.push_back(path);
     scanVolume(root,FileQuery(L"*.h !bar"),1,nullptr);
-    assert(!looking&&files.size()>12&&v.catalog.size()==1);
+    assert(!looking&&files.size()>12&&v.pending.empty());
+    // The QR library also exercises cached lookup in nested source directories.
+    assert(count_if(v.catalog.begin(),v.catalog.end(),[&](auto& d){return d.path==path;})==1);
+    assert(any_of(files.begin(),files.end(),[](auto& file){return file.name==L"quirc.h";}));
     auto count=files.size();
     files.clear();
     scanVolume(root,FileQuery(L"query ext:h"),1,nullptr);

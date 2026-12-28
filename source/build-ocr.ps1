@@ -54,7 +54,9 @@ if($LASTEXITCODE){throw 'Building OCR failed'}
 if($LASTEXITCODE){throw 'Building OCR failed'}
 & "$cc-windres.exe" -DDRIFT_LOCAL_OCR -I "$root\source" -I . "$root\source\Drift.rc" -O coff -o "$arch.res.o"
 if($LASTEXITCODE){throw 'Resource build failed'}
-& "$cc-clang++.exe" "--target=$cpu-w64-mingw32" -std=c++20 -fms-extensions -isystem "$Cache\gen" "-ffile-prefix-map=$cache=Drift-build" "-ffile-prefix-map=$root=Drift" -DDRIFT_LOCAL_OCR -isystem tesseract-5.5.0/include -isystem "public-$arch/include" -O2 -DUNICODE -D_UNICODE -static -municode -mwindows -s "$root\source\Drift.cpp" "$arch.res.o" -o "Drift-$arch.exe" "public-$arch/libtesseract55.a" "libs-$arch/lib/libleptonica.a" -ldcomp -ld3d11 -ld2d1 -ldwrite -ldxgi -ldwmapi -lwindowscodecs -lole32 -luuid -lshell32 -lcomdlg32 -lshlwapi -luser32 -lgdi32 -loleaut32 -lruntimeobject -ladvapi32 -lpropsys -lwlanapi -liphlpapi -lpdh -lwinhttp -lsetupapi -lcfgmgr32 -lpsapi -lws2_32
+& "$cc-clang.exe" -O2 -c "$root\source\qr\scanner.c" -o "$arch.qr.o"
+if($LASTEXITCODE){throw "QR scanner build failed"}
+& "$cc-clang++.exe" "--target=$cpu-w64-mingw32" -std=c++20 -fms-extensions -isystem "$Cache\gen" "-ffile-prefix-map=$cache=Drift-build" "-ffile-prefix-map=$root=Drift" -DDRIFT_LOCAL_OCR -isystem tesseract-5.5.0/include -isystem "public-$arch/include" -O2 -DUNICODE -D_UNICODE -static -municode -mwindows -s "$root\source\Drift.cpp" "$root\source\qr\qrcodegen.cpp" "$arch.qr.o" "$arch.res.o" -o "Drift-$arch.exe" "public-$arch/libtesseract55.a" "libs-$arch/lib/libleptonica.a" -ldcomp -ld3d11 -ld2d1 -ldwrite -ldxgi -ldwmapi -lwindowscodecs -lole32 -luuid -lshell32 -lcomdlg32 -lshlwapi -luser32 -lgdi32 -loleaut32 -lruntimeobject -ladvapi32 -lpropsys -lwlanapi -liphlpapi -lpdh -lwinhttp -lsetupapi -lcfgmgr32 -lpsapi -lws2_32
 if($LASTEXITCODE){throw 'Drift build failed'}
 if($arch -eq 'x64'){
     $check=Start-Process -FilePath "$PWD\Drift-x64.exe" -WorkingDirectory $PWD -ArgumentList '--test' -Wait -PassThru -WindowStyle Hidden

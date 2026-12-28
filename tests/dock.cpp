@@ -22,6 +22,14 @@ using Art=shared_ptr<Pixels>;
 #include "../source/JumpModel.h"
 int main(){
     int a,b,c;
+    assert(shelfui::volumeGesture(true,false,false)&&!shelfui::volumeGesture(true,false,true));
+    assert(!shelfui::volumeGesture(false,false,false)&&shelfui::volumeGesture(false,true,false));
+    vector<Item> tiles{{L"explorer.exe",L"File Explorer",&a},{L"closed.exe",L"Closed"},{L"drift:weather",L"Weather"}};
+    shelfui::layoutLabels(tiles,500);
+    assert(tiles[0].labelWidth>90&&tiles[1].labelWidth==0&&tiles[2].labelWidth==0);
+    assert(shelfui::pivot(tiles[0])*2+4==shelfui::span(tiles[0]));
+    shelfui::layoutLabels(tiles,180);
+    assert(!tiles[0].labelWidth);
     Str spotify=LR"(C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.314.3042.0_x64__zpdnekdrzrea0\Spotify.exe)";
     assert(dockTarget(spotify)==spotifyTarget&&dockKey(spotifyTarget)==spotifyTarget&&dockName(spotifyTarget)==L"Spotify");
     assert(dockTarget(L"Spotify.exe")==L"Spotify.exe");

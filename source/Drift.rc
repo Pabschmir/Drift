@@ -1,12 +1,16 @@
 #include <winver.h>
 101 ICON "Drift.ico"
+116 RCDATA "Emoji.tsv"
+117 RCDATA "Emoji-LICENSE.txt"
+118 RCDATA "qr/LICENSE"
+119 RCDATA "qr/Nayuki-LICENSE.txt"
 #ifdef DRIFT_LOCAL_OCR
 114 RCDATA "eng.traineddata"
 115 RCDATA "Third-party notices.txt"
 #endif
 1 VERSIONINFO
- FILEVERSION 0,9,6,2
- PRODUCTVERSION 0,9,6,0
+ FILEVERSION 0,9,7,3
+ PRODUCTVERSION 0,9,7,0
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
  FILEFLAGS VS_FF_PRERELEASE
  FILEOS VOS_NT_WINDOWS32
@@ -18,10 +22,10 @@
         BLOCK "040904b0"
         BEGIN
            VALUE "FileDescription", "Drift desktop preview"
-           VALUE "FileVersion", "0.9.6.2"
+           VALUE "FileVersion", "0.9.7.3"
            VALUE "InternalName", "Drift"
            VALUE "ProductName", "Drift"
-           VALUE "ProductVersion", "0.9.6"
+           VALUE "ProductVersion", "0.9.7"
         END
     END
     BLOCK "VarFileInfo"

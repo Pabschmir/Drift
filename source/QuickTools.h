@@ -28,7 +28,7 @@ void update(){
     HDC dc=GetDC(nullptr);sample=GetPixel(dc,pt.x,pt.y);ReleaseDC(nullptr,dc);
     auto rgb=RGB(GetBValue(sample),GetGValue(sample),GetRValue(sample));
     tooltip.draw(176,74,[&](Paint& p){
-        p.box(1,1,174,72,12,night);p.box(1,1,174,72,12,white,.25f,true);
+        p.glass(1,1,174,72,12,.93f);
         p.box(13,12,35,35,8,rgb);p.box(13,12,35,35,8,white,.28f,true);
         p.text(sample==CLR_INVALID?L"Unavailable":hex(sample),59,7,114,42,17,white,false,true);
         p.text(L"Click to copy   ·   Esc to exit",3,47,170,21,11,dim,true);
@@ -57,32 +57,38 @@ void start(){
 }
 }
 namespace powerMenu {
-constexpr const wchar_t* labels[]={L"Lock",L"Sleep",L"Restart",L"Shut down"};
-constexpr wchar_t icons[]={0xE72E,0xE708,0xE777,0xE7E8};
+constexpr const wchar_t* labels[]={L"Lock",L"Sleep",L"Restart",L"Shut down",L"Sign out"};
+constexpr wchar_t icons[]={0xE72E,0xE708,0xE777,0xE7E8,0xE8AC};
+constexpr int order[]={1,2,3,0,4};
+int topAt(int i){return 12+41*i+(i>=3?10:0);}
 void paint(Paint& p){
-    p.text(L"Power",20,7,210,38,18,white,false,true);p.glyph(0xE711,315,26,13,dim);
-    for(int i=0;i<4;i++){
-        int y=53+i*46;
-        p.box(14,y,316,41,10,white,.075f+.08f*motion::hover(i,14,y,316,41));
-        p.glyph(icons[i],37,y+20,16,i==3?0xff9999:white);
-        p.text(labels[i],60,y,240,41,14,white,false,true);
+    p.box(18,138,308,1,0,white,.11f);
+    for(int n=0;n<5;n++){
+        int y=topAt(n),i=order[n];
+        p.box(9,y,326,39,11,white,.095f*motion::hover(i,9,y,326,39));
+        if(i==4){
+            p.box(26,y+13,1.5,14,1,white);
+            for(int edge:{13,26})p.box(26,y+edge,9,1.5,1,white);
+            p.box(32,y+19,11,1.5,1,white);
+            for(float d:{-1.f,1.f})p.dc->DrawLine({43.f,y+19.75f},{39.f,y+19.75f+d*4},p.ink(white),1.5f);
+        }else p.glyph(icons[i],34,y+20,16,white);
+        p.text(labels[i],56,y,240,39,14,white);
     }
 }
 void execute(int i);
 void click(int x,int y){
-    if(test)return;
-    if(y<48&&x>287){hidePanel();return;}
-    if(x<14||x>=330||y<53||y>=237||(y-53)%46>=41)return;
-    execute((y-53)/46);
+    if(test||x<9||x>=335)return;
+    for(int n=0;n<5;n++)if(y>=topAt(n)&&y<topAt(n)+39){execute(order[n]);return;}
 }
 void execute(int i){
-    if(test||i<0||i>3)return;
+    if(test||i<0||i>4)return;
     hidePanel();
     if(!i){LockWorkStation();return;}
-    Str question=Str(labels[i])+L" this PC now?"+(i>=2?L" Save your work first.":L"");
+    Str question=i==4?L"Sign out now? Save your work first.":Str(labels[i])+L" this PC now?"+(i>=2?L" Save your work first.":L"");
     if(MessageBoxW(bar,question.c_str(),L"Drift",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
     bool ok=false;
-    if(i==1){
+    if(i==4)ok=ExitWindowsEx(EWX_LOGOFF,0)!=FALSE;
+    else if(i==1){
         auto lib=LoadLibraryExW(L"powrprof.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
         if(lib){
             auto sleep=(BOOLEAN(WINAPI*)(BOOLEAN,BOOLEAN,BOOLEAN))GetProcAddress(lib,"SetSuspendState");

@@ -124,7 +124,20 @@ Str hint(int id){
 
 #include "QuickPads.h"
 namespace scan {
-bool pin=false;
+bool pin=false,qrScan=false;
+Str decodeQR(const vector<uint8_t>& bgra,int width,int height){
+    unique_ptr<quirc,decltype(&quirc_destroy)> q(quirc_new(),quirc_destroy);
+    if(!q||quirc_resize(q.get(),width,height)<0)return {};
+    auto mono=quirc_begin(q.get(),nullptr,nullptr);
+    for(int i=0;i<width*height;i++)mono[i]=(bgra[4*i]*29+bgra[4*i+1]*150+bgra[4*i+2]*77)>>8;
+    quirc_end(q.get());
+    for(int i=0;i<quirc_count(q.get());i++){
+        quirc_code code{};quirc_data data{};quirc_extract(q.get(),i,&code);
+        if(quirc_decode(&code,&data)){quirc_flip(&code);if(quirc_decode(&code,&data))continue;}
+        return utf16(string((char*)data.payload,data.payload_len));
+    }
+    return {};
+}
 POINT start{},last{};bool dragging=false;
 RECT area(){
     return {min(start.x,last.x),min(start.y,last.y),max(start.x,last.x),max(start.y,last.y)};
@@ -195,6 +208,18 @@ void capture(RECT r){
     }
     SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);ReleaseDC(nullptr,screen);
     if(data->empty()){tell(L"Could not capture this area.");return;}
+    if(qrScan){
+        background([data,width,height,to=bar]{
+            Str text;try{text=decodeQR(*data,width,height);}catch(...){}
+            post(to,[text]{if(text.empty())tell(L"No readable QR code. Select the entire code and a small margin.");else{
+                pad::open(Ocr,text);auto& result=pad::ocr;
+                if(result.win){
+                    SetWindowTextW(result.win,L"QR result");SetWindowTextW(GetDlgItem(result.win,16),L"QR result");
+                    result.info(L"Scanned locally");
+                }
+            }});
+        });return;
+    }
     if(pin){plusui::capturePin(data,width,height);return;}
     background([data,width,height,to=bar]{
         Str text;
@@ -223,7 +248,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         }else{
             POINT tip{};GetCursorPos(&tip);ScreenToClient(w,&tip);
             SetTextColor(dc,RGB(255,255,255));SetBkMode(dc,TRANSPARENT);SelectObject(dc,pad::font?pad::font:GetStockObject(DEFAULT_GUI_FONT));
-            Str hint=L"Drag to read text  ·  Esc to cancel";
+            Str hint=qrScan?L"Drag around a QR code  ·  Esc to cancel":L"Drag to read text  ·  Esc to cancel";
             RECT bounds{};GetClientRect(w,&bounds);
             TextOutW(dc,max(0L,min(tip.x-90,bounds.right-px(250))),max(0L,min(tip.y+24,bounds.bottom-px(35))),hint.c_str(),int(hint.size()));
         }
@@ -231,7 +256,8 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     }
     return DefWindowProcW(w,msg,wp,lp);
 }
-void begin(bool sticky=false){
+void begin(bool sticky=false,bool qr=false){
+    qrScan=qr;
     pin=sticky;
     auto inst=GetModuleHandle(nullptr);dragging=false;
     WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.lpszClassName=L"Drift.ScreenOCR";wc.hInstance=inst;

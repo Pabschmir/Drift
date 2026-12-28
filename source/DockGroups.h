@@ -10,6 +10,7 @@ struct Item {
     Str key;
     vector<HWND> windows;
     int token=-1; // Fixed shelf order reference. Running apps and automatic dividers have none.
+    int labelWidth=0; // Whole tile width before the inter-item gap.
     bool owns(HWND w)const{return w&&(w==hwnd||find(windows.begin(),windows.end(),w)!=windows.end());}
     bool operator==(const Item&)const=default;
 };

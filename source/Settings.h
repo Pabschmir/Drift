@@ -1,25 +1,38 @@
-constexpr int prefsWidth=658;
+#include "Bindings.h"
+#include "DoubleClick.h"
+int prefsW=0,prefsH=0;
+bool adjustingPrefs=false;
+constexpr int maxPrefsHeight=2160;
+int prefsExtra(){return prefsW?prefsW-658:clamp(int(screenW/dpi)-690,0,150);}
+int prefsWidth(){return 658+prefsExtra();}
+struct SettingsOffset{
+    Paint& p;D2D1::Matrix3x2F original;
+    SettingsOffset(Paint& p,int dx):p(p){
+        p.dc->GetTransform(&original);
+        p.dc->SetTransform(D2D1::Matrix3x2F::Translation(float(dx),0)*original);
+    }
+    ~SettingsOffset(){p.dc->SetTransform(original);}
+};
 int page=0,pageScroll=0,settingsHover=-1;
 int settingsRoom();
-constexpr int maxPrefsHeight=742;
-int prefsHeight(){return clamp(settingsRoom(),380,maxPrefsHeight);}
-constexpr int rowTop=82, rowPitch=44, rowHeight=41;
+int prefsHeight(){return prefsH?prefsH:clamp(settingsRoom(),380,852);}
+constexpr int rowTop=92, rowPitch=58, rowHeight=51;
 int pageRows(){return max(1,(prefsHeight()-rowTop-33)/rowPitch);}
 int settingsRowAt(int x,int y){
-    if(x<201||x>=636||y<rowTop)return -1;
+    if(x<201||x>=636+prefsExtra()||y<rowTop)return -1;
     int offset=y-rowTop;
     if(offset%rowPitch>=rowHeight)return -1;
     int index=offset/rowPitch;
     return index<pageRows()?index:-1;
 }
-const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"Codex usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates",L"Style & motion"};
-const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.6   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it."};
-constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895,0xE790};
-constexpr int navOrder[]={0,5,10,15,1,2,13,3,4,6,7,8,9,11,12,14};
+const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"Codex usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates",L"Style & motion",L"Keybinds"};
+const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.7   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it."};
+constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895,0xE790,0xE765};
+constexpr int navOrder[]={0,5,8,14,15,1,2,10,13,11,16,12,4,3,6,7,9};
 struct NavGroup{int first;const wchar_t* label;};
-constexpr NavGroup groupsNav[]={{0,L"SYSTEM"},{3,L"APPEARANCE"},{4,L"DESKTOP"},
-    {7,L"WIDGETS"},{13,L"PRODUCTIVITY"},{15,L"ABOUT"}};
-enum PreferenceId {ThemeChoice=85, AccentChoice=204, ResetStyle, DockAlerts, RevealAlerts, RecentChanges, SearchPlacement, CaptureApp, WeatherDock, OpenNotes, OpenConverter};
+constexpr NavGroup groupsNav[]={{0,L"SYSTEM"},{4,L"DESKTOP & STYLE"},
+    {9,L"SEARCH & TOOLS"},{12,L"WIDGETS"}};
+enum PreferenceId {ThemeChoice=85, AccentChoice=204, ResetStyle, DockAlerts, RevealAlerts, RecentChanges, SearchPlacement, CaptureApp, WeatherDock, OpenNotes, OpenConverter, AutoGaming, GameExe, IslandMode, BarLyrics, OnlineLyrics, DoubleAction, DoubleDetail, ScrollVolume, OpenLabels};
 bool placeDockPin(const Str&,int);
 void completeDockEdit();
 constexpr int pageCount=int(size(navOrder));
@@ -61,13 +74,27 @@ void buildRows(){
     auto toggle=[](int id,Str k,bool flag){rows.push_back({id,k,L"",true,flag});};
     auto sizeVal=[](int i){return to_wstring(i)+L"%";};
     auto& widgets=page==1&&editingSecond?opt.secondWidgets:opt.widgets;
-    if(page==0){
+    auto gesture=[&]{
+        using namespace doubleClick;
+        row(DoubleAction,L"Double-click action",names[action]);
+        if(action==Switch)row(DoubleDetail,L"Desktop direction",directions[direction]);
+        if(action==Open)row(DoubleDetail,L"App, path or URL",target);
+        if(action==Shortcut)row(DoubleDetail,L"Keyboard shortcut",shortcut);
+    };
+    if(page==16){
+        for(int i=0;i<int(bindings::actions.size());i++)row(bindings::first+i,bindings::actions[i],bindings::label(i));
+        row(0,L"Quit Drift",L"Ctrl + Alt + Shift + D");
+    }else if(page==0){
         toggle(7,L"Launch at sign-in",atLogin);
+        toggle(AutoGaming,L"Detect games automatically",plusui::autoGame);
+        if(plusui::autoGame&&plusui::playingGame)row(0,L"Gaming mode",L"Game detected");
+        if(plusui::autoGame)row(GameExe,L"Additional game",plusui::gamePath.empty()?L"Choose EXE…":PathFindFileNameW(plusui::gamePath.c_str()));
         toggle(84,L"Gaming mode in full screen",plusui::game);
         row(RecentChanges,L"Recently changed",changes.empty()?L"No changes yet":to_wstring(changes.size())+L" this session");
         row(92,L"Undo last removal",plusui::undo.empty()?L"Nothing to undo":L"Restore");
         row(13,L"Exit Drift",L"Ctrl + Alt + Shift + D");
     }else if(page==15){
+        row(IslandMode,L"Bar style",plusui::barStyles[plusui::island]);
         row(ThemeChoice,L"Glass theme",appearance::themes[appearance::theme]);
         row(AccentChoice,L"Accent color",appearance::names[appearance::color]);
         row(4,L"Bar and dock opacity",sizeVal(opt.opacity));
@@ -112,6 +139,8 @@ void buildRows(){
         toggle(98,L"Open Explorer in a new window",plusui::explorerNew);
         toggle(10,L"Replace Windows taskbar",wantTaskbar);
         toggle(8,L"Auto-hide dock",autoDock);
+        toggle(OpenLabels,L"Show labels for open apps",plusui::openLabels);
+        toggle(ScrollVolume,L"Scroll to adjust app volume",plusui::scrollVolume);
         toggle(DockAlerts,L"Bounce on new notifications",plusui::dockAlerts);
         if(plusui::dockAlerts){
             toggle(RevealAlerts,L"Reveal dock for notifications",plusui::revealAlerts);
@@ -119,7 +148,8 @@ void buildRows(){
         if(!replaceBar)toggle(57,L"Lower dock to work area edge",lowDock);
         row(2,L"Dock size",sizeVal(opt.dockSize));row(3,L"Icon size",sizeVal(opt.iconSize));
         row(5,L"Hover magnification",sizeVal(zoom));toggle(6,L"Window previews",opt.previews);
-        toggle(9,L"Double-click for desktop",sideGesture);
+        gesture();
+        toggle(9,L"Double-click beside the dock",sideGesture);
     }else if(page==10){
         toggle(14,L"Open Windows tray directly",opt.nativeTray);
         if(!opt.nativeTray)row(55,L"Tray layout",opt.fullTray?L"Show all":L"Compact • scroll");
@@ -131,6 +161,7 @@ void buildRows(){
         row(61,L"Bar position",edgeLabels[editingSecond?opt.secondEdge:opt.barEdge]);
         if(editingSecond)row(65,L"Second bar size",sizeVal(opt.secondSize));
         else row(1,L"Main bar size",sizeVal(opt.barSize));
+        gesture();
         toggle(67,L"Show seconds",editingSecond?opt.secondSeconds:opt.seconds);
         for(int i:widgets.order)row(100+i,ui::labels[i],zoneLabel(widgets.zone[i]));
         row(15,L"Restore widget layout",L"Reset");
@@ -147,6 +178,8 @@ void buildRows(){
     }else if(page==4){
         toggle(33,L"Show player on bar",widgets.zone[ui::Music]!=0);
         toggle(34,L"Show artwork",opt.cover);
+        toggle(BarLyrics,L"Lyrics on music widget",plusui::barLyrics);
+        toggle(OnlineLyrics,L"Look up lyrics on LRCLIB",plusui::onlineLyrics);
         row(35,L"Preferred player",sessionName(opt.player));
         row(36,L"Refresh players",to_wstring(players.size())+L" available");
         row(0,L"Now playing",track.title.empty()?L"Idle":track.title);
@@ -205,13 +238,18 @@ void findSettings(){
         for(int i=0;i<int(rows.size());i++){
             auto& r=rows[i];
             Str haystack=lower(r.title);
+            if(r.id==DoubleAction)haystack+=L" double click gesture desktop icons media next previous play pause mute start task manager virtual key press shortcut taskbar alignment auto-hide url win tab";
             if(r.id==83)haystack+=L" preview files";
             if(r.id==89)haystack+=L" snapping zones monitors";
             if(r.id==ThemeChoice)haystack+=L" theme light dark adaptive glass appearance";
-            if(r.id==AccentChoice)haystack+=L" colour appearance wheel custom";
+            if(r.id==IslandMode)haystack+=L" pill multi notch island bar style";
+            if(r.id>=bindings::first)haystack+=L" keyboard shortcut hotkey "+lower(r.value);
+            if(r.id==AccentChoice)haystack+=L" colour appearance wheel custom neutral control center";
             if(r.id==CaptureApp)haystack+=L" sharex screen capture snip";
             if(r.id==SearchPlacement)haystack+=L" launcher alignment left right top center bottom";
             if(r.id==201)haystack+=L" xhair reticle";
+            if(r.id==ScrollVolume)haystack+=L" hover audio mouse wheel sound per app";
+            if(r.id==OpenLabels)haystack+=L" running application names text";
             if(r.id==DockAlerts)haystack+=L" bounce notifications badges";
             if(r.id==84)haystack+=L" gamemode";
             if(r.id==202)haystack+=L" audio sound";
@@ -230,7 +268,7 @@ void settingsRows(){
     pageScroll=clamp(pageScroll,0,max(0,(int)rows.size()-pageRows()));
 }
 // Keep all sections reachable on short displays, even without a scrollable sidebar.
-int groupSpace(){return prefsHeight()>=570?23:0;}
+int groupSpace(){return prefsHeight()>=620?30:prefsHeight()>=505?21:0;}
 int tabStep(){return min(38,(prefsHeight()-88-int(size(groupsNav))*groupSpace())/pageCount);}
 int navTop(int i){
     int y=80+i*tabStep();
@@ -280,7 +318,7 @@ void widgetControl(Paint& p,int key,int y){
     for(int i=0;i<3;i++){
         bool selected=zone==i+1;
         int left=pillLeft+i*pillStep;
-        if(!selected&&motion::pointer.x>=left&&motion::pointer.x<left+pillStep&&abs(motion::pointer.y-y-20)<15)
+        if(!selected&&motion::pointer.x>=left+prefsExtra()&&motion::pointer.x<left+prefsExtra()+pillStep&&abs(motion::pointer.y-y-20)<15)
             p.box(left+2,y+8,pillStep-4,25,12.5f,white,.085f);
         p.text(zoneLabel(i+1),left,y,pillStep,41,12,selected?white:dim,true,selected);
     }
@@ -322,7 +360,14 @@ void stylePreview(Paint& p,int y){
     p.text(L"PREVIEW",205,y,160,24,11,dim,false,true);
     y+=29;
     p.box(201,y,435,142,13,accent,.13f);
-    p.glass(213,y+12,411,30,9,tint());
+    if(plusui::island==3){
+        for(auto [left,span]:vector<pair<int,int>>{{213,115},{336,164},{508,116}}){
+            p.box(left,y+12,span,30,11,night,.95f);p.box(left,y+12,span,15,0,night,.95f);
+        }
+    }else{
+        p.box(213,y+12,411,30,plusui::island==1?15:plusui::island==2?11:1,night,.95f);
+        if(plusui::island==2)p.box(213,y+12,411,15,0,night,.95f);
+    }
     p.glyph(0xE8D6,231,y+27,14,accent);
     p.text(L"Media",246,y+12,100,30,12,white,false,true);
     p.text(L"10:24",369,y+12,99,30,13,white,true,true);
@@ -340,11 +385,14 @@ void stylePreview(Paint& p,int y){
 }
 void settingsUI(Paint& p){
     settingsRows();int h=prefsHeight(),step=tabStep();
-    p.glass(1,1,prefsWidth-2,h-2,19,.94f);
-    p.box(181,12,1,h-24,0,white,.10f);
+    p.glass(1,1,prefsWidth()-2,h-2,20,clamp(tint(),.84f,.93f));
+    p.glyph(0xE784,prefsWidth()-17,h-17,11,dim);
+    p.box(6,6,172,h-12,16,white,.032f);
+    p.box(181,20,1,h-40,0,white,.085f);
+    for(int j=-2;j<=2;j++)p.box(prefsWidth()/2+6*j,11,3,3,1.5f,dim,.55f);
     p.text(L"Settings",20,9,143,38,19,white,false,true);
     bool finding=!prefQuery.empty();
-    p.box(11,46,159,30,10,white,prefFocus?.14f:.075f);
+    p.box(11,46,159,30,15,white,prefFocus?.14f:.075f);
     p.glyph(0xE721,27,61,13,prefFocus?accent:dim);
     auto visible=prefQuery;
     while(!visible.empty()&&launcher::textWidth(visible,12)>102)visible.erase(0,1);
@@ -359,31 +407,49 @@ void settingsUI(Paint& p){
         if(!selected&&hovered==id)
             p.box(10,y,161,step-2,8,white,.055f);
         if(selected){
-            p.box(10,y,161,step-2,8,accent,.14f);
-            p.box(10,y+step/2-8,3,14,1.5,accent);
+            p.box(10,y,161,step-2,12,accent,.16f);
+
         }
         p.glyph(pageIcon[id],29,y+step/2-1,14,selected?accent:dim);
         p.text(pages[id],45,y,125,step-2,13,selected?white:dim,false,selected);
     }
-    p.text(finding?L"Search results":pages[page],204,10,385,38,21,white,false,true);p.glyph(0xE711,628,29,14);
-    p.text(finding?L"Use ↑ and ↓ to select a setting, then press Enter.":captions[page],205,47,430,26,13,dim);
+    p.text(finding?L"Search results":pages[page],204,15,385,38,22,white,false,true);p.glyph(0xE711,prefsWidth()-30,31,14);
+    p.text(finding?L"Use ↑ and ↓ to select a setting, then press Enter.":captions[page],205,51,430+prefsExtra(),26,13,dim);
     if(finding&&rows.empty())p.text(L"No matching settings. Try another keyword.",207,99,420,32,14,dim);
     const int capacity=pageRows(), total=int(rows.size());
     for(int i=0;i<capacity&&i+pageScroll<total;i++){
         int at=pageScroll+i, y=rowTop+rowPitch*i;
         const auto& r=rows[at];
         bool marked=finding?at==prefSelection:at==highlightRow;
-        p.box(201,y,435,rowHeight,11,white,rowGlow[i].display(marked?.145f:settingsHover==i&&r.id?.112f:.052f,false,120));
+        p.box(201,y,435+prefsExtra(),rowHeight,13,white,rowGlow[i].display(marked?.145f:settingsHover==i&&r.id?.112f:.038f,false,120));
+        y+=(rowHeight-41)/2;
         if(marked)p.box(201,y+13,3,15,1.5,accent);
         auto slider=sliderFor(r.id);
         p.glyph(finding?pageIcon[matches[at].target]:settingSymbol(r.id),221,y+20,15,dim);
         int labelWidth=r.id==AccentChoice?127:r.toggle?334:isBarWidget(r.id)?152:slider.field?160:finding?224:184;
+        labelWidth=(r.id==IslandMode?88:labelWidth)+prefsExtra();
         Str label=r.title;
-        if(launcher::textWidth(label,13)>labelWidth-4){
+        if(launcher::textWidth(label,14)>labelWidth-4){
             int count=int(label.size());
-            while(count>4&&launcher::textWidth(label,13)>labelWidth-4)label=compact(r.title,--count);
+            while(count>4&&launcher::textWidth(label,14)>labelWidth-4)label=compact(r.title,--count);
         }
-        p.text(label,239,y,labelWidth,41,13,white,false,true);
+        p.text(label,239,y,labelWidth,41,14,white,false,true);
+        SettingsOffset alignControls(p,prefsExtra());
+        if(r.id==IslandMode){
+            p.box(329,y+5,300,31,15,white,.075f);
+            for(int k=0;k<4;k++){
+                bool on=plusui::island==k;
+                if(on)p.box(331+75*k,y+7,71,27,13,accent,.22f);
+                p.text(plusui::barStyles[k],329+k*75,y,75,41,11,on?white:dim,true,on);
+            }
+            continue;
+        }
+        if(r.id>=bindings::first){
+            int width=clamp(int(launcher::textWidth(r.value,12))+24,68,190);
+            p.box(622-width,y+7,width,27,7,white,.08f);
+            p.box(622-width,y+7,width,27,7,bindings::editing==r.id-bindings::first?accent:white,.32f,true);
+            p.text(r.value,622-width,y,width,41,12,white,true,true);continue;
+        }
         if(isBarWidget(r.id)){widgetControl(p,r.id-100,y);continue;}
         if(r.id==AccentChoice){
             p.text(r.value,352,y,65,41,12,dim,true);
@@ -399,7 +465,7 @@ void settingsUI(Paint& p){
         }
         if(slider.field){
             chrome::slider(p,405,y+20,151,slider.ratio(),activeSlider==r.id);
-            bool reset=motion::pointer.x>=570&&motion::pointer.x<636&&settingsHover==i;
+            bool reset=motion::pointer.x>=570+prefsExtra()&&motion::pointer.x<636+prefsExtra()&&settingsHover==i;
             p.text(reset?L"Reset":r.value,568,y,65,41,13,reset?accent:white,true,true);
         }else if(r.toggle){
             chrome::toggle(p,582,y+10,r.on,r.id);
@@ -409,17 +475,18 @@ void settingsUI(Paint& p){
         }
     }
     if(page==15&&!finding&&h>=rowTop+total*rowPitch+202)
-        stylePreview(p,rowTop+total*rowPitch+12);
+        {SettingsOffset alignPreview(p,prefsExtra()/2);stylePreview(p,rowTop+total*rowPitch+12);}
     if(total>capacity){
         float track=capacity*rowPitch-(rowPitch-rowHeight);
         float thumb=max(18.f,track*capacity/total);
         float offset=(track-thumb)*pageScroll/(total-capacity);
-        p.box(642,rowTop+offset,3,thumb,1.5,white,.45f);
+        p.box(642+prefsExtra(),rowTop+offset,3,thumb,1.5,white,.45f);
         Str range=to_wstring(pageScroll+1)+L" – "+to_wstring(pageScroll+capacity)+L" of "+to_wstring(total);
-        p.text(range,201,h-31,435,23,12,dim,true);
+        p.text(range,201,h-31,435+prefsExtra(),23,12,dim,true);
     }
 }
 void openPrefs(int target){
+    bindings::editing=-1;
     if(test)return;
     prefQuery.clear();matches.clear();prefFocus=false;highlightRow=-1;
     if(!opt.secondBar)editingSecond=false;
@@ -488,7 +555,7 @@ void settingsClick(int x,int y){
         if(x>=145&&!prefQuery.empty()){prefQuery.clear();findSettings();}
         drawPanel();return;
     }
-    if(x>595&&y<54){hidePanel();return;}
+    if(x>595+prefsExtra()&&y<54){hidePanel();return;}
     if(x>=10&&x<171&&y>=78){
         int id=navAt(y);if(id>=0)openPrefs(id);return;
     }
@@ -496,6 +563,7 @@ void settingsClick(int x,int y){
     if(n<0||n+pageScroll>=(int)rows.size())return;
     if(!prefQuery.empty()){jumpSetting(n+pageScroll);return;}
     prefFocus=false;highlightRow=-1;
+    x-=prefsExtra();
     int id=rows[n+pageScroll].id;if(!id)return;
     auto& w=page==1&&editingSecond?opt.secondWidgets:opt.widgets;
     if(auto slider=sliderFor(id);slider.field){
@@ -504,7 +572,16 @@ void settingsClick(int x,int y){
         else if(x>=392){activeSlider=id;SetCapture(pop);slidePreference(x);motion::request();}
         return;
     }
+    if(id>=bindings::first){
+        bindings::editing=id-bindings::first;drawPanel();return;
+    }
     auto clicked=rows[n+pageScroll];
+    if(id==DoubleAction||id==DoubleDetail){
+        int next=doubleClick::action;
+        if(id==DoubleAction)next=choose(doubleClick::names,doubleClick::names[next]);
+        if(next>=0&&doubleClick::configure(next)){rememberChange(id,clicked.title);drawPanel();}
+        return;
+    }
     if(id==RecentChanges){
         if(changes.empty())return;
         vector<Str> names;
@@ -544,6 +621,12 @@ void settingsClick(int x,int y){
         rememberChange(id,clicked.title);
         plusui::settingsIO(true);utility::pad::refresh();rebuild(true);drawBar();drawPanel();return;
     }
+    if(id==ScrollVolume||id==OpenLabels){
+        auto& flag=id==ScrollVolume?plusui::scrollVolume:plusui::openLabels;
+        flag=!flag;plusui::settingsIO(true);rememberChange(id,clicked.title);
+        if(id==OpenLabels){rebuild(true);dockSides();}
+        drawPanel();return;
+    }
     if(id==DockAlerts||id==RevealAlerts){
         bool& flag=id==DockAlerts?plusui::dockAlerts:plusui::revealAlerts;
         flag=!flag;
@@ -573,6 +656,32 @@ void settingsClick(int x,int y){
             if(key==ui::Monitor||key==ui::Privacy)samplePC();
         }
     }else switch(id){
+    case IslandMode:
+        if(x<329||x>=629)return;
+        plusui::island=(x-329)/75;plusui::settingsIO(true);resize=true;break;
+    case AutoGaming:plusui::autoGame=!plusui::autoGame;plusui::settingsIO(true);break;
+    case GameExe:{
+        Str next;
+        int action=plusui::gamePath.empty()?0:choose({L"Choose game…",L"Remove game"},L"");
+        if(action<0)return;
+        if(action==0){
+            next=chooseFile(L"Detect a running game",L"Application\0*.exe\0\0");if(next.empty())return;
+        }else if(MessageBoxW(pop,L"Remove this game from automatic detection?",L"Drift",MB_YESNO)!=IDYES)return;
+        plusui::gamePath=next;WritePrivateProfileStringW(L"LocalTools",L"Game",next.c_str(),settings.c_str());break;
+    }
+    case BarLyrics:
+        plusui::barLyrics=!plusui::barLyrics;plusui::settingsIO(true);
+        if(plusui::barLyrics&&!opt.widgets.zone[ui::Music])opt.widgets.zone[ui::Music]=1;
+        break;
+    case OnlineLyrics:
+        if(!plusui::onlineLyrics){
+            inMenu=true;
+            int answer=MessageBoxW(pop,L"Send music titles and artist names to LRCLIB for lyrics? This includes videos with a recognizable artist and song title.",L"Online lyrics",MB_YESNO|MB_DEFBUTTON2);
+            inMenu=false;if(answer!=IDYES)return;
+        }
+        plusui::onlineLyrics=!plusui::onlineLyrics;
+        WritePrivateProfileStringW(L"LocalTools",L"LyricsOnline",plusui::onlineLyrics?L"1":L"0",settings.c_str());
+        lyrics::key.clear();++lyrics::generation;break;
     case OpenNotes:utility::perform(tiles::Notes);return;
     case OpenConverter:utility::perform(tiles::Convert);return;
     case CaptureApp:utility::chooseScreenshot();drawPanel();return;

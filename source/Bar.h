@@ -29,16 +29,19 @@ int widgetAt(int x){
     return -1;
 }
 void weatherIcon(Paint& p,float x,float y,float scale,const Str& conditions=::conditions,bool nightTime=false){
+    UINT pigment=p.light?0x6886A1:0xE4EFFB;
     auto mark=[&](float a,float b,float w,float h,float r=1.f){
-        p.box(x+scale*a,y+scale*b,w*scale,h*scale,r*scale,white);
+        p.box(x+scale*a,y+scale*b,w*scale,h*scale,r*scale,pigment);
     };
-    if(nightTime&&conditions==L"Clear"){p.glyph(0xE708,x,y,16*scale);return;}
-    if(conditions==L"Partly cloudy"){
-        if(nightTime)p.glyph(0xE708,x-5*scale,y-6*scale,10*scale);
+    if(nightTime&&conditions==L"Clear"){p.glyph(0xE708,x,y,16*scale,p.light?0x6455A6:0xF7DF9D);return;}
+    if(conditions==L"Partly cloudy"||conditions==L"Cloudy"){
+        pigment=0xFFB431;
+        if(nightTime)p.glyph(0xE708,x-5*scale,y-6*scale,10*scale,0xE9CA85);
         else{mark(-8,-9,6,6,3);mark(-6,-12,1.5f,1.5f);mark(-11,-7,1.5f,1.5f);mark(-10,-11,1.5f,1.5f);}
     }
     if(conditions==L"Clear"){
-        mark(-4,-4,8,8,4);
+        pigment=0xFFB421;
+        mark(-4,-4,8,8,4);pigment=0xF78E18;
         for(int i=0;i<8;i++){
             float t=i*.785398f;mark(7*cosf(t)-1,7*sinf(t)-1,2,2);
         }
@@ -48,10 +51,12 @@ void weatherIcon(Paint& p,float x,float y,float scale,const Str& conditions=::co
     bool snow=conditions.starts_with(L"Snow");
     bool storm=conditions==L"Thunderstorms",fog=conditions==L"Fog";
     if(!wet&&!snow&&!storm&&!fog)y+=2*scale;
+    pigment=p.light?0x738BA6:0xD5E6F7;
     mark(-7.5f,-4,7,7,3.5f);mark(-4.5f,-7.5f,10.5f,10.5f,5.25f);
     mark(1.5f,-3,6,6,3);mark(-4,0,9,3);
-    if(storm){mark(-1,3,2,3);mark(-1,5,4,1.5f);mark(1,5,2,4);}
+    if(storm){pigment=0xFFBF40;mark(-1,3,2,3);mark(-1,5,4,1.5f);mark(1,5,2,4);}
     if(fog){mark(-5,4,11,1.5f);mark(-7,7,11,1.5f);}
+    pigment=snow?0x81DDF9:0x339BFF;
     if(wet||snow)for(int i=-1;i<=1;i++)mark(i*4-1,4+abs(i)*.5f,2,snow?2:3.5f);
 }
 // Use the same typeface and metrics for the active title and its hit area.
@@ -82,7 +87,7 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
     Button hot=second?companion::hover : ::hot;
     bool trayExpanded=::trayExpanded&&!(glide::preview(second)&&draggingPin);
     bool seconds=second?opt.secondSeconds:opt.seconds;
-    p.box(0,0,30,barWidth,0,0x222222,tint());
+    p.glass(0,0,30,barWidth,0,tint());
     auto add=[&](Button id,int y,int h,wchar_t icon=0){
         buttons.push_back({id,float(y),float(h)});
         if(auto a=glide::glow(second,id,hot==id))p.box(2,y+1,26,h-2,7,white,.12f*a);
@@ -160,6 +165,21 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
     }
     glide::pinTarget(p,second,true);
 }
+bool islandActive(){return plusui::island&&!barSide()&&barWidth>=550;}
+int islandWidth(){return min(plusui::island==3?838:744,barWidth-18);}
+vector<pair<int,int>> islandParts(){
+    int span=islandWidth(),left=(barWidth-span)/2;
+    if(plusui::island==3)return {{left,76},{left+83,span-323},{left+span-233,233}};
+    return {{left,span}};
+}
+void islandShape(Paint& p,int left,int span,int style,bool bottom){
+    float alpha=clamp(tint(),.78f,.96f);
+    if(style==1){p.glass(left,1,span,28,14,alpha);return;}
+    p.dc->PushAxisAlignedClip({float(left),0,float(left+span),30},D2D1_ANTIALIAS_MODE_ALIASED);
+    p.glass(left,bottom?0:-13,span,43,12,alpha);
+    p.dc->PopAxisAlignedClip();
+    p.box(left+12,bottom?0:29,span-24,1,0,white,.12f);
+}
 void renderBar(Paint& p,bool second){
     p.light=plusui::isLight(second);
     auto& buttons=second?companion::hits : ::buttons;
@@ -183,8 +203,47 @@ void renderBar(Paint& p,bool second){
         if(auto a=glide::glow(second,id,hot==id))p.box(x+1,2,width-2,26,6,white,a*(id==FRONTAPP?.075f:.105f));
         return x+width/2;
     };
+    if(!second&&islandActive()){
+        int span=islandWidth(),left=(barWidth-span)/2,x=left+9;
+        widgetBoxes.clear();
+        bool split=plusui::island==3;
+        for(auto [origin,width]:islandParts())islandShape(p,origin,width,plusui::island,opt.barEdge==ABE_BOTTOM);
+        auto slot=[&](int widget,Button id,int w){
+            widgetBoxes.push_back({widget,x,w});auto c=add(id,x,w);x+=w;return c;
+        };
+        p.glyph(0xE713,add(OPTIONS,x,29),15,14,dim);x+=29;
+        Channel masterVolume{};masterVolume.read();
+        p.glyph(masterVolume.muted?0xE74F:0xE767,slot(ui::Volume,SOUND,30),15,15,accent);
+        if(split)x+=22;
+        if(recorder::active){recorder::indicator(p,add(STOPRECORD,x,30),15);x+=30;}
+        int music=span-(split?46:0)-18-59-32-35-65-146-34-34-24-(recorder::active?30:0);
+        int start=x;
+        slot(ui::Music,SONGTEXT,music);
+        if(plusui::barLyrics&&!track.title.empty()){
+            buttons.back().w=29;add(LYRICBUTTON,start+29,music-29);
+        }
+        if(!paintLogo(p,track.album,start+5,6,18))p.glyph(0xE8D6,start+14,15,14,accent);
+        if(!plusui::barLyrics||track.title.empty())p.text(compact(track.title.empty()?L"Music":track.title,(music-31)/7),start+29,0,music-32,30,12,white);
+        p.glyph(0xE720,add(LYRICBUTTON,x,24),15,13,plusui::barLyrics?accent:dim);x+=24;
+        if(plusui::barLyrics&&!track.title.empty()){
+
+            p.text(compact(lyrics::line(),(music-31)/7),start+29,0,music-32,30,12,accent);
+        }
+        p.glyph(0xE70D,slot(ui::Tray,ARROW,32),15,13,dim);
+        p.glyph(0xE9E9,slot(ui::Controls,QUICK,35),15,15,accent);
+        weatherIcon(p,x+13,15,.83f,conditions,!outlook.hours.empty()&&outlook.hours.front().night);
+        p.text(degrees.empty()?L"—":degrees,x+26,0,39,30,12,white,false,true);slot(ui::Weather,CLIMATE,65);
+        if(split)x+=24;
+        SYSTEMTIME st{};GetLocalTime(&st);Str now=dateText(st,L"ddd d MMM")+L"   "+timeText(st);
+        if(seconds)now+=(st.wSecond<10?L":0":L":")+to_wstring(st.wSecond);
+        p.text(now,x,0,146,30,12,white,true,true);slot(ui::Clock,CLOCK,146);
+        p.glyph(0xEA8F,slot(ui::Bell,BELL,34),15,15,white);
+        if(unread())paintBadge(p,x-10,8,8);
+        p.glyph(0xE7E8,slot(ui::PowerMenu,SESSIONMENU,34),15,15,accent);
+        return;
+    }
     if(!vertical){
-    p.box(0,0,barWidth,30,0,0x222222,tint());
+    p.glass(0,0,barWidth,30,0,tint());
     p.box(0,29,barWidth,1,0,white,.12f);
     add(OPTIONS,2,34);
     if(recorder::active){add(STOPRECORD,38,34);recorder::indicator(p,55,15);}
@@ -250,6 +309,13 @@ void renderBar(Paint& p,bool second){
             p.glyph(track.playing?0xE769:0xE768,add(PLAY,x+29,29),15,14*iconSize);
             p.glyph(0xE893,add(NEXT,x+58,29),15,13*iconSize);
             if(w>110){
+                if(plusui::barLyrics&&w>=145){
+                    add(SONGTEXT,x+87,26);
+                    if(!paintLogo(p,track.album,x+91,6,18))p.glyph(0xE8D6,x+100,15,13,accent);
+                    add(LYRICBUTTON,x+113,w-113);
+                    p.text(compact(lyrics::line(),max(1,(w-120)/7)),x+114,0,w-115,30,12,accent);
+                    break;
+                }
                 add(SONGTEXT,x+87,w-87);int start=x+93;
                 songBackdrop(p,start-6,w-87);
                 songStrip.start=start;songStrip.width=x+w-start-4;
@@ -257,7 +323,7 @@ void renderBar(Paint& p,bool second){
             }
             break;}
         case ui::Weather:
-            add(CLIMATE,x,w);weatherIcon(p,x+13,15,iconSize);
+            add(CLIMATE,x,w);weatherIcon(p,x+13,15,iconSize,conditions,!outlook.hours.empty()&&outlook.hours.front().night);
             p.text(degrees.empty()?L"Weather":degrees+(w>90?L"  "+compact(place.substr(0,place.find(L',')),8):L""),x+26,0,w-27,30,12);break;
         case ui::Monitor:
             add(PCSTATUS,x,w);p.text(w>=135?pcStatus():L"CPU "+percentText(stats.cpu),x,0,w,30,12,white,true);break;

@@ -33,11 +33,12 @@ struct Window {
         bool pale=plusui::isLight(!(mi.dwFlags&MONITORINFOF_PRIMARY));
         auto rgb=appearance::shade(pale,appearance::color);
         tintColor=RGB(rgb>>16,rgb>>8,rgb);
-        base=pale?RGB(243,244,246):RGB(29,30,33);
-        paper=pale?RGB(255,255,255):RGB(41,42,46);
+        if(win)SetLayeredWindowAttributes(win,0,BYTE(255*clamp(tint(),.89f,.96f)),LWA_ALPHA);
+        base=pale?RGB(243,243,243):RGB(35,35,35);
+        paper=pale?RGB(255,255,255):RGB(49,49,49);
         ink=pale?RGB(26,27,32):RGB(245,246,248);
         mutedInk=pale?RGB(77,81,89):RGB(179,182,191);
-        secondary=pale?RGB(226,228,233):RGB(52,54,60);
+        secondary=pale?RGB(226,228,233):RGB(60,60,60);
         tintText=pale?RGB(255,255,255):RGB(16,17,20);
         if(bg)DeleteObject(bg);
         if(field)DeleteObject(field);
@@ -105,7 +106,7 @@ void command(int id){
         if(kind==6)fetchRates();compute();return;
     }
     if(id==12||id==14){
-        vector<Str> labels;for(auto item:units::groups[kind])labels.push_back(item.name);
+        vector<Str> labels;for(auto item:units::groups[kind])labels.push_back(item.description?Str(item.name)+L"  ·  "+item.description:Str(item.name));
         auto& index=id==12?a:b;index=menu(labels,index);compute();return;
     }
     if(id==13){swap(a,b);compute();return;}
@@ -191,7 +192,10 @@ LRESULT message(HWND w,UINT m,WPARAM wp,LPARAM lp){
 }
 void show(int tool,Str value,int slot){
     if(win){
-        if(tool==Ocr)SetWindowTextW(input,value.c_str());
+        if(tool==Ocr){
+            SetWindowTextW(input,value.c_str());SetWindowTextW(win,names[Ocr]);
+            SetWindowTextW(GetDlgItem(win,16),names[Ocr]);info(L"Recognized on this PC");
+        }
         if(!test){ShowWindow(win,SW_RESTORE);SetForegroundWindow(win);SetFocus(input);}
         return;
     }
@@ -216,7 +220,7 @@ void show(int tool,Str value,int slot){
     x=clamp(x,int(r.left)+8,max(int(r.left)+8,int(r.right)-px(368)-8));
     y=clamp(y,int(r.top)+8,max(int(r.top)+8,int(r.bottom)-px(h)-8));
     Str title=names[mode];if(slot)title+=L" "+to_wstring(slot+1);
-    win=CreateWindowExW(WS_EX_APPWINDOW|(pinned?WS_EX_TOPMOST:0),L"Drift.QuickPad",title.c_str(),WS_POPUP|WS_CLIPCHILDREN,
+    win=CreateWindowExW(WS_EX_APPWINDOW|WS_EX_LAYERED|(pinned?WS_EX_TOPMOST:0),L"Drift.QuickPad",title.c_str(),WS_POPUP|WS_CLIPCHILDREN,
         x,y,px(368),px(h),nullptr,nullptr,inst,this);
     if(!win)return;
     theme();

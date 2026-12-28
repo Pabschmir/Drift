@@ -30,6 +30,38 @@ void background(Action action){
         try{winrt::init_apartment();{auto work=a;work();}winrt::uninit_apartment();}catch(...){}
     }).detach();
 }
+void downloads::poll(){
+    static ULONGLONG next=0;
+    if(pending||GetTickCount64()<next)return;
+    pending=true;next=GetTickCount64()+2500;
+    background([to=bar]{
+        array<Sample,2> sample{};
+        PWSTR raw=nullptr;
+        if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads,KF_FLAG_DONT_VERIFY,nullptr,&raw))){
+            Str dir=raw;CoTaskMemFree(raw);
+            if(!PathIsUNCW(dir.c_str())&&dir.size()>3&&GetDriveTypeW(dir.substr(0,3).c_str())==DRIVE_FIXED){
+                for(int i=0;i<2;i++){
+                    WIN32_FIND_DATAW data{};
+                    auto query=dir+(i?L"\\*.crdownload":L"\\*.part");
+                    HANDLE h=FindFirstFileW(query.c_str(),&data);
+                    if(h==INVALID_HANDLE_VALUE)continue;
+                    do{
+                        if(data.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))continue;
+                        sample[i].bytes+=(uint64_t(data.nFileSizeHigh)<<32)+data.nFileSizeLow;sample[i].count++;
+                    }while(FindNextFileW(h,&data));
+                    FindClose(h);
+                }
+            }
+        }
+        post(to,[sample]{
+            for(int i=0;i<2;i++){
+                if(!sample[i].count)until[i]=0;
+                else if(prior[i].count&&sample[i].bytes>prior[i].bytes)until[i]=GetTickCount64()+6000;
+            }
+            prior=sample;pending=false;
+        });
+    });
+}
 Str lower(Str s){for(auto& ch:s)ch=towlower(ch);return s;}
 Str compact(Str s,int count){
     for(auto& ch:s)if(ch<32)ch=L' ';
@@ -51,11 +83,17 @@ struct Track{
     RepeatMode repeat=RepeatMode::None;
     double start=0,duration=0,position=0,rate=1;
     ULONGLONG stamp=0;
+    double raw=0;
+    int64_t updated=0;
+    ULONGLONG seekingUntil=0;
+    void seek(double t){
+        position=t;stamp=GetTickCount64();seekingUntil=stamp+1400;
+    }
     Str sourceName;
     bool youtube=false;
     double elapsed()const{
         auto t=playing&&stamp?double(GetTickCount64()-stamp)*.001*rate:0.;
-        return clamp(position+t,0.,duration);
+        return duration>0?clamp(position+t,0.,duration):max(0.,position+t);
     }
 };
 bool youtubeCaption(const Track& t){
@@ -73,14 +111,29 @@ bool youtubeCaption(const Track& t){
     return false;
 }
 double secondsOf(winrt::Windows::Foundation::TimeSpan t){return t.count()/10000000.;}
+// Session snapshots can lag a seek, and some players refresh the timestamp
+// without advancing Position. Keep the monotonic clock between real samples.
+void reconcile(Track& sample,const Track& old){
+    if(!old.stamp||sample.source!=old.source||sample.title!=old.title||sample.artist!=old.artist)return;
+    auto now=GetTickCount64();
+    bool pending=now<old.seekingUntil;
+    bool stale=!sample.stamp||sample.updated<old.updated||
+        (sample.raw==old.raw&&(sample.updated==old.updated||old.playing||!sample.playing));
+    if((pending&&abs(sample.position-old.elapsed())>.8)||(stale&&!old.seekingUntil)){
+        sample.position=old.elapsed();sample.stamp=now;sample.raw=old.raw;sample.updated=old.updated;
+        sample.seekingUntil=old.seekingUntil;
+        if(!sample.duration)sample.duration=old.duration;
+    }else sample.seekingUntil=0;
+}
 void timeline(Track& now,const Session& player){
     try{
         auto t=player.GetTimelineProperties();
         now.start=secondsOf(t.StartTime());
         now.duration=max(0.,secondsOf(t.EndTime())-now.start);
-        now.position=secondsOf(t.Position())-now.start;
+        now.raw=now.position=secondsOf(t.Position())-now.start;
+        now.updated=t.LastUpdatedTime().time_since_epoch().count();
         double age=secondsOf(winrt::clock::now()-t.LastUpdatedTime());
-        if(now.playing&&age>=0&&age<86400)now.position+=age*now.rate;
+        if(now.playing&&age>=0&&age<86400&&(!now.duration||age*now.rate+now.raw<=now.duration+1))now.position+=age*now.rate;
         now.stamp=GetTickCount64();
     }catch(...){}
 }
@@ -318,7 +371,7 @@ void syncTrack(int command=0,double fraction=0){
                     if(selected){changedSong=selected.MediaPropertiesChanged(invalidate);changedPlay=selected.PlaybackInfoChanged(invalidate);}
                 }
             }catch(...){}
-            players=available;playbackById=playback;track=next;track.youtube=youtubeCaption(track);refreshDockMusic();mini::updateMeter();refreshPreviewPlayback();
+            players=available;playbackById=playback;auto fresh=next;reconcile(fresh,track);track=fresh;track.youtube=youtubeCaption(track);refreshDockMusic();mini::updateMeter();refreshPreviewPlayback();
             if(track.title.empty()&&track.playing)track.title=track.artist.empty()?L"Playing":track.artist;
             if(job&&!sent){
                 if(job<=3&&request.source.empty()&&!target&&(wanted==L"Automatic"||wanted==L"Spotify"))sendKey(job==1?VK_MEDIA_PREV_TRACK:job==2?VK_MEDIA_PLAY_PAUSE:VK_MEDIA_NEXT_TRACK,false);

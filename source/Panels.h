@@ -1,10 +1,18 @@
-enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE};
+enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE,COUNTDOWN,SPEEDVIEW,QRVIEW,LYRICVIEW};
 PanelType panel=NONE;
 namespace floating {void open(PanelType);void updatePlayer();bool hasPlayer();}
 int dockWidget=-1;
+RECT launcherPowerButton{};
+bool anchorPower=false;
+POINT powerPlacement(RECT button,RECT area,int w,int h,int gap){
+    int x=button.right-w,above=button.top-gap-h,below=button.bottom+gap;
+    int y=above>=area.top||below+h>area.bottom?above:below;
+    return {clamp(x,int(area.left),max(int(area.left),int(area.right)-w)),
+            clamp(y,int(area.top),max(int(area.top),int(area.bottom)-h))};
+}
 constexpr PanelType widgetPanels[]={PLAYER,CALENDAR,MIX,CENTER,INBOX,ENERGY,TRAY,FORECAST,RETICLE};
 static_assert(size(widgetPanels)==size(widgetPins));
-enum Button:int{EMPTY,OPTIONS,PREVIOUS,PLAY,NEXT,QUICK,SOUND,POWER,CLOCK,BELL,ARROW,SONGTEXT,CLIMATE,PCSTATUS,DEVICES,USAGE,ZONES,CAPTUREINFO,FRONTAPP,EJECTDEV,PICKCOLOR,SESSIONMENU,TASKVIEW,STOPRECORD,NETWORKBUTTON,RADIOBUTTON,UTILITY0,BADGE0=UTILITY0+(tiles::Count-tiles::Cpu),BADGE1,BADGE2,BADGE3,PIN0,PIN1,PIN2,PIN3,PIN4};
+enum Button:int{EMPTY,OPTIONS,PREVIOUS,PLAY,NEXT,QUICK,SOUND,POWER,CLOCK,BELL,ARROW,SONGTEXT,CLIMATE,PCSTATUS,DEVICES,USAGE,ZONES,CAPTUREINFO,FRONTAPP,EJECTDEV,PICKCOLOR,SESSIONMENU,TASKVIEW,STOPRECORD,NETWORKBUTTON,RADIOBUTTON,LYRICBUTTON,UTILITY0,BADGE0=UTILITY0+(tiles::Count-tiles::Cpu),BADGE1,BADGE2,BADGE3,PIN0,PIN1,PIN2,PIN3,PIN4};
 struct ButtonArea{Button id;float x,w;};
 vector<ButtonArea> buttons;
 Button hot=EMPTY;
@@ -32,9 +40,14 @@ int choose(const vector<Str>&,Str);
 #include "ColorWheel.h"
 #include "Crosshair.h"
 #include "Utilities.h"
+#include "Extras.h"
 #include "Start.h"
 #include "Flyouts.h"
 #include "Folders.h"
+Str lyrics::askForSong(Str text){
+    NameDialog d{text,true,L"LRCLIB · Artist - Song title"};
+    return inputName(d)?d.text:Str{};
+}
 Str launcher::pagePrompt(Str existing){
     NameDialog data{existing,!existing.empty(),existing.empty()?L"New page":L"Rename page"};
     return inputName(data)?data.text:Str{};
@@ -50,6 +63,12 @@ ULONGLONG folderOpened=0;
 motion::Value shortcutHover[12],folderMenuHover[2];
 bool folderClosing=false;
 void hidePanel(bool switching){
+    bindings::editing=-1;
+    if(panel==PREFS){
+        adjustingPrefs=false;
+        SetWindowLongPtrW(pop,GWL_STYLE,GetWindowLongPtrW(pop,GWL_STYLE)&~LONG_PTR(WS_THICKFRAME));
+        prefsW=prefsH=0;
+    }
     bool retreat=panel==TOOLS&&!switching&&!closing&&motion::enabled&&!test&&IsWindowVisible(pop);
     if(folderClosing){KillTimer(pop,95);folderClosing=false;}
     center::reset();motion::reset();folderMenu=-1;companion::opened=false;
@@ -183,7 +202,7 @@ void folderHint(){
     int x=clamp(int(pt.x)-px(width)/2,2,max(2,screenW-px(width)-2));
     int y=pt.y+px(20);if(y+px(32)>bottom)y=pt.y-px(40);
     tooltip.draw(width,32,[&](Paint& p){
-        p.box(1,1,width-2,30,9,night,.97f);p.box(1,1,width-2,30,9,white,.17f,true);
+        p.glass(1,1,width-2,30,9,.93f);
         p.text(text,6,0,width-12,32,12,white,true);
     });
     check(comp->Commit());
@@ -236,7 +255,7 @@ void paintPanel(Paint& p){
     if(panel==PLAYER){mini::paint(p);return;}
     if(panel==PREFS){settingsUI(p);return;}
     if(panel==START_APPS){launcher::paint(p);return;}
-    p.glass(1,1,342,popHeight-2,17,clamp(tint(),.82f,.93f));
+    p.glass(1,1,342,popHeight-2,panel==CENTER||panel==POWER_LIST?19:17,clamp(tint(),.82f,.93f));
 
     if(panel==MIX)mixer(p);else if(panel==CALENDAR)calendar(p);else if(panel==TOOLS)folder(p);
     else if(panel==CENTER)centerUI(p);else if(panel==ENERGY)powerUI(p);
@@ -262,10 +281,42 @@ void repaintIcons(const vector<IconKey>& changed){
     if(painted)check(comp->Commit());
     if(panel==TOOLS&&validGroup(activeFolder)&&any_of(folderApps().begin(),folderApps().end(),folderDirty))drawPanel();
 }
+namespace prefsFrame {
+PCWSTR section(){return companion::opened?L"SettingsSecondary":L"SettingsPrimary";}
+float scale(){return companion::opened?companion::popupScale:dpi;}
+int read(PCWSTR k,int fallback){
+    return test?fallback:int(GetPrivateProfileIntW(section(),k,fallback,settings.c_str()));
+}
+void init(){
+    SetWindowLongPtrW(pop,GWL_STYLE,GetWindowLongPtrW(pop,GWL_STYLE)|WS_THICKFRAME);
+    int room=companion::opened?int((companion::monitor.right-companion::monitor.left-8)/scale()):int(screenW/dpi)-8;
+    prefsW=clamp(read(L"Width",808),658,clamp(room,658,3840));
+    prefsH=clamp(read(L"Height",852),380,clamp(settingsRoom(),380,maxPrefsHeight));
+}
+void save(){
+    if(test)return;
+    RECT r{};GetWindowRect(pop,&r);
+    auto put=[](PCWSTR k,int value){WritePrivateProfileStringW(section(),k,to_wstring(value).c_str(),settings.c_str());};
+    put(L"X",r.left);put(L"Y",r.top);put(L"Width",prefsWidth());put(L"Height",prefsHeight());
+}
+void position(int x,int y,int width,int height){
+    if(companion::opened){
+        auto rect=companion::popupBounds(width,height);x=rect.left;y=rect.top;
+    }
+    int w=lround(width*scale()),h=lround(height*scale());
+    x=read(L"X",x);y=read(L"Y",y);
+    MONITORINFO mi{sizeof(mi)};
+    GetMonitorInfoW(MonitorFromPoint({x+w/2,y+h/2},MONITOR_DEFAULTTONEAREST),&mi);
+    auto area=mi.rcWork;
+    x=clamp(x,int(area.left),max(int(area.left),int(area.right)-w));
+    y=clamp(y,int(area.top),max(int(area.top),int(area.bottom)-h));
+    SetWindowPos(pop,HWND_TOPMOST,x,y,w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
+}
+}
 void renderPanel(bool commit){
     if(panel==NONE)return;
-    int width=panel==START_APPS?launcher::width():panel==PREFS?prefsWidth:popWidth;
-    int h=panel==PLAYER?mini::height:panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&!opt.holidays)?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):65+78*max(1,((int)folderApps().size()+3)/4);
+    int width=panel==START_APPS?launcher::width():panel==PREFS?prefsWidth():popWidth;
+    int h=panel==PLAYER?mini::playerHeight(false):panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&!opt.holidays)?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):65+78*max(1,((int)folderApps().size()+3)/4);
     if(h!=popHeight){
         popHeight=h;
         int x=screenW-px(popWidth+8),y=top+barHeightPx()+px(6);
@@ -288,7 +339,13 @@ void renderPanel(bool commit){
                 auto anchor=byBar(bx(box.x+box.w/2),px(width),px(h));x=anchor.x;y=anchor.y;
             }
         }
-        if(companion::opened){
+        if(panel==PREFS)prefsFrame::position(x,y,width,h);
+        else if(panel==POWER_LIST&&anchorPower){
+            MONITORINFO mi{sizeof(mi)};
+            GetMonitorInfoW(MonitorFromRect(&launcherPowerButton,MONITOR_DEFAULTTONEAREST),&mi);
+            auto pt=powerPlacement(launcherPowerButton,mi.rcWork,px(width),px(h),px(6));
+            SetWindowPos(pop,HWND_TOPMOST,pt.x,pt.y,px(width),px(h),SWP_NOACTIVATE);
+        }else if(companion::opened){
             auto r=companion::popupBounds(width,h);
             SetWindowPos(pop,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
         }else SetWindowPos(pop,HWND_TOPMOST,clamp(x,0,max(0,screenW-px(width))),y,px(width),px(h),SWP_NOACTIVATE);
@@ -300,6 +357,8 @@ void renderPanel(bool commit){
 }
 void drawPanel(){renderPanel(true);}
 void showPanel(PanelType type,int widget){
+    anchorPower=type==POWER_LIST&&panel==START_APPS&&launcherPowerButton.right!=launcherPowerButton.left;
+    if(!anchorPower)launcherPowerButton={};
     bool nested=panel!=NONE&&companion::opened&&GetForegroundWindow()==pop&&
         (type==RECORDING||type==WIFI_LIST||type==BT_LIST||type==PREFS||(type==CENTER&&(panel==WIFI_LIST||panel==BT_LIST||panel==RECORDING)));
     bool second=nested||companion::invoking;
@@ -318,6 +377,7 @@ void showPanel(PanelType type,int widget){
         for(auto& s:shortcutHover)s={};
         for(auto& s:folderMenuHover)s={};
     }
+    if(type==PREFS)prefsFrame::init();
     if(type==START_APPS)launcher::start();
     if(type==PLAYER)mini::start();
     if(type==TRAY){trayScroll=0;scanTray();}
@@ -350,7 +410,7 @@ void showPanel(PanelType type,int widget){
         fly.visual->SetOffsetX(tween(dx*scale,0,.21f).Get());
         fly.visual->SetOffsetY(tween(dy*scale,0,.21f).Get());
         Ptr<IDCompositionScaleTransform> zoomIn;check(comp->CreateScaleTransform(&zoomIn));
-        zoomIn->SetCenterX(panel==START_APPS?fly.width*.5f:(panel==PREFS?prefsWidth:popWidth)*.5f*scale);
+        zoomIn->SetCenterX(panel==START_APPS?fly.width*.5f:(panel==PREFS?prefsWidth():popWidth)*.5f*scale);
         zoomIn->SetCenterY(panel==START_APPS?fly.height*.5f:edge==ABE_BOTTOM?float(fly.height):0.f);
         auto grow=tween(switching?.99f:.956f,1,.205f);
         zoomIn->SetScaleX(grow.Get());zoomIn->SetScaleY(grow.Get());fly.visual->SetTransform(zoomIn.Get());
@@ -378,14 +438,15 @@ void click(Button what){
     if(what==SESSIONMENU){showPanel(POWER_LIST);return;}
     if(what==EJECTDEV){hidePanel();if(ejectItem.eject)activateTray(ejectItem);return;}
     if(what==FRONTAPP){titleActions();return;}
+    if(what==LYRICBUTTON){floating::open(LYRICVIEW);return;}
     if(what==SONGTEXT){showPanel(PLAYER);return;}
-    if(what==CLIMATE){showPanel(FORECAST);return;}
+    if(what==CLIMATE){if(opt.location.empty())openPrefs(6);else showPanel(FORECAST);return;}
     if(what==PCSTATUS){openPrefs(7);return;}
     if(what==DEVICES){openPrefs(8);return;}
     if(what==USAGE){openPrefs(9);return;}
     if(what==CAPTUREINFO){openPrefs(1);return;}
     if(what==ZONES){showPanel(CALENDAR);return;}
-    if(what==ARROW){toggleTray();return;}
+    if(what==ARROW){if(islandActive()&&!companion::invoking)showPanel(TRAY);else toggleTray();return;}
     if(what>=PIN0){
         int i=slotIndex(what);if(i<0)return;
         auto item=slots[i];hidePanel();activateTray(item);return;
@@ -397,7 +458,7 @@ void click(Button what){
     }
     hidePanel();
     switch(what){
-        case OPTIONS:menu(-2);break;
+        case OPTIONS:if(islandActive())openPrefs();else menu(-2);break;
         case PREVIOUS:syncTrack(1);break;
         case PLAY:syncTrack(2);break;
         case NEXT:syncTrack(3);break;

@@ -217,5 +217,8 @@ void profileMenu(){
         if(!ExitWindowsEx(EWX_LOGOFF,0))MessageBoxW(bar,L"Windows could not sign out.",L"Drift",MB_OK);
 }
 void powerOptions(){
-    if(!test)showPanel(POWER_LIST);
+    if(test)return;
+    RECT r{};GetWindowRect(pop,&r);
+    launcherPowerButton={r.right-px(57),r.bottom-px(45),r.right-px(21),r.bottom-px(7)};
+    showPanel(POWER_LIST);
 }

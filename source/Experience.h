@@ -5,7 +5,13 @@ bool isLight(bool second){
     return appearance::theme==appearance::Light||(adaptive&&light[second]);
 }
 int speed=100;
-bool dockAlerts=true,revealAlerts=true;
+bool autoGame=true,playingGame=false,barLyrics=false,onlineLyrics=false;
+int island=0;
+const vector<Str> barStyles={L"Bar",L"Pill",L"Notch",L"Multi-notch"};
+Str gamePath;
+bool gaming(){return (game&&fullscreen)||(autoGame&&playingGame);}
+ULONGLONG timerLength=0;
+bool dockAlerts=true,revealAlerts=true,scrollVolume=true,openLabels=false;
 ULONGLONG due=0;
 bool shutdownDue=false;
 Str lastUpdate;
@@ -21,6 +27,15 @@ void settingsIO(bool write){
     auto val=[&](PCWSTR key,int n){if(write)WritePrivateProfileStringW(L"Experience",key,to_wstring(n).c_str(),settings.c_str());
         return write?n:int(GetPrivateProfileIntW(L"Experience",key,n,settings.c_str()));};
     explorerNew=val(L"ExplorerNew",explorerNew);quick=val(L"QuickLook",quick);game=val(L"Gaming",game);snap=val(L"Snap",snap);
+    autoGame=val(L"AutoGame",autoGame);island=clamp(val(L"Island",island),0,3);
+    barLyrics=val(L"BarLyrics",barLyrics);
+    if(!write){
+        wchar_t path[4096]{};
+        GetPrivateProfileStringW(L"LocalTools",L"Game",L"",path,4096,settings.c_str());
+        gamePath=path;onlineLyrics=GetPrivateProfileIntW(L"LocalTools",L"LyricsOnline",0,settings.c_str())!=0;
+    }
+    scrollVolume=val(L"ScrollVolume",scrollVolume);
+    openLabels=val(L"OpenLabels",openLabels);
     dockAlerts=val(L"DockAlerts",dockAlerts);
     revealAlerts=val(L"RevealAlerts",revealAlerts);
     reduced=val(L"ReduceMotion",reduced);speed=clamp(val(L"Speed",speed),50,200);

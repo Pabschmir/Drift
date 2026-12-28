@@ -58,7 +58,7 @@ void tipText(){
     int w=202,x=clamp(int(pt.x)-px(w)/2,int(mi.rcWork.left)+3,int(mi.rcWork.right)-px(w)-3);
     int y=pt.y+px(19);if(y+px(32)>mi.rcWork.bottom)y=pt.y-px(40);
     tooltip.draw(w,32,[&](Paint& p){
-        p.box(1,1,w-2,30,9,night,.98f);p.box(1,1,w-2,30,9,white,.17f,true);
+        p.glass(1,1,w-2,30,9,.93f);
         p.text(utility::hint(hovered),5,0,w-10,32,12,white,true);
     });
     check(comp->Commit());SetWindowPos(tip,HWND_TOPMOST,x,y,px(w),px(32),SWP_NOACTIVATE|SWP_SHOWWINDOW);
@@ -71,11 +71,11 @@ void brightnessPaint(Paint& p,int y,int h){
     int cy=y+h/2,value=lightDraft>=0?lightDraft:light;
     p.box(16,y,312,h,12,white,.066f);
     p.glyph(0xE706,38,cy,17,dim);
-    p.box(60,cy-3,211,6,3,white,value<0?.09f:.19f);
+    p.box(60,cy-9,211,18,9,white,value<0?.09f:.19f);
     if(value>=0){
         float end=60+211*motion::brightnessValue.display(value,false,lightDraft>=0?55:160)/100.f;
-        if(value)p.box(60,cy-3,end-60,6,3,accent);
-        p.box(end-7,cy-7,14,14,7,accent);
+        if(value)p.box(60,cy-9,max(10.f,end-60),18,9,accent);
+
     }
     p.text(value>=0?to_wstring(value)+L"%":lightBusy?L"…":L"N/A",277,y,46,h,12,dim,true);
 }
@@ -117,8 +117,8 @@ void tile(Paint& p,Box b){
         Str detail=bt?(linked?connectedBluetooth:radioLabel(bluetooth)):
             offline?(linkState==LinkState::Local?L"No internet":L"Offline"):
             wired?(linkState==LinkState::Checking?L"Checking…":L"Connected"):wlan?networks.current:radioLabel(wifi);
-        p.box(x,y,w,h,11,on?accent:white,(on?.105f:.046f)+glow);
-        p.box(x+12,cy-13,26,26,13,on?accent:white,on?.94f:.075f);
+        p.box(x,y,w,h,12,white,.07f+glow);
+        p.box(x+10,cy-15,30,30,15,on?accent:white,on?.97f:.10f);
         p.glyph(bt?0xE702:offline?0xE774:wired?0xE839:0xE701,x+25,cy,14,on?night:dim);
         if(!bt&&offline)p.box(x+30,cy+5,9,9,4.5,0xFF785E);
         p.text(title,x+49,cy-21,w-54,22,13,white,false,true);
@@ -126,8 +126,9 @@ void tile(Paint& p,Box b){
     }
     if(id==Night||id==Quiet){
         int i=id==Quiet;bool on=switches::state[i]==1;
-        p.box(x,y,w,h,12,on?accent:white,(on?.22f:.078f)+glow);
-        p.glyph(i?(on?0xE7ED:0xEA8F):(on?0xE708:0xE706),x+22,cy,16,on?accent:dim);
+        p.box(x,y,w,h,12,white,.07f+glow);
+        p.box(x+8,cy-13,26,26,13,on?accent:white,on?.98f:.10f);
+        p.glyph(i?(on?0xE7ED:0xEA8F):(on?0xE708:0xE706),x+21,cy,14,on?night:dim);
         p.text(names[id],x+40,cy-19,w-42,21,13,white,false,true);
         p.text(switches::label(i),x+40,cy,w-43,18,11,on?white:dim);return;
     }
@@ -135,7 +136,7 @@ void tile(Paint& p,Box b){
     int cx=x+(small?w/2:25),iy=cy;
     bool lit=utility::lit(id);
     auto color=id==Eject&&!ejectItem.eject?0x939397:lit?accent:white;
-    p.box(x,y,w,h,10,lit?accent:white,(lit?.17f:.058f)+glow);
+    p.box(x,y,w,h,12,white,.07f+glow);
     if(id>=Cpu&&id<=Gpu){
         auto value=metric(id,w);
         utility::meter(p,id,small?cx:x+31,small?cy-10:cy,h<60?14:19,false);
@@ -146,6 +147,12 @@ void tile(Paint& p,Box b){
         }
         return;
     }
+    if(small&&h>=48){
+        iy=cy-8;if(lit)color=night;
+        p.box(cx-14,iy-14,28,28,14,lit?accent:white,lit?.95f:.09f);
+        const wchar_t* label=id==Shot?L"Capture":id==Reticle?L"Aim":id==Notes?L"Notes":id==Picker?L"Color":id==Record?L"Record":id==Clip?L"Clipboard":id==Eject?L"Eject":id==Topmost?L"Pin":id==Translate?L"Translate":names[id];
+        p.text(compact(label,11),x+1,cy+9,w-2,16,10,dim,true);
+    }
     if(id==Eject){
         for(int k=0;k<7;k++)p.box(cx-k-1,iy-6+k,2*k+2,1.2f,.5f,color);
         p.box(cx-7,iy+4,14,2,1,color);
@@ -153,8 +160,8 @@ void tile(Paint& p,Box b){
         if(recorder::active)recorder::indicator(p,cx,iy);
         else{p.box(cx-9,iy-9,18,18,9,white,.9f,true);p.box(cx-6,iy-6,12,12,6,0xFF5865);}
     }else if(id==Picker)p.glyph(0xEF3C,cx,iy,16,color);
-    else if(id==Reticle)p.aimMark(cx,cy,18,color);
-    else p.glyph(utility::glyph(id),cx,cy,16,color);
+    else if(id==Reticle)p.aimMark(cx,iy,18,color);
+    else p.glyph(utility::glyph(id),cx,iy,16,color);
     if(!small)p.text(names[id],x+44,cy-12,w-46,24,13,color,false,true);
 }
 void toggleGallery(){

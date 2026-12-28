@@ -68,6 +68,8 @@ int guardMain(DWORD pid){
     APPBARDATA ab{sizeof(ab)};ab.hWnd=task;
     auto prior=SHAppBarMessage(ABM_GETSTATE,&ab);
     bool change=(prior&ABS_AUTOHIDE)==0;
+    // Preserve the user's desired auto-hide state separately while Drift owns the taskbar.
+    HANDLE autoHidePref=CreateEventW(nullptr,TRUE,!change,(guardName(pid)+L".AutoHide").c_str());
     auto apply=[&](HWND w){
         ab.hWnd=w;
         ab.lParam=SHAppBarMessage(ABM_GETSTATE,&ab)|ABS_AUTOHIDE;
@@ -98,6 +100,7 @@ int guardMain(DWORD pid){
     secondaryBars::restore();
     task=explorerTaskbar();ab.hWnd=task;
     if(task&&visible)ShowWindowAsync(task,SW_SHOWNOACTIVATE);
+    if(autoHidePref){change=WaitForSingleObject(autoHidePref,0)!=WAIT_OBJECT_0;CloseHandle(autoHidePref);}
     if(change&&task){ab.lParam=SHAppBarMessage(ABM_GETSTATE,&ab)&~ABS_AUTOHIDE;SHAppBarMessage(ABM_SETSTATE,&ab);}
     return 0;
 }

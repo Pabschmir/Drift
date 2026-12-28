@@ -1,6 +1,6 @@
 #pragma once
 namespace units {
-struct Unit{const wchar_t* name;double factor;double offset=0;};
+struct Unit{const wchar_t* name;double factor;double offset=0;const wchar_t* description=nullptr;};
 const std::vector<std::vector<Unit>> groups{
     {{L"km",1000},{L"mi",1609.344},{L"m",1},{L"ft",.3048},{L"in",.0254},{L"cm",.01},{L"mm",.001},{L"yd",.9144},{L"nmi",1852}},
     {{L"kg",1},{L"lb",.45359237},{L"g",.001},{L"oz",.028349523125}},
@@ -8,7 +8,56 @@ const std::vector<std::vector<Unit>> groups{
     {{L"km/h",1},{L"mph",1.609344},{L"m/s",3.6},{L"knots",1.852}},
     {{L"L",1},{L"US gal",3.785411784},{L"mL",.001},{L"US fl oz",.0295735295625},{L"UK gal",4.54609}},
     {{L"m²",1},{L"ft²",.09290304},{L"ha",10000},{L"acres",4046.8564224}},
-    {{L"USD",1},{L"IDR",1},{L"SGD",1},{L"EUR",1},{L"GBP",1},{L"AUD",1},{L"MYR",1},{L"PHP",1},{L"THB",1},{L"JPY",1},{L"KRW",1},{L"INR",1},{L"CAD",1},{L"CNY",1},{L"HKD",1},{L"VND",1},{L"NZD",1},{L"TWD",1},{L"CHF",1},{L"AED",1}}
+    {
+        {L"USD",1,0,L"US dollar"},
+        {L"IDR",1,0,L"Indonesian rupiah"},
+        {L"SGD",1,0,L"Singapore dollar"},
+        {L"EUR",1,0,L"Euro"},
+        {L"GBP",1,0,L"British pound"},
+        {L"AUD",1,0,L"Australian dollar"},
+        {L"MYR",1,0,L"Malaysian ringgit"},
+        {L"PHP",1,0,L"Philippine peso"},
+        {L"THB",1,0,L"Thai baht"},
+        {L"JPY",1,0,L"Japanese yen"},
+        {L"KRW",1,0,L"South Korean won"},
+        {L"INR",1,0,L"Indian rupee"},
+        {L"CAD",1,0,L"Canadian dollar"},
+        {L"CNY",1,0,L"Chinese yuan"},
+        {L"HKD",1,0,L"Hong Kong dollar"},
+        {L"VND",1,0,L"Vietnamese dong"},
+        {L"NZD",1,0,L"New Zealand dollar"},
+        {L"TWD",1,0,L"Taiwan dollar"},
+        {L"CHF",1,0,L"Swiss franc"},
+        {L"AED",1,0,L"UAE dirham"},
+        {L"SEK",1,0,L"Swedish krona"},
+        {L"NOK",1,0,L"Norwegian krone"},
+        {L"DKK",1,0,L"Danish krone"},
+        {L"ISK",1,0,L"Icelandic króna"},
+        {L"PLN",1,0,L"Polish zloty"},
+        {L"CZK",1,0,L"Czech koruna"},
+        {L"HUF",1,0,L"Hungarian forint"},
+        {L"RON",1,0,L"Romanian leu"},
+        {L"TRY",1,0,L"Turkish lira"},
+        {L"ILS",1,0,L"Israeli shekel"},
+        {L"BRL",1,0,L"Brazilian real"},
+        {L"MXN",1,0,L"Mexican peso"},
+        {L"ZAR",1,0,L"South African rand"},
+        {L"SAR",1,0,L"Saudi riyal"},
+        {L"QAR",1,0,L"Qatari riyal"},
+        {L"KWD",1,0,L"Kuwaiti dinar"},
+        {L"PKR",1,0,L"Pakistani rupee"},
+        {L"BDT",1,0,L"Bangladeshi taka"},
+        {L"LKR",1,0,L"Sri Lankan rupee"},
+        {L"EGP",1,0,L"Egyptian pound"},
+        {L"NGN",1,0,L"Nigerian naira"},
+        {L"KES",1,0,L"Kenyan shilling"},
+        {L"ARS",1,0,L"Argentine peso"},
+        {L"CLP",1,0,L"Chilean peso"},
+        {L"COP",1,0,L"Colombian peso"},
+        {L"PEN",1,0,L"Peruvian sol"},
+        {L"UAH",1,0,L"Ukrainian hryvnia"},
+        {L"MAD",1,0,L"Moroccan dirham"}
+    }
 };
 inline double convert(double amount,Unit from,Unit to){
     return (amount*from.factor+from.offset-to.offset)/to.factor;

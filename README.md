@@ -10,35 +10,37 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.6">Download 0.9.6</a></strong>
+  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.7">Download 0.9.7</a></strong>
   &nbsp; · &nbsp; <a href="#install-or-update">Installation</a>
   &nbsp; · &nbsp; <a href="Quick-guide.md">Quick guide</a>
   &nbsp; · &nbsp; <a href="CONTRIBUTING.md">Build from source</a>
 </p>
 
-![Drift Control Center, crosshair editor, custom color wheel, compact media controls and hourly weather](docs/images/tools.png)
+![Drift bar layouts, glass Control Center, lyrics, weather, timer and dock with open app labels](docs/images/islands.png)
 
 <p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Preview builds &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
 ## Install or update
 
-Choose **one** installer from the [0.9.6 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.6). Both support Intel and AMD x64 PCs and Windows on ARM64.
+Choose **one** installer from the [0.9.7 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.7). Both support Intel and AMD x64 PCs and Windows on ARM64.
 
 | Download | When to use it |
 | --- | --- |
-| **[Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/tag/v0.9.6)** | Recommended for notification sync. On a standard Windows 11 PC, you can use it without Developer Mode. Read the certificate steps below first. |
-| **[Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.6/Drift-Setup.exe)** | Classic per-user install. Windows may block notification registration without Developer Mode. |
+| **[Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/tag/v0.9.7)** | Recommended for notification sync. On a standard Windows 11 PC, you can use it without Developer Mode. Read the certificate steps below first. |
+| **[Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.7/Drift-Setup.exe)** | Classic per-user install. Windows may block notification registration without Developer Mode. |
 
 > [!IMPORTANT]
-> This preview is self-signed. Before installing the MSIX, [verify the public certificate and follow the one-time administrator steps](https://github.com/Pabschmir/Drift/releases/tag/v0.9.6). Only trust it if you can confirm the fingerprint with the developer. Windows will ask separately before Drift can read notifications from other apps.
+> This preview is self-signed. Before installing the MSIX, [verify the public certificate and follow the one-time administrator steps](https://github.com/Pabschmir/Drift/releases/tag/v0.9.7). Only trust it if you can confirm the fingerprint with the developer. Windows will ask separately before Drift can read notifications from other apps.
 
-For updates, use the same installation method. Before switching methods, back up your notes and settings, quit Drift and uninstall the previous copy. [Verify the download with SHA-256](https://github.com/Pabschmir/Drift/releases/download/v0.9.6/SHA256SUMS.txt).
+For updates, use the same installation method. Before switching methods, back up your notes and settings, quit Drift and uninstall the previous copy. [Verify the download with SHA-256](https://github.com/Pabschmir/Drift/releases/download/v0.9.7/SHA256SUMS.txt).
 
 ## A tour of Drift
 
 ### Arrange your desktop
 
 Drag apps into folders, hover over an icon to preview its windows and give each monitor its own bar layout. Open the mixer to adjust an individual app or switch audio devices. New notifications can briefly reveal the dock and bounce the matching icon.
+
+Under **Settings → Dock & taskbar**, turn on **Show labels for open apps** to see app names beside running icons. Scroll over an icon or label to adjust that app’s volume. Shift+scroll cycles grouped windows. Turn off **Scroll to adjust app volume** for the previous behavior, with Ctrl+scroll for volume.
 
 ![Desktop bar with the volume mixer, notification inbox, grouped apps, dock and Control Center](docs/images/preview.png)
 
@@ -50,6 +52,10 @@ Type `>` in Drift Start to browse commands. Open a widget, drag it by its header
 
 | In Start | What opens |
 | --- | --- |
+| `>lyrics` | Resizable synchronized lyrics with per-track timing controls |
+| `>timer 10m`, `>keepawake` | A countdown or a temporary sleep override |
+| `>everything`, `>emoji` | Search local files or find emoji and symbols |
+| `>qr`, `>speedtest` | QR tools or a network speed test |
 | `>notes` or `>notes 2` | One of eight locally saved sticky notes |
 | `>converter` or `>translate` | Unit and currency conversions or a translation window |
 | `>player`, `>calendar`, `>weather` | A standalone player, calendar or forecast |
@@ -63,7 +69,7 @@ Type `>` in Drift Start to browse commands. Open a widget, drag it by its header
 | --- | --- |
 | ![Light theme with a sky accent and bar preview](docs/images/appearance.png) | ![Dark theme with dock sizing, auto-hide, notifications and hover controls](docs/images/dock.png) |
 
-Press <kbd>Ctrl</kbd> + <kbd>F</kbd> in Settings to jump to any control. Try **Search position** to move the launcher to the center or a screen edge, or **Show weather in dock** for a compact forecast.
+Drag the Settings header to move the window or any edge to resize it. Under **Desktop bar**, choose one of 14 double-click actions. **Show desktop** is the default. Press <kbd>Ctrl</kbd> + <kbd>F</kbd> in Settings to jump to any control. Try **Search position** to move the launcher to the center or a screen edge, or **Show weather in dock** for a compact forecast.
 
 ## Features
 
@@ -80,7 +86,7 @@ Press <kbd>Ctrl</kbd> + <kbd>F</kbd> in Settings to jump to any control. Try **S
 | **Second monitor** | Give the second bar its own size, position, clock and widget layout. |
 | **System tray** | Pin frequently used icons, open native app menus and choose a compact scrolling tray or an expanded view. |
 | **Control Center** | Add, resize and rearrange tiles. Right-click Wi-Fi or Bluetooth to pin them to the bar. Check Ethernet or Wi-Fi, manage Bluetooth, change power modes, eject drives or pick a color from the screen and copy its HEX code. |
-| **Audio mixer** | Adjust individual app volumes, mute apps and switch audio inputs and outputs. |
+| **Audio mixer** | Adjust app volumes, route apps to different outputs and switch default devices. |
 | **Floating widgets** | Type **>notes**, **>converter**, **>translate**, **>calendar**, **>weather** or **>player** in Start. Use Pin to keep a window above other apps. |
 | **Crosshair** | Toggle with **>xhair**. Open **>xhair setting** to choose a shape or local image and adjust position, color, size and opacity. The overlay starts off each session. |
 | **Screenshots** | Choose Snipping Tool, ShareX region capture or a local app under **Quick tools → Screenshot app**. |
@@ -122,6 +128,7 @@ You can disable daily GitHub update checks in **Settings → Updates**.
 - Start with `/` for a local file search. Try `/ invoice *.pdf !draft`, `/ folder:projects`, `/ D: video:` or `/ ext:jpg;png`. Drift caches filenames in memory while searching and releases idle indexes after ten minutes. Press F5 to rebuild. Results are limited to 512. Hidden folders, system entries and network drives are excluded.
 - Question-like searches and queries beginning with `?` can send text to Wikipedia for inline previews. Turn off **Web previews via Wikipedia** in **Start & search** to disable these requests. Full web searches use Google. Currency conversions use Frankfurter reference rates.
 
+- **Lyrics** can use local LRC files. Optional LRCLIB lookup sends the artist and title to the service. **Speed test** contacts Cloudflare when started.
 - **Online features** use [Open-Meteo](https://open-meteo.com/) for weather and [APIHariLibur](https://github.com/guangrei/APIHariLibur_V2) for Indonesian holidays. Both are optional.
 - **Device controls** depend on your hardware and drivers. Some wireless receivers need [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) for battery readings. Support for Night light and Do not disturb varies by Windows version.
 

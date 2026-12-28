@@ -5,8 +5,9 @@ INT_PTR CALLBACK folderProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
     if(m==WM_INITDIALOG){
         d=reinterpret_cast<NameDialog*>(lp);
         SetWindowLongPtrW(w,DWLP_USER,(LONG_PTR)d);
+        SetLayeredWindowAttributes(w,0,238,LWA_ALPHA);
         BOOL dark=TRUE;DwmSetWindowAttribute(w,20,&dark,sizeof(dark));
-        d->bg=CreateSolidBrush(RGB(27,27,30));d->field=CreateSolidBrush(RGB(47,47,51));
+        d->bg=CreateSolidBrush(RGB(35,35,35));d->field=CreateSolidBrush(RGB(52,52,52));
         Str caption=!d->prompt.empty()?d->prompt:d->editing?L"Rename folder":L"New app folder";
         SetWindowTextW(w,caption.c_str());
         int x=(screenW-px(344))/2,y=(screenH-px(158))/2;
@@ -26,7 +27,7 @@ INT_PTR CALLBACK folderProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
         auto label=control(L"STATIC",caption.c_str(),100,0,18,14,310,26);
         SendMessage(label,WM_SETFONT,(WPARAM)d->title,TRUE);
         HWND edit=control(L"EDIT",d->text.c_str(),101,ES_AUTOHSCROLL|WS_TABSTOP,26,58,292,23);
-        SendMessage(edit,EM_SETLIMITTEXT,d->prompt.empty()?26:64,0);
+        SendMessage(edit,EM_SETLIMITTEXT,d->prompt.empty()?26:d->prompt==L"Full path or web URL"?2048:d->prompt.starts_with(L"LRCLIB")?256:64,0);
         control(L"BUTTON",L"Cancel",IDCANCEL,BS_OWNERDRAW|WS_TABSTOP,130,105,92,35);
         control(L"BUTTON",d->editing?L"Save":L"Create",IDOK,BS_OWNERDRAW|WS_TABSTOP,230,105,96,35);
         SendMessage(w,DM_SETDEFID,IDOK,0);
@@ -38,7 +39,7 @@ INT_PTR CALLBACK folderProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
         SelectObject(dc,GetStockObject(NULL_PEN));SelectObject(dc,d->field);
         RoundRect(dc,px(17),px(47),px(327),px(88),px(15),px(15));EndPaint(w,&ps);return TRUE;
     }
-    if(d&&m==WM_CTLCOLOREDIT){SetTextColor((HDC)wp,RGB(250,250,250));SetBkColor((HDC)wp,RGB(47,47,51));return (INT_PTR)d->field;}
+    if(d&&m==WM_CTLCOLOREDIT){SetTextColor((HDC)wp,RGB(250,250,250));SetBkColor((HDC)wp,RGB(52,52,52));return (INT_PTR)d->field;}
     if(d&&m==WM_DRAWITEM){
         auto& a=*(DRAWITEMSTRUCT*)lp;auto dc=a.hDC;int saved=SaveDC(dc);
         bool primary=a.CtlID==IDOK,down=a.itemState&ODS_SELECTED;
@@ -54,7 +55,7 @@ INT_PTR CALLBACK folderProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
     }
     if(m==WM_COMMAND&&d){
         if(LOWORD(wp)==IDOK){
-            wchar_t buf[70]{};GetDlgItemTextW(w,101,buf,70);
+            wchar_t buf[2049]{};GetDlgItemTextW(w,101,buf,2049);
             Str s=buf;auto begin=s.find_first_not_of(L" \t");
             if(begin==Str::npos){MessageBeep(MB_ICONINFORMATION);return TRUE;}
             s=s.substr(begin,s.find_last_not_of(L" \t")-begin+1);
@@ -74,6 +75,7 @@ INT_PTR CALLBACK folderProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
 bool inputName(NameDialog& data){
     if(test)return false;
     struct alignas(4) DialogSpec{DLGTEMPLATE body;WORD menu,windowClass,title;} dialog{};
+    dialog.body.dwExtendedStyle=WS_EX_LAYERED;
     dialog.body.style=WS_POPUP|DS_CENTER|WS_CLIPCHILDREN;
     dialog.body.cx=190;dialog.body.cy=96;
     inMenu=true;

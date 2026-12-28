@@ -34,7 +34,7 @@ void hint(Button button){
     for(auto& b:buttons)if(b.id==button){
         int width=clamp(28+(int)text.size()*7,142,368);
         tooltip.draw(width,34,[&](Paint& p){
-            p.box(1,1,width-2,32,9,night,.93f);p.box(1,1,width-2,32,9,white,.17f,true);
+            p.glass(1,1,width-2,32,9,.93f);
             p.text(text,6,1,width-12,32,12,white,true);
         });
         check(comp->Commit());

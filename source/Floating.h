@@ -8,7 +8,9 @@ struct View {
     Panel surface;
     bool pinned=false;
     int month=0,day=0,scroll=0;
-    int height()const{return type==PLAYER?mini::height:type==CALENDAR?450:466;}
+    int lyricW=422,lyricH=414;
+    int width()const{return type==LYRICVIEW?lyricW:344;}
+    int height()const{return type==PLAYER?mini::playerHeight(true):type==COUNTDOWN?242:type==SPEEDVIEW?216:type==LYRICVIEW?lyricH:type==QRVIEW?366:type==CALENDAR?450:466;}
     Str key()const{return Str(L"Floating-")+title;}
     void store(PCWSTR name,int value){
         if(!test)WritePrivateProfileStringW(key().c_str(),name,to_wstring(value).c_str(),settings.c_str());
@@ -22,17 +24,19 @@ struct View {
     };
     void paint(){
         if(!win||closing||!surface.visual||IsIconic(win))return;
-        surface.draw(344,36+height(),[&](Paint& p){
+        surface.draw(width(),36+height(),[&](Paint& p){
             MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST),&mi);
             p.light=type!=PLAYER&&plusui::isLight(!(mi.dwFlags&MONITORINFOF_PRIMARY));
-            p.glass(1,1,342,34,12,.96f);
+            p.glass(1,1,width()-2,34,12,.96f);
             p.text(title,16,1,205,33,13,white,false,true);
-            if(pinned)p.box(239,5,61,26,8,accent,.18f);
-            p.text(pinned?L"Unpin":L"Pin",239,5,61,26,12,pinned?accent:dim,true,true);
-            p.glyph(0xE711,321,18,12,dim);
+            if(pinned)p.box(width()-105,5,61,26,8,accent,.18f);
+            p.text(pinned?L"Unpin":L"Pin",width()-105,5,61,26,12,pinned?accent:dim,true,true);
+            p.glyph(0xE711,width()-23,18,12,dim);
             D2D1::Matrix3x2F original;p.dc->GetTransform(&original);
             p.dc->SetTransform(D2D1::Matrix3x2F::Translation(0,36)*original);
             if(type==PLAYER)mini::paint(p,true);
+            else if(type==LYRICVIEW)lyrics::paint(p,0,true,width(),height());
+            else if(type==COUNTDOWN||type==SPEEDVIEW||type==QRVIEW)extras::paint(p,type,height());
             else if(type==FORECAST)forecastPanel(p);
             else{
                 Dates scope(*this);p.glass(1,1,342,height()-2,17,.94f);calendar(p);
@@ -52,16 +56,43 @@ struct View {
             SetWindowLongPtrW(w,GWLP_USERDATA,LONG_PTR(v));
         }
         if(!v)return DefWindowProcW(w,msg,wp,lp);
+        if(v->type==LYRICVIEW){
+            if(msg==WM_NCCALCSIZE)return 0;
+            if(msg==WM_GETMINMAXINFO){
+                reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize={px(344),px(282)};return 0;
+            }
+            if(msg==WM_NCHITTEST){
+                RECT r{};GetWindowRect(w,&r);
+                int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp),b=px(6);
+                bool l=x<r.left+b,rgt=x>=r.right-b;
+                if(x>=r.right-px(22)&&y>=r.bottom-px(22))return HTBOTTOMRIGHT;
+                if(y<r.top+b)return l?HTTOPLEFT:rgt?HTTOPRIGHT:HTTOP;
+                if(y>=r.bottom-b)return l?HTBOTTOMLEFT:rgt?HTBOTTOMRIGHT:HTBOTTOM;
+                return l?HTLEFT:rgt?HTRIGHT:HTCLIENT;
+            }
+            if(msg==WM_SIZE&&wp!=SIZE_MINIMIZED){
+                v->lyricW=max(344,int(lround(LOWORD(lp)/dpi)));
+                v->lyricH=max(246,int(lround(HIWORD(lp)/dpi))-36);
+                v->paint();return 0;
+            }
+            if(msg==WM_EXITSIZEMOVE){v->store(L"Width",v->width());v->store(L"Height",v->height());}
+        }
         int x=int(GET_X_LPARAM(lp)/dpi),y=int(GET_Y_LPARAM(lp)/dpi)-36;
         if(msg==WM_KEYDOWN&&wp==VK_ESCAPE){DestroyWindow(w);return 0;}
         if(msg==WM_NCDESTROY){
             v->surface={};v->win=nullptr;SetWindowLongPtrW(w,GWLP_USERDATA,0);
-            if(v->type==PLAYER&&!test&&!closing)mini::updateMeter();
+            if((v->type==PLAYER||v->type==LYRICVIEW)&&!test&&!closing)mini::updateMeter();
+        }
+        if(msg==WM_MOUSEWHEEL&&(v->type==LYRICVIEW||(v->type==PLAYER&&lyrics::detached))){
+            lyrics::scroll(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1);v->paint();return 0;
         }
         if(msg==WM_MOUSEWHEEL&&v->type==CALENDAR){
             v->scroll=max(0,v->scroll+(GET_WHEEL_DELTA_WPARAM(wp)<0?1:-1));v->paint();return 0;
         }
-        if(msg==WM_TIMER){v->paint();return 0;}
+        if(msg==WM_TIMER){
+            if(v->type==COUNTDOWN&&(!plusui::due||plusui::shutdownDue)){DestroyWindow(w);return 0;}
+            v->paint();return 0;
+        }
         if(msg==WM_EXITSIZEMOVE){
             RECT r;GetWindowRect(w,&r);v->store(L"X",r.left);v->store(L"Y",r.top);
         }
@@ -73,10 +104,23 @@ struct View {
         }
         if(msg==WM_LBUTTONDOWN){
             if(y<0){
-                if(x>=304)DestroyWindow(w);
-                else if(x>=235)v->pin();
+                if(x>=v->width()-40)DestroyWindow(w);
+                else if(x>=v->width()-109)v->pin();
                 else SendMessageW(w,WM_NCLBUTTONDOWN,HTCAPTION,0);
-            }else if(v->type==PLAYER){if(mini::hit(x,y)!=9)mini::clickAt(x,y,w);}
+            }else if(v->type==PLAYER){
+                auto old=v->height();
+                if(mini::hit(x,y)!=9)mini::clickAt(x,y,w);
+                if(v->height()!=old){
+                    RECT r;GetWindowRect(w,&r);MONITORINFO mi{sizeof(mi)};
+                    GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST),&mi);
+                    int h=px(36+v->height());
+                    SetWindowPos(w,nullptr,r.left,max(mi.rcWork.top,min(r.top,mi.rcWork.bottom-h)),px(344),h,SWP_NOZORDER|SWP_NOACTIVATE);
+                }
+            }
+            else if(v->type==LYRICVIEW){lyrics::click(x,y,v->width(),v->height());}
+            else if(v->type==QRVIEW){if(y>=320)extras::copyQR(w);}
+            else if(v->type==COUNTDOWN){if(y>=194){plusui::due=0;KillTimer(bar,104);DestroyWindow(w);return 0;}}
+            else if(v->type==SPEEDVIEW){if(y>=166)extras::speed();}
             else if(v->type==FORECAST)forecastClick(x,y);
             else if(y<78)openPrefs(3);
             else {Dates scope(*v);monthClick(x,y,false);}
@@ -85,33 +129,40 @@ struct View {
         return DefWindowProcW(w,msg,wp,lp);
     }catch(...){PostMessageW(w,WM_CLOSE,0,0);return 0;}
     void show(){
-        if(win){if(!test){ShowWindow(win,SW_RESTORE);SetForegroundWindow(win);}return;}
+        if(win){paint();if(!test){ShowWindow(win,SW_RESTORE);SetForegroundWindow(win);}return;}
         auto inst=GetModuleHandleW(nullptr);
         WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=inst;wc.lpszClassName=L"Drift.FloatingWidget";
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(inst,MAKEINTRESOURCEW(101));RegisterClassW(&wc);
         auto get=[&](PCWSTR name,int fallback){return test?fallback:int(GetPrivateProfileIntW(key().c_str(),name,fallback,settings.c_str()));};
         pinned=get(L"Pinned",0)!=0;POINT pt{};GetCursorPos(&pt);
-        int x=get(L"X",pt.x-px(172)),y=get(L"Y",pt.y-px(22)),w=px(344),h=px(height()+36);
+        if(type==LYRICVIEW){
+            lyricW=clamp(get(L"Width",422),344,8192);lyricH=clamp(get(L"Height",414),246,8192);
+        }
+        int x=get(L"X",pt.x-px(width()/2)),y=get(L"Y",pt.y-px(22)),w=px(width()),h=px(height()+36);
         MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(MonitorFromPoint({x,y},MONITOR_DEFAULTTONEAREST),&mi);
         auto r=mi.rcWork;
+        if(type==LYRICVIEW){w=min(w,int(r.right-r.left));h=min(h,int(r.bottom-r.top));}
         x=clamp(x,int(r.left),max(int(r.left),int(r.right)-w));
         y=clamp(y,int(r.top),max(int(r.top),int(r.bottom)-h));
         win=CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP|WS_EX_APPWINDOW|(pinned?WS_EX_TOPMOST:0),wc.lpszClassName,title,
-            WS_POPUP,x,y,w,h,nullptr,nullptr,inst,this);
+            WS_POPUP|(type==LYRICVIEW?WS_THICKFRAME:0),x,y,w,h,nullptr,nullptr,inst,this);
         if(!win)return;
         surface.attach(win);paint();
         if(test)return;
         if(type==PLAYER)mini::start();
-        else SetTimer(win,1,type==CALENDAR?10000:2000,nullptr);
+        else if(type!=QRVIEW)SetTimer(win,1,type==CALENDAR?10000:type==FORECAST?2000:250,nullptr);
         ShowWindow(win,SW_SHOW);SetForegroundWindow(win);
     }
 };
 View player{PLAYER,L"Media player"},forecast{FORECAST,L"Weather"},dates{CALENDAR,L"Calendar"};
-bool hasPlayer(){return player.win!=nullptr;}
-void updatePlayer(){player.paint();}
-void closeAll(){for(auto v:{&player,&forecast,&dates})if(v->win)DestroyWindow(v->win);}
+View timer{COUNTDOWN,L"Timer"},speed{SPEEDVIEW,L"Network speed"},qr{QRVIEW,L"QR code"},words{LYRICVIEW,L"Lyrics"};
+bool hasPlayer(){return player.win!=nullptr||words.win!=nullptr;}
+void updatePlayer(){player.paint();if(lyrics::browseAt<0&&track.playing)words.paint();}
+void closeAll(){for(auto v:{&player,&forecast,&dates,&timer,&speed,&qr,&words})if(v->win)DestroyWindow(v->win);}
 void open(PanelType type){
     hidePanel();
-    (type==PLAYER?player:type==CALENDAR?dates:forecast).show();
+    if(type==LYRICVIEW){lyrics::ensure();mini::updateMeter();}
+    (type==COUNTDOWN?timer:type==SPEEDVIEW?speed:type==QRVIEW?qr:type==LYRICVIEW?words:type==PLAYER?player:type==CALENDAR?dates:forecast).show();
+    if(type==LYRICVIEW)mini::updateMeter();
 }
 }

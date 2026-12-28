@@ -1,6 +1,7 @@
 // Mini player. The bars visualize recent session peaks, never captured audio.
 namespace mini {
 constexpr int height=286;
+int playerHeight(bool detached){return height+((detached?lyrics::detached:lyrics::expanded)?246:0);}
 constexpr int jobs[]={4,1,2,3,5},centers[]={45,106,172,238,299};
 int held=0,hovered=-1;
 Str volumeSource,meterSource;
@@ -51,12 +52,14 @@ struct Dynamics{
 ULONGLONG sampled=0;
 bool polling=false,outputMeter=false;
 int hit(int x,int y){
+    if(y>=286)return 13;
+    if(y>=244&&x>=300)return 12;
     if(y<46&&x>=296)return 9;
     if(y<46&&x>=252)return 10;
     if(y>=148&&y<178&&x>=14&&x<=330)return 7;
     if(y>=190&&y<239)for(int n=0;n<5;n++)if(abs(x-centers[n])<=22)return jobs[n];
     if(y>=246&&y<282&&x>=12&&x<50)return 8;
-    if(y>=246&&y<282&&x>=50&&x<=292)return 11;
+    if(y>=246&&y<282&&x>=50&&x<=255)return 11;
     return -1;
 }
 Str timeLabel(double seconds){
@@ -91,8 +94,8 @@ void tick(){
     }
     if(track.playing&&IsWindowVisible(dock))refreshDockMusic();
     if(floating::hasPlayer())floating::updatePlayer();
-    if(panel!=PLAYER&&!floating::hasPlayer())return;
-    if(!polling&&now-sampled>=2200){
+    if(panel!=PLAYER&&!floating::hasPlayer()&&!plusui::barLyrics)return;
+    if(!polling&&now-sampled>=((lyrics::expanded||lyrics::detached||plusui::barLyrics||floating::hasPlayer())?500:2200)){
         sampled=now;
         if(selected){
             polling=true;
@@ -100,15 +103,17 @@ void tick(){
                 timeline(t,s);
                 post(to,[s,t]{
                     polling=false;
-                    if((panel!=PLAYER&&!floating::hasPlayer())||selected!=s||track.title!=t.title||track.playing!=t.playing||held==7)return;
-                    track.start=t.start;track.duration=t.duration;track.position=t.position;track.stamp=t.stamp;
+                    if((panel!=PLAYER&&!floating::hasPlayer()&&!plusui::barLyrics)||selected!=s||track.title!=t.title||track.playing!=t.playing||held==7)return;
+                    auto corrected=t;reconcile(corrected,track);
+                    track.updated=corrected.updated;track.raw=corrected.raw;track.seekingUntil=corrected.seekingUntil;
+                    track.start=t.start;track.duration=corrected.duration;track.position=corrected.position;track.stamp=corrected.stamp;
                     if(!track.playing&&panel==PLAYER)drawPanel();
                 });
             });
         }
     }
     if(!track.playing)outputMeter=false;
-    if(!track.playing&&!held&&mediaErrorUntil==0){if(panel==PLAYER&&now==sampled)drawPanel();return;}
+    if(!track.playing&&!held&&mediaErrorUntil==0&&!lyrics::expanded){if(panel==PLAYER&&now==sampled)drawPanel();return;}
     if(mediaErrorUntil&&now>mediaErrorUntil)mediaErrorUntil=0;
     if(panel==PLAYER)drawPanel();
 }
@@ -127,19 +132,30 @@ void stop(){
 double seekFraction(int x){return clamp((x-21)/302.,0.,1.);}
 void slide(int x){
     if(held==7)draft=seekFraction(x);
-    if(held==11)setVolume(clamp((x-56)/229.f,0.f,1.f));
+    if(held==11)setVolume(clamp((x-56)/197.f,0.f,1.f));
     drawPanel();
 }
 void release(bool cancel){
     int job=held;held=0;
     if(GetCapture()==pop)ReleaseCapture();
     if(!cancel&&job==7&&track.title==seekTitle&&track.source==seekSource){
-        track.position=draft*track.duration;track.stamp=GetTickCount64();syncTrack(7,draft);
+        track.seek(draft*track.duration);syncTrack(7,draft);
     }
     drawPanel();
 }
 void clickAt(int x,int y,HWND owner=pop){
     int id=hit(x,y);
+    if(id==12){
+        auto& on=owner==pop?lyrics::expanded:lyrics::detached;
+        on=!on;if(on)lyrics::ensure();
+        if(owner==pop){drawPanel();}
+        return;
+    }
+    if(id==13){
+        if(y<326&&x>=295)floating::open(LYRICVIEW);
+        else lyrics::click(x,y-286,344,246);
+        return;
+    }
     if(id==9){hidePanel();return;}
     if(id==10){openPrefs(4);return;}
     auto volume=playerVolume();
@@ -155,6 +171,7 @@ void clickAt(int x,int y,HWND owner=pop){
 }
 void paint(Paint& p,bool detached=false){
     UINT color=track.tint;
+    int height=playerHeight(detached);
     auto shape=D2D1::RoundedRect(D2D1::RectF(1,1,343,height-1),17,17);
     p.glass(1,1,342,height-2,17,clamp(tint(),.83f,.93f));
     D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(color,.25f)},{.6f,D2D1::ColorF(white,.045f)},{1,D2D1::ColorF(color,.02f)}};
@@ -206,15 +223,19 @@ void paint(Paint& p,bool detached=false){
         p.glyph(glyphs[id],x,214,id==2?20:id==6?14:17,id==2?night:on?color:enabled?white:0x77777A);
         if(on)p.box(x-2,229,4,4,2,color);
     }
+    bool show=detached?lyrics::detached:lyrics::expanded;
+    if(show)lyrics::paint(p,286,false);
+    if(show||hovered==12)p.box(302,246,32,32,10,color,.16f);
+    p.glyph(0xE720,318,262,16,show?color:dim);
     auto channel=playerVolume();
     if(outputMeter&&channel)p.text(L"Output",266,133,62,16,10,dim,false,false,false,true);
-    if(!channel){p.glyph(0xE767,31,262,16,dim);p.text(outputMeter?L"Output meter · No app volume":L"No audio session",56,249,255,26,12,dim);return;}
+    if(!channel){p.glyph(0xE767,31,262,16,dim);p.text(outputMeter?L"Output meter · No app volume":L"No audio session",56,249,242,26,12,dim);return;}
     auto& outputLevel=*channel;outputLevel.read();
     float level=motion::playerVolume.display(outputLevel.volume,false,held==11?55:140);
     p.glyph(outputLevel.muted?0xE74F:0xE767,31,262,16,hovered==8?white:dim);
-    p.box(56,260,229,4,2,white,.18f);
-    if(level>0)p.box(56,260,level*229,4,2,white,outputLevel.muted?.26f:.81f);
-    p.box(51+level*229,257,10,10,5,white);
-    p.text(to_wstring(lround(level*100)),291,249,36,26,12,dim,true);
+    p.box(56,260,197,4,2,white,.18f);
+    if(level>0)p.box(56,260,level*197,4,2,white,outputLevel.muted?.26f:.81f);
+    p.box(51+level*197,257,10,10,5,white);
+    p.text(to_wstring(lround(level*100)),258,249,36,26,12,dim,true);
 }
 }

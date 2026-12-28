@@ -189,7 +189,7 @@ void previewHover(){
     const Item& item=items[hover];
     if(item.kind==DIVIDER)return;
     RECT r{};GetWindowRect(dock,&r);
-    previewAnchor=int(lround(sprites[hover].x1))+dxp(32);
+    previewAnchor=int(lround(sprites[hover].x1))+dxp(shelfui::pivot(item));
     if(opt.previews&&preview&&item.hwnd&&!item.windows.empty()){
         peek.app=item;mediaForPreview();showCards(0);return;
     }
@@ -198,7 +198,7 @@ void previewHover(){
     if(item.windows.size()>1)name+=L"  ·  "+to_wstring(item.windows.size())+L" windows";
     int width=clamp(24+int(name.size())*8,folder?187:72,384),height=folder?48:30;
     tooltip.draw(width,height,[&](Paint& p){
-        p.box(1,1,width-2,height-2,10,night,.96f);p.box(1,1,width-2,height-2,10,white,.17f,true);
+        p.glass(1,1,width-2,height-2,10,.93f);
         p.text(name,7,0,width-14,folder?27:30,13,white,true,true);
         if(folder)p.text(L"Ctrl + drag an app here to add",7,22,width-14,20,11,dim,true);
     });

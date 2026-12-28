@@ -21,6 +21,7 @@ Ptr<IMMDeviceEnumerator> devices;
 Ptr<IMMDevice> output;
 Ptr<IAudioEndpointVolume> master;
 #include "Devices.h"
+#include "AppAudio.h"
 struct Channel{
     Str name;
     Ptr<ISimpleAudioVolume> ctl;
@@ -31,6 +32,7 @@ struct Channel{
     float levelNow=0;
     Art art;
     Str key,appId;bool live=false;
+    Str endpoint,exe;
     void read(){
         if(ctl){ctl->GetMasterVolume(&volume);ctl->GetMute(&muted);}
         else if(master){master->GetMasterVolumeLevelScalar(&volume);master->GetMute(&muted);}
@@ -68,19 +70,24 @@ void scanAudio(vector<Channel>& audio=::audio,bool meterOnly=false){
     audio.push_back({L"Master volume"});audio.back().read();
     output->Activate(peakId,CLSCTX_ALL,nullptr,(void**)audio.back().meter.GetAddressOf());
     if(!old.empty())audio[0].levelNow=old[0].levelNow;
+    auto collect=[&](IMMDevice* endpoint,bool primary){
+    auto id=deviceId(endpoint);
     Ptr<IAudioSessionManager2> mgr;Ptr<IAudioSessionEnumerator> list;
-    auto hr=output->Activate(__uuidof(IAudioSessionManager2),CLSCTX_ALL,nullptr,(void**)mgr.GetAddressOf());
+    auto hr=endpoint->Activate(__uuidof(IAudioSessionManager2),CLSCTX_ALL,nullptr,(void**)mgr.GetAddressOf());
     if(SUCCEEDED(hr))hr=mgr->GetSessionEnumerator(&list);
-    sessionResult=hr;
+    if(primary)sessionResult=hr;
     if(FAILED(hr))return;
-    int n=0;sessionResult=list->GetCount(&n);
+    int n=0;hr=list->GetCount(&n);if(primary)sessionResult=hr;
     for(int i=0;i<n;++i){
         Ptr<IAudioSessionControl> session;Ptr<IAudioSessionControl2> info;AudioSessionState state;
         Channel row;
         if(FAILED(list->GetSession(i,&session))||FAILED(session.As(&info))||FAILED(session.As(&row.ctl))||
            FAILED(session->GetState(&state))||state==AudioSessionStateExpired)continue;
         DWORD pid=0;info->GetProcessId(&pid);
-        row.name=info->IsSystemSoundsSession()==S_OK?L"System sounds":label(processPath(pid));
+        if(info->IsSystemSoundsSession()==S_OK)pid=0;
+        if(!pid&&!primary)continue;
+        row.endpoint=id;row.exe=processPath(pid);
+        row.name=pid?label(row.exe):L"System sounds";
         if(row.name.empty())row.name=L"Audio session "+to_wstring(pid);
         row.pid=pid;row.live=state==AudioSessionStateActive;row.read();
         if(pid){
@@ -103,6 +110,19 @@ void scanAudio(vector<Channel>& audio=::audio,bool meterOnly=false){
         else if(pid&&!meterOnly)row.art=fileArt(processPath(pid));
         audio.push_back(std::move(row));
     }
+    };
+    collect(output.Get(),true);
+    Ptr<IMMDeviceCollection> endpoints;UINT total=0;
+    if(devices&&SUCCEEDED(devices->EnumAudioEndpoints(eRender,DEVICE_STATE_ACTIVE,&endpoints))){
+        endpoints->GetCount(&total);auto mainId=deviceId(output.Get());
+        for(UINT i=0;i<total;i++){
+            Ptr<IMMDevice> d;
+            if(SUCCEEDED(endpoints->Item(i,&d))&&deviceId(d.Get())!=mainId)collect(d.Get(),false);
+        }
+    }
+    vector<DWORD> playing;
+    for(auto& a:audio)if(a.live&&a.pid)playing.push_back(a.pid);
+    erase_if(audio,[&](auto& a){return !a.live&&find(playing.begin(),playing.end(),a.pid)!=playing.end();});
     stable_sort(audio.begin()+1,audio.end(),[](const auto& a,const auto& b){return a.name<b.name;});
 }
 
@@ -136,7 +156,15 @@ void mixer(Paint& p){
         if(!i)p.box(12,y,320,51,10,white,.07f);
         if(a.muted||!i||!paintLogo(p,a.art,21,y+13,24))
             p.glyph(a.muted?0xE74F:i?0xE8D6:0xE767,33,y+25,17,a.muted?dim:white);
-        p.text(audioLabel(a.name,29),56,y+1,212,24,13,white,false,true);
+        bool route=a.pid&&!a.exe.empty();
+        p.text(audioLabel(a.name,route?13:29),56,y+1,route?94:202,24,13,white,false,true);
+        if(route){
+            Str device=L"Output";
+            for(auto& d:ports[0])if(d.id==a.endpoint)device=d.name;
+            p.box(151,y+2,104,22,10,white,.09f);
+            p.text(audioLabel(device,13),159,y+1,77,24,11,white);
+            p.glyph(0xE70D,244,y+13,9,dim);
+        }
         p.text(to_wstring(lround(a.volume*100)),281,y+1,39,24,12,dim,true);
         p.box(57,y+30,252,8,4,0x555557,.9f);
         if(v>0)p.box(57,y+30,252*v,8,4,white,a.muted?.14f:.42f);
@@ -147,7 +175,7 @@ void mixer(Paint& p){
         }
         p.box(51+252*v,y+27,12,14,6,a.muted?dim:white);
     }
-    Str msg=deviceMessage.empty()?(FAILED(sessionResult)?L"Windows blocked app audio sessions":expanded>=0?L"Choose a Windows default device":L"Click an app icon to mute or unmute"):deviceMessage;
+    Str msg=deviceMessage.empty()?(FAILED(sessionResult)?L"Windows blocked app audio sessions":expanded>=0?L"Choose a Windows default device":L"Icon to mute · Device to route app audio"):deviceMessage;
     p.text(msg,10,mixerH()-38,324,28,12,dim,true);
 }
 void mixerScroll(int step){
@@ -178,6 +206,8 @@ void mixerClick(int x,int y){
     int row=(y-mixerTop())/54;
     if(row>=rowCount())return;
     int i=rowIndex(row);
-    if(x<53)audio[i].toggle();
+    if(x>=149&&x<=256&&(y-mixerTop())%54<26&&audio[i].pid&&!audio[i].exe.empty())
+        appaudio::pick(audio[i].pid,audio[i].exe);
+    else if(x<53)audio[i].toggle();
     else if((y-mixerTop())%54>18){drag=i;SetCapture(pop);audio[i].level((x-57)/252.f);}
 }

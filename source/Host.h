@@ -196,7 +196,15 @@ void position(){
     int width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
     barWidth=ceil((barSide()?height:width)/(dpi*barFactor()));
     SetWindowPos(bar,HWND_TOPMOST,bounds.left,bounds.top,width,height,SWP_NOACTIVATE);
-    companion::place();drawBar();rebuild(true);resetEdge();if(keep){popHeight=0;drawPanel();}placing=false;
+    if(islandActive()){
+        auto mask=CreateRectRgn(0,0,0,0);
+        for(auto [left,span]:islandParts()){
+            auto part=CreateRectRgn(bx(left),0,bx(left+span)+1,height);
+            CombineRgn(mask,mask,part,RGN_OR);DeleteObject(part);
+        }
+        if(!SetWindowRgn(bar,mask,FALSE))DeleteObject(mask);
+    }else SetWindowRgn(bar,nullptr,FALSE);
+    syncGlass();companion::place();drawBar();rebuild(true);resetEdge();if(keep){popHeight=0;drawPanel();}placing=false;
 }
 void refresh(){
     if(test||closing||inMenu)return;
@@ -249,7 +257,7 @@ struct Frost {
         RECT r{};GetWindowRect(front,&r);
         int width=r.right-r.left,height=r.bottom-r.top;
         bool popup=front==pop;
-        if((!opt.opacity&&!popup)||(popup&&(panel==NONE||picker::active))||!IsWindowVisible(front)||width<3||height<3){
+        if((front==bar&&islandActive())||(!opt.opacity&&!popup)||(popup&&(panel==NONE||picker::active))||!IsWindowVisible(front)||width<3||height<3){
             if(window)ShowWindow(window,SW_HIDE);
             return;
         }
@@ -324,7 +332,7 @@ bool bindStartKey(bool on){
 }
 void stop(){
     center::saveNow();
-    floating::closeAll();
+    plusui::wheelSessions.clear();floating::closeAll();
     if(crosshair::overlay){DestroyWindow(crosshair::overlay);crosshair::overlay=nullptr;}
     bindStartKey(false);launcher::resultsView::shutdown();
     popupClip.reset();popupFrost.destroy();glass::rounded.reset();dockFrost.destroy();barFrost.destroy();
@@ -338,6 +346,38 @@ HRESULT failure=S_OK;
 LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
     int x=int(GET_X_LPARAM(lp)/dpi),y=int(GET_Y_LPARAM(lp)/dpi);
     if(closing)return DefWindowProc(w,msg,wp,lp);
+    if(w==pop&&panel==PREFS){
+        float s=prefsFrame::scale();
+        if(msg==WM_NCCALCSIZE)return 0;
+        if(msg==WM_GETMINMAXINFO){
+            auto bounds=reinterpret_cast<MINMAXINFO*>(lp);
+            bounds->ptMinTrackSize={LONG(ceil(658*s)),LONG(ceil(380*s))};
+            bounds->ptMaxTrackSize={LONG(3840*s),LONG(maxPrefsHeight*s)};
+            return 0;
+        }
+        if(msg==WM_NCHITTEST){
+            RECT r{};GetWindowRect(w,&r);
+            int a=GET_X_LPARAM(lp),b=GET_Y_LPARAM(lp),edge=int(6*s);
+            bool l=a<r.left+edge,right=a>=r.right-edge;
+            if(a>=r.right-24*s&&b>=r.bottom-24*s)return HTBOTTOMRIGHT;
+            if(b<r.top+edge)return l?HTTOPLEFT:right?HTTOPRIGHT:HTTOP;
+            if(b>=r.bottom-edge)return l?HTBOTTOMLEFT:right?HTBOTTOMRIGHT:HTBOTTOM;
+            if(l||right)return l?HTLEFT:HTRIGHT;
+            if(b<r.top+46*s&&a<r.right-63*s)return HTCAPTION;
+            return HTCLIENT;
+        }
+        if(msg==WM_ENTERSIZEMOVE)adjustingPrefs=true;
+        if(msg==WM_SIZE&&adjustingPrefs&&wp!=SIZE_MINIMIZED){
+            prefsW=clamp(int(lround(LOWORD(lp)/s)),658,3840);
+            prefsH=clamp(int(lround(HIWORD(lp)/s)),380,maxPrefsHeight);
+            popHeight=prefsH;drawPanel();return 0;
+        }
+        if(msg==WM_EXITSIZEMOVE){adjustingPrefs=false;prefsFrame::save();}
+    }
+    if(w==pop&&panel==PREFS&&bindings::editing>=0){
+        if(msg==WM_KEYDOWN||msg==WM_SYSKEYDOWN){bindings::capture(UINT(wp));return 0;}
+        if(msg==WM_LBUTTONDOWN)bindings::editing=-1;
+    }
     if(msg==WM_WINDOWPOSCHANGED){
         if(w==dock)dockFrost.sync(w,true);
         if(w==bar)barFrost.sync(w,false);
@@ -365,7 +405,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             if(msg==WM_RBUTTONUP||id==OPTIONS){
                 editingSecond=true;companion::invoking=true;openPrefs(1);companion::invoking=false;return 0;
             }
-            if(id==EMPTY){hidePanel();if(msg==WM_LBUTTONDBLCLK)sendKey('D',true);}
+            if(id==EMPTY){if(msg==WM_LBUTTONDBLCLK)doubleClick::execute();else hidePanel();}
             else startDrag(w,id,widget,i>=0&&i<int(companion::icons.size())?companion::icons[i]:TrayItem{});
             return 0;
         }
@@ -426,9 +466,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
     }
     if(w==pop&&activeSlider){
-        if(msg==WM_MOUSEMOVE){slidePreference(x);return 0;}
+        if(msg==WM_MOUSEMOVE){slidePreference(x-prefsExtra());return 0;}
         if(msg==WM_LBUTTONUP||msg==WM_CAPTURECHANGED||msg==WM_CANCELMODE){
-            if(msg==WM_LBUTTONUP)slidePreference(x);
+            if(msg==WM_LBUTTONUP)slidePreference(x-prefsExtra());
             finishPreference();return 0;
         }
     }
@@ -468,7 +508,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
     case FINISHED:finishOne();return 0;
     case SONG:SetTimer(bar,14,75,nullptr);return 0;
     case NEWS:if(wp)connectNotices(false);else if(notifyEnabled)readAlerts();return 0;
-    case WM_CLOSE:case WM_HOTKEY:stop();return 0;
+    case WM_HOTKEY:
+        if(wp==1)stop();else bindings::runAction(int(wp)-bindings::first);return 0;
+    case WM_CLOSE:stop();return 0;
     case WM_ENDSESSION:if(wp)stop();return 0;
     case WM_ERASEBKGND:return 1;
     case WM_MOUSEACTIVATE:if(w!=pop)return MA_NOACTIVATE;break;
@@ -543,7 +585,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         else if(w==dock||w==sideA||w==sideB)menu(w==dock?dockIndex(x):-1);
         return 0;
     case WM_LBUTTONDBLCLK:
-        if((w==bar&&hitBar(x)==EMPTY)||(w==dock&&dockIndex(x)<0)||w==sideA||w==sideB){hidePanel();sendKey('D',true);SetTimer(bar,3,170,nullptr);}
+        if((w==bar&&hitBar(x)==EMPTY)||(w==dock&&dockIndex(x)<0)||w==sideA||w==sideB)doubleClick::execute();
         return 0;
     case WM_LBUTTONDOWN:
         if(w==sideA||w==sideB){hidePanel();return 0;}
@@ -579,7 +621,8 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         POINT pt{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&pt);
         if(w==bar&&barSide())swap(pt.x,pt.y);
         int step=GET_WHEEL_DELTA_WPARAM(wp)>0?1:-1;
-        if(w==dock){plusui::wheelApp(dockIndex(int(logicalDock(pt).x/(dpi*dockFactor()))),step,wp&MK_CONTROL);return 0;}
+        if(w==pop&&panel==PLAYER&&lyrics::expanded){lyrics::scroll(-step);drawPanel();return 0;}
+        if(w==dock){plusui::wheelApp(dockIndex(int(logicalDock(pt).x/(dpi*dockFactor()))),GET_WHEEL_DELTA_WPARAM(wp),wp&MK_CONTROL,wp&MK_SHIFT);return 0;}
         if(w==bar&&trayExpanded&&(hitBar(pt.x/(dpi*barFactor()))==ARROW||hitBar(pt.x/(dpi*barFactor()))>=PIN0)){hideTip();trayFirst=clamp(trayFirst-step,0,max(0,trayTotal-trayCapacity));drawBar();}
         if(w==pop&&panel==CENTER){center::hover(-1);center::scroll=clamp(center::scroll-step*56,0,center::extent());drawPanel();return 0;}
         if(w==pop&&panel==COMMANDS){scrollMenu(-step*87);return 0;}
@@ -610,8 +653,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             int i=settingsRowAt(x,y);
             auto area=[](int x,int y){
                 if(x<181)return x>=10&&x<171?navAt(y):-1;
+                x-=prefsExtra();
                 if(x>=570)return 20;
-                if(x>=pillLeft&&x<pillLeft+3*pillStep&&abs((y-rowTop)%rowPitch-20)<15)
+                if(x>=pillLeft&&x<pillLeft+3*pillStep&&abs((y-rowTop)%rowPitch-rowHeight/2)<15)
                     return 21+(x-pillLeft)/pillStep;
                 return -1;
             };
@@ -696,14 +740,15 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(wp==58&&w==pop){KillTimer(pop,58);folderHint();}
         if(wp==64&&w==bar){recorder::refresh();return 0;}
-        if(w==bar&&plusui::game&&fullscreen&&(wp==44||wp==54||wp==57||wp==56||wp==45||wp==48))return 0;
+        if(w==bar&&plusui::gaming()&&(wp==44||wp==54||wp==57||wp==56||wp==45||wp==48))return 0;
         if(wp==59){
-            utility::pulse();if(plusui::game&&fullscreen)return 0;
-            if(desktops::refresh()||(opt.seconds&&opt.widgets.zone[ui::Clock]))drawBar();
+            updateActivity();utility::pulse();if(plusui::gaming())return 0;
+            if(desktops::refresh()||plusui::barLyrics||(islandActive()&&opt.seconds)||(opt.seconds&&opt.widgets.zone[ui::Clock]))drawBar();
             else if(companion::display&&opt.secondSeconds&&opt.secondWidgets.zone[ui::Clock]){companion::draw();check(comp->Commit());}
         }
         if(wp==56&&w==bar)mini::tick();
         if(wp==42)nextToast();
+        if(wp==116){KillTimer(bar,116);plusui::wheelSessions.clear();}
         if(wp==43)previewHover();
         if(wp==55&&previewOpen())sizeCards(false);
         if(wp==49)checkPreviewLeave();
@@ -814,6 +859,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             registerDrops();
             taskbarCreated=RegisterWindowMessage(L"TaskbarCreated");
             if(!bindStartKey(opt.winStart)){opt.winStart=false;opt.profile(true);}
+            bindings::init();doubleClick::load();
             RegisterHotKey(bar,1,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,'D');
             ShowWindow(bar,SW_SHOWNOACTIVATE);ShowWindow(dock,SW_SHOWNOACTIVATE);
             clockTimer();watchBin();refreshBin();syncTrack();scanTray();connectNotices(hasIdentity()&&!askedBefore&&!notifyPaused);

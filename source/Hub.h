@@ -1,6 +1,6 @@
 #pragma once
 namespace hub {
-struct Row {Str title,detail;function<void()> go,more;Str file;};
+struct Row {Str title,detail;function<void()> go,more;Str file;Art thumb;};
 vector<Row> rows;
 bool active=false,previewing=false;
 Art image;
@@ -35,7 +35,8 @@ void paint(Paint& p){
         int y=82+54*(i-scroll);auto& r=rows[i];
         bool hover=over==i||(keyboardFocus&&selected==i);
         if(hover)p.box(18,y,w-36,51,11,white,.09f);
-        p.glyph(r.file.empty()?0xE974:0xE8A5,44,y+25,17,dim);
+        if(r.thumb)paintThumbnail(p,r.thumb,44,y+25,40);
+        else p.glyph(r.file.empty()?0xE974:0xE8A5,44,y+25,17,dim);
         p.text(r.title,68,y+3,w-128,24,15,white);
         p.text(r.detail,68,y+26,w-128,21,12,dim);
         if(r.more&&hover)p.glyph(0xE712,w-43,y+25,16,white);
@@ -89,35 +90,77 @@ void click(int x,int y){
 namespace transfer=winrt::Windows::ApplicationModel::DataTransfer;
 using Clip=transfer::ClipboardHistoryItem;
 vector<Str> favorites;
+Art clipImage(const transfer::DataPackageView& view){
+    try{
+        auto ref=view.GetBitmapAsync().get();
+        auto stream=ref.OpenReadAsync().get();if(!stream.Size()||stream.Size()>24*1024*1024)return {};
+        auto decoder=winrt::Windows::Graphics::Imaging::BitmapDecoder::CreateAsync(stream).get();
+        auto w=decoder.PixelWidth(),h=decoder.PixelHeight();
+        if(!w||!h||uint64_t(w)*h>32000000)return {};
+        using namespace winrt::Windows::Graphics::Imaging;
+        BitmapTransform t;t.ScaledWidth(max(1u,w*420/max(w,h)));t.ScaledHeight(max(1u,h*420/max(w,h)));
+        auto buf=decoder.GetPixelDataAsync(BitmapPixelFormat::Bgra8,BitmapAlphaMode::Premultiplied,t,
+            ExifOrientationMode::IgnoreExifOrientation,ColorManagementMode::DoNotColorManage).get().DetachPixelData();
+        auto art=make_shared<Pixels>();art->w=t.ScaledWidth();art->h=t.ScaledHeight();
+        art->data.assign(buf.begin(),buf.end());return art;
+    }catch(...){return {};}
+}
+void emojis(Str arg){
+    static vector<array<Str,3>> entries;
+    if(entries.empty()){
+        auto r=FindResourceW(nullptr,MAKEINTRESOURCEW(116),RT_RCDATA);
+        if(!r)return;
+        auto raw=(char*)LockResource(LoadResource(nullptr,r));
+        wistringstream in(utf16(string(raw,SizeofResource(nullptr,r))));
+        Str line;
+        while(getline(in,line)){
+            auto i=line.find(L'\t'),j=line.rfind(L'\t');
+            if(i<j)entries.push_back({line.substr(0,i),line.substr(i+1,j-i-1),lower(line.substr(i+1))});
+        }
+    }
+    for(auto& [symbol,name,keywords]:entries){
+        if(!arg.empty()&&keywords.find(arg)==Str::npos&&symbol!=arg)continue;
+        add(symbol+L"    "+name,L"Copy to clipboard",[s=symbol]{if(picker::copy(s))hidePanel();});
+    }
+    if(rows.empty())add(L"No matches",L"Try >emoji heart");
+}
 void clips(Str match){
     add(L"Clipboard history",L"Reading Windows history…");
     if(test)return;
     background([match,id=revision.load(),to=bar]{
-        vector<pair<Str,Clip>> entries;
+        vector<tuple<Str,Clip,Art>> entries;
         try{
             auto result=transfer::Clipboard::GetHistoryItemsAsync().get();
             for(auto item:result.Items()){
-                auto view=item.Content();Str name;
+                if(revision.load()!=id)return;
+                auto view=item.Content();Str name;Art thumb;
                 if(view.Contains(transfer::StandardDataFormats::Text()))name=view.GetTextAsync().get().c_str();
-                else if(view.Contains(transfer::StandardDataFormats::Bitmap()))name=L"Image";
+                else if(view.Contains(transfer::StandardDataFormats::Bitmap())){name=L"Image";thumb=clipImage(view);}
                 else continue;
-                if(lower(name).find(match)!=Str::npos)entries.emplace_back(name,item);
+                if(lower(name).find(match)!=Str::npos)entries.emplace_back(name,item,thumb);
             }
         }catch(...){}
         post(to,[=]{
             if(!active||revision.load()!=id)return;
             rows.clear();
-            for(bool pinned:{true,false})for(auto& [name,item]:entries){
+            favorites.clear();
+            for(auto& [name,item,thumb]:entries){
+                Str key=item.Id().c_str();
+                if(GetPrivateProfileIntW(L"ClipFavorites",key.c_str(),0,settings.c_str()))favorites.push_back(key);
+            }
+            for(bool pinned:{true,false})for(auto& [name,item,thumb]:entries){
                 Str key=item.Id().c_str();
                 if((find(favorites.begin(),favorites.end(),key)!=favorites.end())!=pinned)continue;
                 auto copy=[item]{try{transfer::Clipboard::SetHistoryItemAsContent(item);hidePanel();}catch(...){utility::tell(L"Clipboard entry unavailable.");}};
-                add(name,pinned?L"Pinned this session  ·  Copy":L"Copy to clipboard",copy,[=]{
-                    int c=choose({L"Copy",pinned?L"Unpin":L"Pin this session",L"Copy as plain text",L"Delete from Windows history"},L"");
+                add(name,pinned?L"★ Favorite  ·  Copy":L"Copy to clipboard",copy,[=]{
+                    int c=choose({L"Copy",pinned?L"Remove favorite":L"Add favorite",thumb?L"Preview image":L"Copy as plain text",L"Delete from Windows history"},L"");
                     if(c==0)copy();
-                    if(c==1){if(!erase(favorites,key))favorites.push_back(key);set(query);}
+                    if(c==1){WritePrivateProfileStringW(L"ClipFavorites",key.c_str(),pinned?nullptr:L"1",settings.c_str());set(query);}
+                    if(c==2&&thumb){begin();previewing=true;image=thumb;add(L"Image",L"Enter to copy  ·  Esc to return",copy);drawPanel();return;}
                     if(c==2&&item.Content().Contains(transfer::StandardDataFormats::Text())){picker::copy(name);hidePanel();}
                     if(c==3){transfer::Clipboard::DeleteItemFromHistory(item);set(query);}
                 });
+                rows.back().thumb=thumb;
             }
             add(L"Windows clipboard settings",L"Enable or manage clipboard history",[]{run(L"ms-settings:clipboard");});drawPanel();
         });
@@ -164,14 +207,38 @@ bool route(){
     if(explicitCommand){q.erase(0,1);q.erase(0,q.find_first_not_of(L' '));}
     auto pos=q.find(L' ');Str cmd=q.substr(0,pos),arg=pos==Str::npos?L"":q.substr(pos+1);
     if(explicitCommand&&(q.empty()||pos==Str::npos)){
-        for(Str s:{L"timer 15m",L"shutdown 30m",L"cancel",L"gamemode",L"notes",L"converter",L"calendar",L"player",L"weather",L"crosshair",L"xhair",L"screenshot",L"ocr",L"translate",L"power",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
+        for(Str s:{L"everything",L"qr",L"emoji",L"keepawake",L"lyrics",L"island",L"timer 10m",L"shutdown 30m",L"cancel",L"gamemode",L"notes",L"converter",L"calendar",L"player",L"weather",L"crosshair",L"xhair",L"screenshot",L"ocr",L"translate",L"power",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
             if(!lower(s).starts_with(q)||q==lower(s)||q==L"translate"||q==L"weather")continue;
             if(!active)begin();
             add(s,L"Edit command",[s]{set(L">"+s);});
         }
         if(active)return true;
     }
-    if((cmd==L"crosshair"||cmd==L"xhair")&&(arg.empty()||arg==L"setting"||arg==L"settings")){
+    if(explicitCommand&&cmd==L"everything"){
+        if(pos!=Str::npos)return false;
+        begin();add(L"Search local drives",L"Type a filename or extension",[ ]{set(L"/");});
+    }else if(explicitCommand&&cmd==L"emoji"){begin();emojis(arg);}
+    else if(explicitCommand&&cmd==L"qr"){
+        begin();
+        Str raw=pos==Str::npos?L"":query.substr(query.find_first_not_of(L" ",1)+pos+1);
+        if(query.size()>1200)add(L"Text too long",L"Shorten the text and paste it again.");
+        else if(!raw.empty())add(L"Create QR code",raw,[raw]{extras::makeQR(raw);});
+        else add(L"Create QR code",L"Type >qr followed by text or a link",[]{set(L">qr ");});
+        add(L"Scan screen",L"Select a QR code · Results open as text",[]{hidePanel();utility::scan::begin(false,true);});
+    }else if(explicitCommand&&cmd==L"keepawake"){
+        begin();
+        if(arg.empty())add(L"Keep awake",utility::awakeEnd?L"Active · Choose Off or change duration":L"Choose a duration",[]{utility::caffeine();hidePanel();});
+        else if(int sec=duration(arg);sec||arg==L"off")add(sec?L"Keep awake for "+arg:Str(L"Stop keeping awake"),L"Prevent sleep and display timeout",[sec]{
+            if(SetThreadExecutionState(ES_CONTINUOUS|(sec?ES_SYSTEM_REQUIRED|ES_DISPLAY_REQUIRED:0)))utility::awakeEnd=sec?GetTickCount64()+1000ull*sec:0;
+            else utility::tell(L"Windows could not change sleep behavior.");
+            hidePanel();drawBar();
+        });
+        else add(L"Choose a duration",L"Try >keepawake 30m or >keepawake off");
+    }else if(q==L"island"&&explicitCommand){
+        begin();add(plusui::island?L"Use full bar":L"Use island bar",L"Primary horizontal desktop bar",[]{hidePanel();plusui::island=!plusui::island;plusui::settingsIO(true);position();});
+    }else if(q==L"lyrics"&&explicitCommand){
+        begin();add(L"Synced lyrics",L"Open a pinnable window",[]{floating::open(LYRICVIEW);});
+    }else if((cmd==L"crosshair"||cmd==L"xhair")&&(arg.empty()||arg==L"setting"||arg==L"settings")){
         begin();
         if(!arg.empty())add(L"Crosshair settings",L"Shape, image, color and position",[]{showPanel(RETICLE);});
         else add(crosshair::active?L"Turn off crosshair":L"Turn on crosshair",L"Use >xhair setting to customize",[]{
@@ -192,7 +259,8 @@ bool route(){
         begin();add(L"Power",L"Lock, sleep, restart or shut down",[]{showPanel(POWER_LIST);});
     }else if(cmd==L"gamemode"&&arg.empty()){
         begin();
-        add(plusui::game?L"Gaming mode is on":L"Gaming mode is off",
+        if(plusui::playingGame&&plusui::autoGame)add(L"Gaming mode · Automatic",L"Turn off automatic detection",[]{plusui::autoGame=false;plusui::settingsIO(true);set(L">gamemode");});
+        else add(plusui::game?L"Gaming mode is on":L"Gaming mode is off",
             plusui::game?L"Press Enter to turn off gaming mode in Drift":L"Press Enter to reduce background activity in full screen",
             []{plusui::toggleGame();set(L">gamemode");});
     }
@@ -218,7 +286,7 @@ bool route(){
     else if((cmd==L"timer"||cmd==L"shutdown")&&duration(arg)){
         begin();add(q,cmd==L"shutdown"?L"Ask before shutting down  ·  Type cancel to stop":L"Start timer  ·  Type cancel to stop",[=]{
             if(plusui::due&&MessageBoxW(pop,L"Replace the active timer?",L"Drift",MB_YESNO)!=IDYES)return;
-            plusui::due=GetTickCount64()+duration(arg)*1000;plusui::shutdownDue=cmd==L"shutdown";SetTimer(bar,104,1000,nullptr);hidePanel();
+            plusui::timerLength=duration(arg)*1000;plusui::due=GetTickCount64()+plusui::timerLength;plusui::shutdownDue=cmd==L"shutdown";SetTimer(bar,104,1000,nullptr);hidePanel();if(!plusui::shutdownDue)floating::open(COUNTDOWN);
         });
     }else if(cmd==L"weather"&&!arg.empty()){begin();add(arg,L"Check weather with Open-Meteo",[=]{weather(arg);});}
     else if(cmd==L"translate"&&!arg.empty()){
@@ -228,7 +296,7 @@ bool route(){
                 lang=langs[arg.substr(i+4)];if(!lang.empty())text.resize(i);}
             hidePanel();run(L"https://translate.google.com/?sl=auto&tl="+(lang.empty()?Str(L"en"):lang)+L"&text="+encoded(text));
         });
-    }else if(q==L"speedtest"){begin();add(L"Test download speed",L"Open fast.com",[]{hidePanel();run(L"https://fast.com/");});}
+    }else if(q==L"speedtest"){begin();add(L"Network speed",L"Measure download speed and latency",[]{floating::open(SPEEDVIEW);});}
     else if(cmd==L"uninstall"){
         begin();
         for(auto& a:apps)if(a.folded.find(L"bulk crap uninstaller")!=Str::npos||a.folded==L"bcuninstaller"){

@@ -51,8 +51,8 @@ void reloadSchedule(){
     });
 }
 struct InternetHandle{HINTERNET h;~InternetHandle(){if(h)WinHttpCloseHandle(h);}};
-string getJsonBytes(PCWSTR host,Str path){
-    InternetHandle s{WinHttpOpen(L"Drift/0.9.6 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
+string getJsonBytes(PCWSTR host,Str path,size_t limit=262144){
+    InternetHandle s{WinHttpOpen(L"Drift/0.9.7 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
     if(!s.h)throw 1;
     WinHttpSetTimeouts(s.h,4500,4500,6000,6000);
     InternetHandle c{WinHttpConnect(s.h,host,INTERNET_DEFAULT_HTTPS_PORT,0)};
@@ -60,7 +60,7 @@ string getJsonBytes(PCWSTR host,Str path){
     InternetHandle r{WinHttpOpenRequest(c.h,L"GET",path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE)};
     if(!r.h||!WinHttpSendRequest(r.h,nullptr,0,nullptr,0,0,0)||!WinHttpReceiveResponse(r.h,nullptr))throw 1;
     string out;char buf[8192];DWORD n;
-    while(WinHttpReadData(r.h,buf,sizeof(buf),&n)&&n){out.append(buf,n);if(out.size()>262144)throw 1;}
+    while(WinHttpReadData(r.h,buf,sizeof(buf),&n)&&n){out.append(buf,n);if(out.size()>limit)throw 1;}
     return out;
 }
 JObject weatherJson(PCWSTR host,Str path){return JObject::Parse(utf16(getJsonBytes(host,path)));}

@@ -105,7 +105,7 @@ void dockDrag(bool finish,bool cancel){
     bool transient=!fixed&&x>=slot(firstRunning)-20;
     if(transient){
         at=firstRunning;
-        for(int i=firstRunning;i<int(items.size())-1;++i)if(i!=src&&x>slot(at)+20)++at;
+        for(int i=firstRunning;i<int(items.size())-1;++i)if(i!=src&&x>slot(at)+shelfui::span(items[at])*.5f)++at;
     }
     int folder=-1;
     if(inside&&items[src].kind==APP&&(GetKeyState(VK_CONTROL)&0x8000))
@@ -128,7 +128,7 @@ void dockDrag(bool finish,bool cancel){
         auto& selected=sprites[src];
         float offset=(clamp(x,19.f,float(shelfWidth-19))-shelfui::pivot(items[src]))*factor;
         selected.visual->SetOffsetX(offset);
-        if(selected.marker.visual)selected.marker.visual->SetOffsetX(offset+27*factor);
+        if(selected.marker.visual)selected.marker.visual->SetOffsetX(offset+(shelfui::pivot(items[src])-5)*factor);
         markDrop(folder);comp->Commit();
         SetCursor(LoadCursorW(nullptr,inside?IDC_HAND:IDC_NO));return;
     }
@@ -173,11 +173,11 @@ void dockDrag(bool finish,bool cancel){
     for(int i=0;i<int(items.size());++i){
         if(token>=0?items[i].token!=token:items[i].key!=action.app.key)continue;
         auto& s=sprites[i];
-        float start=(clamp(x,19.f,float(shelfWidth-19))-shelfui::pivot(items[src]))*factor;
+        float start=(clamp(x,19.f,float(shelfWidth-19))-shelfui::pivot(items[i]))*factor;
         s.x0=start;s.tick=GetTickCount64();
         s.visual->SetOffsetX(tween(start,s.x1,.14f).Get());
         s.visual->SetOffsetY(tween(float(-dxp(5)),float(dxp(3)),.15f).Get());
-        auto shrink=tween(items[i].kind==DIVIDER?.55f:.63f,s.goal,.15f);
+        auto shrink=tween(shelfui::wideTile(items[i])?1.f:items[i].kind==DIVIDER?.55f:.63f,s.goal,.15f);
         s.scale->SetScaleX(shrink.Get());s.scale->SetScaleY(shrink.Get());
         comp->Commit();break;
     }

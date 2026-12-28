@@ -73,8 +73,7 @@ void banner(const Alert& a,bool demo=false){
     if(toastMove.captured)return;
     currentToast=a;
     toastSurface.draw(344,96,[&](Paint& p){
-        p.box(1,1,342,94,18,night,.93f);
-        p.box(1,1,342,94,18,white,.18f,true);
+        p.glass(1,1,342,94,18,.93f);
         p.box(15,18,40,40,12,white,.11f);
         if(!paintLogo(p,a.logo,21,24,28))p.glyph(0xEA8F,35,38,20);
         p.text(compact(a.app,27),67,9,220,23,12,dim);

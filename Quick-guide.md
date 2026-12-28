@@ -1,10 +1,17 @@
-# Drift 0.9.6 quick guide
+# Drift 0.9.7 quick guide
 
 Open Start and type **>** for commands. Select an example to edit it, then press Enter to run it. Use **?** before a phrase to search the web instead. Search ranks matching apps by local launch counts and keeps pinned pages in your chosen order.
 
 | Try | What happens |
 | --- | --- |
-| clip | Search Windows clipboard history. Right-click to pin for this session, copy plain text or remove an entry from Windows history. |
+| >everything report | Search accessible local files by name. The first query builds an index. Try a drive letter or an extension to narrow it. |
+| >emoji heart | Search emoji and symbols by English name or keyword. Select one to copy. |
+| >qr Hello | Generate a QR image locally. Use **>qr** and choose Scan screen to read a code without opening its link. |
+| >speedtest | Open a download and HTTP latency test. Start sends a request to Cloudflare and downloads about 10 MB. |
+| >keepawake 30m | Prevent sleep and display timeout for 30 minutes. Use **>keepawake off** to cancel. |
+| >lyrics | Open the pinnable lyrics window. |
+| >island | Switch between a compact pill and the full bar on the primary horizontal display. |
+| >clip | Search Windows clipboard history. Right-click to favorite an item or preview an image. Favorites store IDs locally and last while Windows retains the item. |
 | stash | Add a file or drag a file out to copy it. Shift-drop files onto the dock to stash them. Stash entries are temporary references. |
 | recent | Browse recent Windows files. |
 | pin screenshot | Select a region. Drag the floating picture, scroll to resize or right-click to close. |
@@ -16,7 +23,7 @@ Open Start and type **>** for commands. Select an example to edit it, then press
 | #ff5733 | Copy RGB or HSL values. |
 | 10pm London | Show local time for today in London. Also supports Tokyo, New York, Los Angeles, Jakarta, Paris, Singapore and Sydney. |
 | weather Tokyo | Request current conditions from Open-Meteo. |
-| translate hello to Japanese, speedtest | Open Google Translate or Fast.com in your browser. |
+| translate hello to Japanese | Open Google Translate in your browser. |
 | >notes, >notes 2 | Open a sticky note. Choose another from Notes or use a number from 1 to 8. Edits save locally. |
 | >converter, >translate, >ocr | Convert values, prepare text for Google Translate or select a screen region for OCR. |
 | >calendar, >player, >weather | Open a standalone widget. Weather needs a location in Settings. |
@@ -25,6 +32,30 @@ Open Start and type **>** for commands. Select an example to edit it, then press
 | >power | Open the same power menu as the desktop bar. |
 | >gamemode | Press Enter to toggle Drift’s gaming mode. The result shows the current state. Press Enter again to switch back. |
 | undo | Restore the most recently removed supported item. Ctrl+Z in Start also works. |
+
+## Bar and shortcuts
+
+- In **Style & motion**, choose Bar, Pill, Notch or Multi-notch. The compact layouts use a fixed set of controls. Bar supports your full custom layout.
+- In **Keybinds**, select an action and press Ctrl or Alt with a letter, number or F1–F11. Add Shift if needed. Delete removes a binding. Esc cancels editing. Search Settings with Ctrl+F to find an action.
+- **>timer 10m** opens a countdown with a ring. Pin it or close its window and let the timer continue. **>cancel** stops it.
+- **General → Detect games automatically** watches visible app windows in common game folders. Choose an additional executable for another game. Drift reduces background activity until the game closes.
+- Dock progress follows transfer percentages reported in window titles. Three dots indicate a growing .part or .crdownload file in the local Downloads folder when only one matching browser is running. Some apps keep this information private.
+
+## Lyrics
+
+Click the microphone to expand the player. Use **Open LRC** to supply UTF-8 lyrics with timestamps for the current track. To look up synced text for matching tracks, enable **Settings → Media → Look up lyrics on LRCLIB**. This sends title and artist to [LRCLIB](https://lrclib.net/docs) while lyrics are displayed. Drift also recognizes music metadata on some YouTube videos. When no match appears, use **Search by artist & title** to correct the metadata or open a local file. Some recordings have no synced version. Lyrics follow the Windows playback timeline. Scroll to browse, or click a line to jump when the player supports seeking. Use the pop-out icon to open a pinnable window, or turn on **Lyrics on music widget** and click the lyrics on the bar.
+
+Drag a corner or edge to resize the lyrics window. **+** brings the words forward by a quarter second, **−** delays them, and clicking the time resets the adjustment. Drift saves your adjustment for this track and player.
+
+## Settings and audio
+
+Drag the Settings header to move the window. Resize it from any edge or corner. Drift remembers its bounds separately for the primary and secondary bars. **Style & motion → Accent color** controls highlights across Drift, including Control Center. Pick **Neutral** for monochrome controls.
+
+Open **Volume mixer** and click the device beside an app to route its output. **System default** clears the preference. The row shows the active session’s device. Apps that keep their old audio stream may need to restart. If the Windows per-app interface is unavailable, Drift opens the Windows mixer.
+
+## Currency
+
+Choose **Currency** in Converter or type `100 SEK to EUR` or `100 Swedish kronor to USD` in Start. The picker lists 48 currencies by code and name. Drift uses Frankfurter reference rates and reuses them for up to an hour during the session.
 
 ## Widgets and appearance
 
@@ -42,9 +73,12 @@ Drag a widget by its header. **Pin** keeps it above other apps. **Unpin** restor
 - Under Desktop bar, switch a widget on to show its placement options. Switch it off to hide the options. Drift remembers placement separately for each bar.
 - Use the arrows to select a file in Start, then press Space for a Windows thumbnail or short text preview. Esc goes back. Quick Look is optional under Start & search.
 - Click File Explorer for a fresh This PC window. Change this in Dock & taskbar. Middle-click another dock app to request a new instance. Some apps reuse their existing window.
-- Drop a supported document onto a dock app to open it. Scroll a group to cycle windows. Ctrl+scroll adjusts that app’s volume.
+- Drop a supported document onto a dock app to open it. Scroll over an app icon or its label to adjust its audio by 4 percentage points per wheel notch. Shift+scroll cycles grouped windows. Turn off **Dock & taskbar → Scroll to adjust app volume** to restore plain scrolling for window switching. Ctrl+scroll still controls volume. An app needs a Windows audio session.
+- In **Dock & taskbar**, turn on **Show labels for open apps** to display names next to running apps. Closed pins stay compact. Labels shorten or collapse to icons when space runs out.
 - Middle-click the sound widget to cycle outputs. Shift+middle-click on the primary bar toggles mute.
-- Double-click empty bar space to show the desktop. Hold right Alt to reveal commonly hidden widgets.
+- Double-click empty bar space to show the desktop. Change **Double-click action** under **Desktop bar** or **Dock & taskbar**. Both menus control the same gesture on both bars and the empty dock area. **Double-click beside the dock** extends it across the rest of the dock row.
+- Choose **Switch virtual desktop** for next or previous. **Virtual key press** accepts shortcuts like `Ctrl+Alt+K`, `Win+Shift+S`, `F8`, or a hexadecimal key such as `0xB3`. **Open app, path or URL** takes an existing file or folder, or a full HTTP or HTTPS address.
+- **Taskbar alignment** switches the Windows 11 taskbar between left and center. While Drift replaces the Windows taskbar, auto-hide changes take effect when Drift releases it. Hold right Alt to reveal commonly hidden widgets.
 - In Layouts & profiles, choose Screen layouts and a preset for each monitor. Hold Shift while dragging a window to snap it.
 - **General** contains gaming mode, which reduces background activity during full-screen use. **Recently changed** lists up to ten switches, sliders, style and widget changes made in Settings during this session.
 - **Style & motion** offers adaptive, dark and light glass, accent presets and a color wheel, opacity, reduced motion and animation speed. Click a slider’s numeric value to restore its default.

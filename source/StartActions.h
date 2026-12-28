@@ -19,7 +19,7 @@ void paint(Paint& p){
     if(historyOpen){
         float t=min(1.f,float(GetTickCount64()-historyStart)/170.f);
         float y=75-18*(1-t)*(1-t);
-        p.box(12,71,w-24,bodyHeight()-72,13,0x191919);
+        p.glass(12,71,w-24,bodyHeight()-72,13,.97f);
         p.box(16,y,w-32,bodyHeight()-79,13,white,.055f);
         p.text(L"Recent searches",33,y+3,w-180,42,15,white,false,true);
         if(!history.empty())p.text(L"Clear all",w-125,y+3,89,42,13,dim,false,true,false,true);

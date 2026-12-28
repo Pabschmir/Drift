@@ -155,14 +155,58 @@ bool appVolume(Str app,float level,bool relative){
     }
     return ok;
 }
-void wheelApp(int i,int step,bool control){
-    if(i<0||i>=int(items.size())||items[i].kind!=APP)return;
+vector<Channel> wheelSessions;
+int adjustApp(vector<Channel>& sessions,const Str& exe,const Str& appId,float delta){
+    int result=-1;bool live=false;
+    for(auto& c:sessions){
+        if(!c.pid||!c.ctl)continue; // Never fall back to the master channel.
+        bool same=!exe.empty()&&!_wcsicmp(c.exe.c_str(),exe.c_str());
+        if(!appId.empty()&&!c.appId.empty())same=appId==c.appId;
+        else if(!same&&(exe==spotifyTarget||exe==whatsAppTarget))same=dockKey(c.exe)==exe;
+        if(!same)continue;
+        float v=0;
+        if(FAILED(c.ctl->GetMasterVolume(&v)))continue;
+        v=clamp(v+delta,0.f,1.f);
+        if(FAILED(c.ctl->SetMasterVolume(v,nullptr)))continue;
+        if(!live){result=int(lround(v*100));live=c.live;}
+    }
+    return result;
+}
+void wheelApp(int i,int delta,bool control,bool shift){
+    if(i<0||i>=int(items.size())||items[i].kind!=APP||test||movingDock)return;
     auto item=items[i];
-    if(control){
+    if(shelfui::volumeGesture(scrollVolume,control,shift)){
+        if(widgetIndex(item.path)>=0||item.path==startTarget)return;
         auto path=item.hwnd?windowExe(item.hwnd):item.path;
-        if(!appVolume(path,step*.04f,true))showPanel(MIX);
+        auto id=item.hwnd?lower(packageId(item.hwnd)):Str{};
+        auto& sessions=wheelSessions;
+        static ULONGLONG expires=0;
+        if(GetTickCount64()>=expires){
+            scanAudio(sessions,true);expires=GetTickCount64()+650;
+            SetTimer(bar,116,700,nullptr);
+        }
+        int percent=adjustApp(sessions,path,id,delta*(.04f/WHEEL_DELTA));
+        if(!tip||i>=int(sprites.size()))return;
+        hidePreview();
+        const int width=188;
+        tooltip.draw(width,48,[&](Paint& p){
+            p.light=isLight(false);p.glass(1,1,width-2,46,13,.94f);
+            p.glyph(0xE767,19,18,14,accent);
+            p.text(compact(item.name,16),34,4,100,27,12,white,false,true);
+            if(percent<0)p.text(L"No audio session",34,25,138,19,11,dim);
+            else{
+                p.text(to_wstring(percent)+L"%",133,4,42,27,12,white,false,true,false,true);
+                p.box(14,33,160,4,2,white,.17f);
+                if(percent)p.box(14,33,1.6f*percent,4,2,accent);
+            }
+        });
+        check(comp->Commit());
+        auto pt=byDock(int(lround(sprites[i].x1))+dxp(shelfui::pivot(item)),px(width),px(48));
+        SetWindowPos(tip,HWND_TOPMOST,pt.x,pt.y,px(width),px(48),SWP_NOACTIVATE|SWP_SHOWWINDOW);
+        dockTipVisible=true;SetTimer(bar,43,1000,nullptr);
         return;
     }
+    int step=delta>0?1:-1;
     auto& group=item.windows;if(group.size()<2)return;
     static map<Str,HWND> recent;
     auto it=find(group.begin(),group.end(),GetForegroundWindow());

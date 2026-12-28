@@ -145,10 +145,11 @@ bool hasCard();
 bool online();
 int resultTop(){return hasCard()&&!online()?207:84;}
 int capacity(){return searching()?max(1,(bodyHeight()-67-resultTop())/50):cols()*gridRows();}
-bool filesOnly(){return query.starts_with(L"/");}
+bool everything(){return lower(query).starts_with(L">everything ");}
+bool filesOnly(){return everything()||query.starts_with(L"/");}
 bool online(){return query.starts_with(L"?");}
 Str term(){
-    auto s=filesOnly()||online()?query.substr(1):query;
+    auto s=everything()?query.substr(12):filesOnly()||online()?query.substr(1):query;
     auto i=s.find_first_not_of(L" ");
     if(i==Str::npos)return {};
     return s.substr(i,s.find_last_not_of(L" ")-i+1);
@@ -650,7 +651,10 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
             auto s=data?static_cast<const wchar_t*>(GlobalLock(data)):nullptr;
             if(s){
                 if(*s>=32)replaceSelection();
-                for(int i=0;s[i]>=32&&query.size()<120;++i)query+=s[i];
+                size_t maxLength=lower(query).starts_with(L">qr ")?1200:120;
+                int i=0;
+                for(;s[i]>=32&&query.size()<maxLength;++i)query+=s[i];
+                if(s[i]>=32&&maxLength>120)query.resize(1201,L' ');
                 GlobalUnlock(data);
             }
             CloseClipboard();filter();drawPanel();return;
@@ -691,7 +695,7 @@ void character(wchar_t c){
         bool pair=IS_LOW_SURROGATE(query.back());query.pop_back();
         if(pair&&!query.empty()&&IS_HIGH_SURROGATE(query.back()))query.pop_back();
     }else if(c==127)query.clear();
-    else if(c>=32&&query.size()<120)query+=c;
+    else if(c>=32&&query.size()<(lower(query).starts_with(L">qr ")?1200:120))query+=c;
     else return;
     filter();drawPanel();
 }

@@ -105,11 +105,11 @@ void checkUpdate(bool manual){
             if(swscanf_s(tag.c_str(),L"v%d.%d.%d",&a,&b,&c)!=3){
                 lastUpdate=L"Check failed";if(manual)utility::tell(L"Could not check GitHub. Try again later.");return;
             }
-            bool newer=tuple{a,b,c}>tuple{0,9,6};
+            bool newer=tuple{a,b,c}>tuple{0,9,7};
             lastUpdate=newer?L"Available • "+tag:L"Up to date";
             WritePrivateProfileStringW(L"Updates",L"Day",to_wstring(day).c_str(),settings.c_str());
             if(manual){
-                Str prompt=L"Installed 0.9.6   ·   Latest release "+tag+L"\n\n"+body.substr(0,1500)+L"\n\nOpen the official download page?";
+                Str prompt=L"Installed 0.9.7   ·   Latest release "+tag+L"\n\n"+body.substr(0,1500)+L"\n\nOpen the official download page?";
                 if(MessageBoxW(pop,prompt.c_str(),L"Drift • Release notes",MB_YESNO)==IDYES)run(L"https://github.com/Pabschmir/Drift/releases/latest");
             }
             drawPanel();
