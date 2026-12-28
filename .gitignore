@@ -25,3 +25,4 @@
 *.msix
 *.msixbundle
 /Drift-notes-*.txt
+!/docs/images/*.png
