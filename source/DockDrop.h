@@ -52,7 +52,7 @@ void dockClick(Item item){
     }
     hidePanel();
     if(item.kind==BIN){run(L"shell:RecycleBinFolder");return;}
-    if(item.windows.empty()||(GetKeyState(VK_SHIFT)&0x8000)||(plusui::explorerNew&&item.key.ends_with(L"\\explorer.exe"))){newInstance(item);return;}
+    if(item.windows.empty()){newInstance(item);return;}
     if(auto w=preferredWindow(item)){
         if(item.windows.size()==1&&GetForegroundWindow()==w&&!IsIconic(w))ShowWindowAsync(w,SW_MINIMIZE);
         else focusDockWindow(w);
@@ -249,7 +249,7 @@ struct DockTarget final: IDropTarget {
         if(operation&&host==dock&&!closing){
             if(keys&MK_SHIFT){
                 for(auto& path:files)if(find(plusui::stash.begin(),plusui::stash.end(),path)==plusui::stash.end())plusui::toggleStash(path);
-                *effect=operation;post(bar,[]{plusui::openHub(L"stash ");});return S_OK;
+                *effect=operation;post(bar,[]{floating::open(SHELFVIEW);});return S_OK;
             }
             if(open){
                 Str args;

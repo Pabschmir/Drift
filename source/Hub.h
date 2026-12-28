@@ -1,12 +1,14 @@
 #pragma once
 namespace hub {
-struct Row {Str title,detail;function<void()> go,more;Str file;Art thumb;};
+struct Row {Str title,detail;function<void()> go,more;Str file;Art thumb;wchar_t symbol=0;int swatch=-1;};
 vector<Row> rows;
 bool active=false,previewing=false;
 Art image;
-int limit(){return max(1,(bodyHeight()-148)/54);}
+bool grid=false;
+int columns(){return width()>=630?3:2;}
+int limit(){if(grid)return max(1,(bodyHeight()-174)/44)*columns();return max(1,(bodyHeight()-148)/54);}
 void reset(){
-    active=previewing=false;rows.clear();image.reset();
+    grid=active=previewing=false;rows.clear();image.reset();
 }
 void begin(){
     reset();active=true;cancelFiles();results.clear();picks.clear();answer.clear();destination.clear();
@@ -23,19 +25,41 @@ void execute(int i,bool menu=false){
 }
 void move(int delta){
     selected=clamp(selected+delta,0,max(0,int(rows.size())-1));keyboardFocus=true;over=-1;
-    scroll=clamp(scroll,max(0,selected-limit()+1),selected);drawPanel();
+    scroll=grid?selected/limit()*limit():clamp(scroll,max(0,selected-limit()+1),selected);drawPanel();
 }
 int hitRow(int x,int y){
+    if(grid){
+        if(y<82||x<16||x>=width()-16)return -1;
+        int cell=(width()-32)/columns(),col=(x-16)/cell,i=(y-82)/44*columns()+col;
+        return col<columns()&&i<limit()&&scroll+i<int(rows.size())?scroll+i:-1;
+    }
     int i=(y-82)/54;
     return x>=18&&x<width()-18&&y>=82&&i<limit()&&scroll+i<int(rows.size())?scroll+i:-1;
 }
 void paint(Paint& p){
     int w=width();
+    if(grid){
+        int cell=(w-32)/columns();
+        for(int i=scroll;i<int(rows.size())&&i<scroll+limit();i++){
+            int x=16+(i-scroll)%columns()*cell,y=82+(i-scroll)/columns()*44;
+            bool hot=i==over||(keyboardFocus&&i==selected);
+            p.box(x+2,y,cell-4,40,10,hot?accent:white,hot?.21f:.055f);
+            p.text(compact(rows[i].title,(cell-22)/7),x+10,y+1,cell-21,20,12,hot?accent:white,false,true);
+            p.text(compact(rows[i].detail,(cell-22)/6),x+10,y+19,cell-21,18,11,dim);
+        }
+        int y=bodyHeight()-90;
+        p.text(to_wstring(scroll/limit()+1)+L" / "+to_wstring((rows.size()+limit()-1)/limit())+L"    ·    >help filter",48,y,w-96,32,12,dim,true);
+        p.glyph(0xe76b,32,y+16,13,scroll?white:dim);
+        p.glyph(0xe76c,w-32,y+16,13,scroll+limit()<int(rows.size())?white:dim);
+        return;
+    }
     for(int i=scroll;i<int(rows.size())&&i<scroll+limit();++i){
         int y=82+54*(i-scroll);auto& r=rows[i];
         bool hover=over==i||(keyboardFocus&&selected==i);
         if(hover)p.box(18,y,w-36,51,11,white,.09f);
         if(r.thumb)paintThumbnail(p,r.thumb,44,y+25,40);
+        else if(r.swatch>=0)p.box(33,y+14,22,22,7,UINT(r.swatch));
+        else if(r.symbol)p.glyph(r.symbol,44,y+25,17,accent);
         else p.glyph(r.file.empty()?0xE974:0xE8A5,44,y+25,17,dim);
         p.text(r.title,68,y+3,w-128,24,15,white);
         p.text(r.detail,68,y+26,w-128,21,12,dim);
@@ -44,6 +68,7 @@ void paint(Paint& p){
     if(image)paintThumbnail(p,image,w/2,145+(bodyHeight()-218)/2,min(w-50,bodyHeight()-218));
 }
 void preview(Str path){
+    if(!resultsView::videoMime(path).empty()){resultsView::open(path);return;}
     begin();previewing=true;
     add(fs::path(path).filename().wstring(),L"Loading preview…",[path]{revealPath(path);});
     drawPanel();
@@ -72,6 +97,11 @@ void fileRow(Str path,bool stored){
     },path);
 }
 void click(int x,int y){
+    if(grid&&y>=bodyHeight()-90){
+        if(x<=56&&scroll)move(scroll-limit()-selected);
+        if(x>=width()-56&&scroll+limit()<int(rows.size()))move(scroll+limit()-selected);
+        return;
+    }
     int i=hitRow(x,y);if(i<0)return;
     if(x>width()-66&&rows[i].more){execute(i,true);return;}
     auto path=rows[i].file;
@@ -201,17 +231,26 @@ Str world(Str q){
     }
     return {};
 }
+#include "LauncherCommands.h"
 bool route(){
     reset();if(query.empty())return false;
     Str q=lower(query);bool explicitCommand=q.front()==L'>';
     if(explicitCommand){q.erase(0,1);q.erase(0,q.find_first_not_of(L' '));}
     auto pos=q.find(L' ');Str cmd=q.substr(0,pos),arg=pos==Str::npos?L"":q.substr(pos+1);
+    if(explicitCommand&&extraCommands(q))return true;
+    bool help=explicitCommand&&(q.empty()||cmd==L"help");
+    if(help){begin();grid=true;q=arg;pos=Str::npos;}
     if(explicitCommand&&(q.empty()||pos==Str::npos)){
-        for(Str s:{L"everything",L"qr",L"emoji",L"keepawake",L"lyrics",L"island",L"timer 10m",L"shutdown 30m",L"cancel",L"gamemode",L"notes",L"converter",L"calendar",L"player",L"weather",L"crosshair",L"xhair",L"screenshot",L"ocr",L"translate",L"power",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
-            if(!lower(s).starts_with(q)||q==lower(s)||q==L"translate"||q==L"weather")continue;
+        for(auto& entry:commands)if(Str(entry.name).starts_with(q)||(help&&lower(entry.description).find(q)!=Str::npos)){
             if(!active)begin();
-            add(s,L"Edit command",[s]{set(L">"+s);});
+            add(L">"+Str(entry.example),entry.description,[s=Str(entry.example)]{set(L">"+s);});
         }
+        for(Str s:{L"everything",L"qr",L"emoji",L"keepawake",L"lyrics",L"island",L"timer 10m",L"shutdown 30m",L"cancel",L"gamemode",L"notes",L"converter",L"calendar",L"player",L"weather",L"crosshair",L"xhair",L"screenshot",L"ocr",L"translate",L"power",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
+            if(help?lower(s).find(q)==Str::npos:(!lower(s).starts_with(q)||q==lower(s)||q==L"translate"||q==L"weather"))continue;
+            if(!active)begin();
+            add(help?L">"+s:s,L"Edit command",[s]{set(L">"+s);});
+        }
+        if(help&&rows.empty())add(L"Clear filter",L"No commands found",[]{set(L">help");});
         if(active)return true;
     }
     if(explicitCommand&&cmd==L"everything"){
@@ -256,7 +295,7 @@ bool route(){
         begin();add(tiles::names[id],id==tiles::Shot?utility::shotName():id==tiles::Ocr?L"Select text on screen":L"Open a window · Pin it to keep it on top",
             [id]{utility::perform(id);});
     }else if(q==L"power"){
-        begin();add(L"Power",L"Lock, sleep, restart or shut down",[]{showPanel(POWER_LIST);});
+        begin();add(L"Power",L"Lock, sleep, restart or shut down",[]{powerOptions();});
     }else if(cmd==L"gamemode"&&arg.empty()){
         begin();
         if(plusui::playingGame&&plusui::autoGame)add(L"Gaming mode · Automatic",L"Turn off automatic detection",[]{plusui::autoGame=false;plusui::settingsIO(true);set(L">gamemode");});

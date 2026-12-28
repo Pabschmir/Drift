@@ -75,19 +75,19 @@ void paint(Paint& p){
         p.text(labels[i],56,y,240,39,14,white);
     }
 }
+#include "PowerConfirm.h"
 void execute(int i);
 void click(int x,int y){
     if(test||x<9||x>=335)return;
     for(int n=0;n<5;n++)if(y>=topAt(n)&&y<topAt(n)+39){execute(order[n]);return;}
 }
 void execute(int i){
-    if(test||i<0||i>4)return;
+    if(test||closing||inMenu||i<0||i>4)return;
+    if(!confirm(i)||closing)return;
     hidePanel();
-    if(!i){LockWorkStation();return;}
-    Str question=i==4?L"Sign out now? Save your work first.":Str(labels[i])+L" this PC now?"+(i>=2?L" Save your work first.":L"");
-    if(MessageBoxW(bar,question.c_str(),L"Drift",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
     bool ok=false;
-    if(i==4)ok=ExitWindowsEx(EWX_LOGOFF,0)!=FALSE;
+    if(!i)ok=LockWorkStation()!=FALSE;
+    else if(i==4)ok=ExitWindowsEx(EWX_LOGOFF,0)!=FALSE;
     else if(i==1){
         auto lib=LoadLibraryExW(L"powrprof.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
         if(lib){

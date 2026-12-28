@@ -49,6 +49,7 @@
 #include <mutex>
 #include <condition_variable>
 #include <deque>
+#include <random>
 #include <memory>
 #include <set>
 #include <tlhelp32.h>

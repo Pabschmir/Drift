@@ -1,9 +1,25 @@
-# Drift 0.9.7 quick guide
+# Drift 0.9.8 quick guide
 
 Open Start and type **>** for commands. Select an example to edit it, then press Enter to run it. Use **?** before a phrase to search the web instead. Search ranks matching apps by local launch counts and keeps pinned pages in your chosen order.
 
 | Try | What happens |
 | --- | --- |
+| >help | Browse two or three columns of commands. Try >help audio, arrow keys and Page Up or Page Down. |
+| >shelf | Drop files, filter by type and drag copies out. The copy button copies the path. Removing a reference leaves the original in place. |
+| >focus, >focus 25m, >break 5m | Start, pause or reset a timer. Focus sessions quiet Drift banners and dock bounces. Closing the widget keeps the timer running. |
+| >gaming | Watch CPU, GPU, memory and drive usage. Toggle fullscreen gaming mode or the crosshair. |
+| >visualizer | Watch output levels. Click the chart to switch between bars and a line. |
+| >devices, >battery, >output | Change the default speakers or microphone, refresh battery levels and open Bluetooth controls. |
+| >mixer, >sound, >display, >storage | Open the Drift app mixer or the corresponding Windows settings. |
+| >restart, >shutdown, >sleep, >lock, >signout | Show a confirmation. Select Yes to continue. Esc or No cancels. |
+| >power | Show the same compact menu as the power button in Start. |
+| >settings, >dock, >keybinds, >controls | Open Drift settings, dock preferences, keyboard shortcuts or Control Center. |
+| >downloads, >documents, >taskmgr | Open a Windows folder or Task Manager. |
+| >mute, >playpause, >next, >prev | Toggle system mute or control the media player. |
+| >uptime, >date, >uuid | Press Enter to copy the elapsed boot time, today’s date or a new identifier. |
+| >flip, >roll 2d6, >random 1 100 | Flip a coin, roll dice or pick an integer. Press Enter to try again or right-click to copy. |
+| >pick Pizza, Tacos, Sushi | Choose one item from a comma-separated list. |
+| >8ball, >color, >joke | Get a playful answer, a hex color or a desktop joke. |
 | >everything report | Search accessible local files by name. The first query builds an index. Try a drive letter or an extension to narrow it. |
 | >emoji heart | Search emoji and symbols by English name or keyword. Select one to copy. |
 | >qr Hello | Generate a QR image locally. Use **>qr** and choose Scan screen to read a code without opening its link. |
@@ -71,8 +87,8 @@ Drag a widget by its header. **Pin** keeps it above other apps. **Unpin** restor
 
 - In Settings, use Ctrl+F to find a control. Use the arrow keys and Enter to jump to it. Esc clears search.
 - Under Desktop bar, switch a widget on to show its placement options. Switch it off to hide the options. Drift remembers placement separately for each bar.
-- Use the arrows to select a file in Start, then press Space for a Windows thumbnail or short text preview. Esc goes back. Quick Look is optional under Start & search.
-- Click File Explorer for a fresh This PC window. Change this in Dock & taskbar. Middle-click another dock app to request a new instance. Some apps reuse their existing window.
+- Use the arrows to select a file in Start, then press Space for a thumbnail, text preview or muted video playback. WebView2 handles video formats supported on your PC. Use the controls to seek or unmute. Esc stops playback and goes back. Quick Look is optional under Start & search.
+- Left-click a dock app to return to its window. Clicking the sole active window minimizes it. Middle-click to request a new instance, including a fresh This PC window for File Explorer. Some apps reuse their existing window.
 - Drop a supported document onto a dock app to open it. Scroll over an app icon or its label to adjust its audio by 4 percentage points per wheel notch. Shift+scroll cycles grouped windows. Turn off **Dock & taskbar → Scroll to adjust app volume** to restore plain scrolling for window switching. Ctrl+scroll still controls volume. An app needs a Windows audio session.
 - In **Dock & taskbar**, turn on **Show labels for open apps** to display names next to running apps. Closed pins stay compact. Labels shorten or collapse to icons when space runs out.
 - Middle-click the sound widget to cycle outputs. Shift+middle-click on the primary bar toggles mute.
@@ -85,5 +101,6 @@ Drag a widget by its header. **Pin** keeps it above other apps. **Unpin** restor
 - Under **Dock & taskbar**, **Bounce on new notifications** gives the matching app a short bounce when a new unread Windows notification arrives. Opening a window, refreshing the inbox and dismissing an alert leave the dock still. Turn off **Reveal dock for notifications** to keep the dock hidden. Quiet mode, reduced motion and full-screen use suppress both effects. Red badges still show unread notifications.
 - **Replace Windows taskbar** applies to all displays. Quit Drift or switch replacement off to restore the Windows taskbars.
 - Layouts & profiles lets you import and export presets. Presets contain local shortcut paths. Only import trusted files.
+- In Wireless devices, choose **Battery source → Built-in only** to use Windows battery readings, supported XInput controllers and the 8K mouse receiver (373B:1278). A sleeping mouse can show its last known reading until it wakes. Optional sources remain available for other devices.
 - Quick tools has shortcuts for clipboard history, file stash, screenshot pinning, crosshair settings and the volume mixer.
 - Drift checks GitHub at startup up to once per day when enabled. Open Updates & changelog for release notes. Rollback needs a previous installer saved during an installed upgrade. The local preview uses a separate backup.

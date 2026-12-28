@@ -52,7 +52,7 @@ void reloadSchedule(){
 }
 struct InternetHandle{HINTERNET h;~InternetHandle(){if(h)WinHttpCloseHandle(h);}};
 string getJsonBytes(PCWSTR host,Str path,size_t limit=262144){
-    InternetHandle s{WinHttpOpen(L"Drift/0.9.7 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
+    InternetHandle s{WinHttpOpen(L"Drift/0.9.8 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
     if(!s.h)throw 1;
     WinHttpSetTimeouts(s.h,4500,4500,6000,6000);
     InternetHandle c{WinHttpConnect(s.h,host,INTERNET_DEFAULT_HTTPS_PORT,0)};
@@ -157,7 +157,8 @@ void getWeather(){
         post(to,[=]{if(request!=weatherRequest||q!=opt.location||f!=opt.fahrenheit)return;outlook=report;place=location;degrees=temp;conditions=summary;refreshDockWeather();drawBar();drawPanel();});
     });
 }
-struct Reading{Str name,value;};
+struct Reading{Str name,value;bool direct=false;};
+#include "ReceiverBattery.h"
 vector<Reading> accessories,quota,hardware;
 wchar_t deviceSymbol(Str name){
     name=lower(name);
@@ -186,12 +187,13 @@ void readPercentages(Str tip,bool cached){
         else if(lower(row).find(L"charging")!=Str::npos)value+=L" · Charging";
         auto it=find_if(accessories.begin(),accessories.end(),[&](auto& a){return lower(a.name)==lower(name);});
         if(it==accessories.end())accessories.push_back({name,value});
-        else if(!cached||it->value.starts_with(L"Unknown"))it->value=value;
+        else if(!it->direct&&(!cached||it->value.starts_with(L"Unknown")))it->value=value;
         name.clear();
     }
 }
 void mergeBatteries(){
     accessories=hardware;
+    if(opt.batteryTool==L"native"){erase_if(accessories,[](auto& r){return !r.direct;});return;}
     erase_if(trayUpdates::batteryTips,[](auto& item){return !IsWindow(item.second.owner);});
     for(auto& item:tray)if(lower(item.path).ends_with(L"wirelessbattery.exe")){
         if(item.liveName.find(L'%')!=Str::npos)readPercentages(item.liveName,false);
@@ -203,8 +205,8 @@ void mergeBatteries(){
 Str quotaSummary=L"Codex";
 void nativeBatteries(vector<Reading>& result){
     const DEVPROPKEY level={{0x104ea319,0x6ee2,0x4701,{0xbd,0x47,0x8d,0xdb,0xf4,0x25,0xbb,0xe5}},2};
-    const GUID bluetooth={0xe0cbf06c,0xcd8b,0x4647,{0xbb,0x8a,0x26,0x3b,0x43,0xf0,0xf9,0x74}};
-    auto set=SetupDiGetClassDevsW(&bluetooth,nullptr,nullptr,DIGCF_PRESENT);
+    receivers::scan(result);
+    auto set=SetupDiGetClassDevsW(nullptr,nullptr,nullptr,DIGCF_PRESENT|DIGCF_ALLCLASSES);
     if(set==INVALID_HANDLE_VALUE)return;
     SP_DEVINFO_DATA node{sizeof(node)};
     for(DWORD i=0;SetupDiEnumDeviceInfo(set,i,&node);i++){
@@ -217,13 +219,15 @@ void nativeBatteries(vector<Reading>& result){
             if(SetupDiGetDeviceRegistryPropertyW(set,&node,key,nullptr,(BYTE*)label,sizeof(label)-sizeof(wchar_t),nullptr))break;
         label[255]=0;
         if(!label[0]||any_of(result.begin(),result.end(),[&](auto& r){return !_wcsicmp(r.name.c_str(),label);}))continue;
-        result.push_back({label,to_wstring(pct)+L"%"});
+        result.push_back({label,to_wstring(pct)+L"%",true});
     }
     SetupDiDestroyDeviceInfoList(set);
 }
 vector<Reading> deviceData(Str path){
     if(path.empty())path=expandPath(L"%LOCALAPPDATA%\\WirelessBattery\\status.json");
     vector<Reading> result;
+    nativeBatteries(result);
+    if(path==L"native")return result;
     try{
         WIN32_FILE_ATTRIBUTE_DATA info{};FILETIME ft;GetSystemTimeAsFileTime(&ft);
         auto asInt=[](FILETIME f){return ((uint64_t)f.dwHighDateTime<<32)|f.dwLowDateTime;};
@@ -236,10 +240,10 @@ vector<Reading> deviceData(Str path){
             bool live=!stale&&d.GetNamedBoolean(L"live",false);
             Str value=percent<0||percent>100?L"Unknown":to_wstring(percent)+L"%";
             if(!live)value+=L" · Last";else if(d.GetNamedBoolean(L"charging",false))value+=L" · Charging";
-            result.push_back({d.GetNamedString(L"name").c_str(),value});
+            Str name=d.GetNamedString(L"name").c_str();
+            if(!any_of(result.begin(),result.end(),[&](auto& r){return !_wcsicmp(r.name.c_str(),name.c_str());}))result.push_back({name,value});
         }
     }catch(...){}
-    nativeBatteries(result);
     return result;
 }
 // Read only rate-limit fields from the tail of recent local Codex rollouts.

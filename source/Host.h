@@ -31,7 +31,7 @@ void position();
 void dispatch(int id){
     Item item=menuItem;int tool=menuTool;++menuSerial;hidePanel();
     if(id==71){plusui::undoLast();return;}
-    if(id==72){plusui::openHub(L"stash ");return;}
+    if(id==72){floating::open(SHELFVIEW);return;}
     if(id==73){utility::scan::begin(true);return;}
     if(id>=500){
         if(id-500<int(jumpTasks.size()))jumps::invoke(jumpTasks[id-500],item);
@@ -701,6 +701,15 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(w==bar&&wp==101){plusui::previewZone(!IsWindow(plusui::moving)||!(GetAsyncKeyState(VK_LBUTTON)&0x8000));return 0;}
         if(w==bar&&wp==102){KillTimer(bar,102);plusui::sampleGlass();return 0;}
         if(w==bar&&wp==103){KillTimer(bar,103);if(plusui::updates)plusui::checkUpdate(false);return 0;}
+        if(w==bar&&wp==54&&(opt.visible(ui::Wireless)||floating::devices.win)){
+            static POINT lastPoint{};POINT pt{};
+            GetCursorPos(&pt);
+            if((pt.x!=lastPoint.x||pt.y!=lastPoint.y)&&any_of(hardware.begin(),hardware.end(),[](auto& item){
+                return item.direct&&item.name==L"Wireless mouse 8K"&&(item.value.ends_with(L"Last")||item.value==L"Move to wake");
+            }))localData(true);
+            lastPoint=pt;
+        }
+        if(w==bar&&wp==117){studio::finishFocus();return 0;}
         if(w==bar&&wp==104){plusui::alarm();return 0;}
         if(w==bar&&wp==105){bool peek=(GetAsyncKeyState(VK_RMENU)&0x8000)&&!fullscreen;
             if(peek!=plusui::peek){plusui::peek=peek;drawBar();}return 0;}

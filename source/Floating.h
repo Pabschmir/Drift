@@ -1,4 +1,5 @@
 #pragma once
+#include "Studio.h"
 namespace floating {
 // Separate composition targets keep pinned views alive when Start or a flyout closes.
 struct View {
@@ -10,7 +11,7 @@ struct View {
     int month=0,day=0,scroll=0;
     int lyricW=422,lyricH=414;
     int width()const{return type==LYRICVIEW?lyricW:344;}
-    int height()const{return type==PLAYER?mini::playerHeight(true):type==COUNTDOWN?242:type==SPEEDVIEW?216:type==LYRICVIEW?lyricH:type==QRVIEW?366:type==CALENDAR?450:466;}
+    int height()const{if(type>=SHELFVIEW)return studio::height(type);return type==PLAYER?mini::playerHeight(true):type==COUNTDOWN?242:type==SPEEDVIEW?216:type==LYRICVIEW?lyricH:type==QRVIEW?366:type==CALENDAR?450:466;}
     Str key()const{return Str(L"Floating-")+title;}
     void store(PCWSTR name,int value){
         if(!test)WritePrivateProfileStringW(key().c_str(),name,to_wstring(value).c_str(),settings.c_str());
@@ -34,7 +35,8 @@ struct View {
             p.glyph(0xE711,width()-23,18,12,dim);
             D2D1::Matrix3x2F original;p.dc->GetTransform(&original);
             p.dc->SetTransform(D2D1::Matrix3x2F::Translation(0,36)*original);
-            if(type==PLAYER)mini::paint(p,true);
+            if(type>=SHELFVIEW)studio::paint(p,type,scroll);
+            else if(type==PLAYER)mini::paint(p,true);
             else if(type==LYRICVIEW)lyrics::paint(p,0,true,width(),height());
             else if(type==COUNTDOWN||type==SPEEDVIEW||type==QRVIEW)extras::paint(p,type,height());
             else if(type==FORECAST)forecastPanel(p);
@@ -80,16 +82,19 @@ struct View {
         int x=int(GET_X_LPARAM(lp)/dpi),y=int(GET_Y_LPARAM(lp)/dpi)-36;
         if(msg==WM_KEYDOWN&&wp==VK_ESCAPE){DestroyWindow(w);return 0;}
         if(msg==WM_NCDESTROY){
+            if(v->type==VISUALVIEW)studio::releaseMeter();
             v->surface={};v->win=nullptr;SetWindowLongPtrW(w,GWLP_USERDATA,0);
             if((v->type==PLAYER||v->type==LYRICVIEW)&&!test&&!closing)mini::updateMeter();
         }
         if(msg==WM_MOUSEWHEEL&&(v->type==LYRICVIEW||(v->type==PLAYER&&lyrics::detached))){
             lyrics::scroll(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1);v->paint();return 0;
         }
-        if(msg==WM_MOUSEWHEEL&&v->type==CALENDAR){
+        if(msg==WM_DROPFILES&&v->type==SHELFVIEW){studio::drop(HDROP(wp));v->scroll=0;v->paint();return 0;}
+        if(msg==WM_MOUSEWHEEL&&(v->type==CALENDAR||v->type==SHELFVIEW||v->type==DEVICEVIEW)){
             v->scroll=max(0,v->scroll+(GET_WHEEL_DELTA_WPARAM(wp)<0?1:-1));v->paint();return 0;
         }
         if(msg==WM_TIMER){
+            if(v->type>=SHELFVIEW)studio::tick(v->type);
             if(v->type==COUNTDOWN&&(!plusui::due||plusui::shutdownDue)){DestroyWindow(w);return 0;}
             v->paint();return 0;
         }
@@ -107,7 +112,8 @@ struct View {
                 if(x>=v->width()-40)DestroyWindow(w);
                 else if(x>=v->width()-109)v->pin();
                 else SendMessageW(w,WM_NCLBUTTONDOWN,HTCAPTION,0);
-            }else if(v->type==PLAYER){
+            }else if(v->type>=SHELFVIEW)studio::click(w,v->type,v->scroll,x,y);
+            else if(v->type==PLAYER){
                 auto old=v->height();
                 if(mini::hit(x,y)!=9)mini::clickAt(x,y,w);
                 if(v->height()!=old){
@@ -147,20 +153,26 @@ struct View {
         win=CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP|WS_EX_APPWINDOW|(pinned?WS_EX_TOPMOST:0),wc.lpszClassName,title,
             WS_POPUP|(type==LYRICVIEW?WS_THICKFRAME:0),x,y,w,h,nullptr,nullptr,inst,this);
         if(!win)return;
+        if(type==SHELFVIEW)DragAcceptFiles(win,TRUE);
+        if(!test&&type>=SHELFVIEW)studio::tick(type,true);
         surface.attach(win);paint();
         if(test)return;
         if(type==PLAYER)mini::start();
+        else if(type>=SHELFVIEW)SetTimer(win,1,type==VISUALVIEW?45:type==GAMEVIEW?1500:type==DEVICEVIEW?1000:400,nullptr);
         else if(type!=QRVIEW)SetTimer(win,1,type==CALENDAR?10000:type==FORECAST?2000:250,nullptr);
         ShowWindow(win,SW_SHOW);SetForegroundWindow(win);
     }
 };
 View player{PLAYER,L"Media player"},forecast{FORECAST,L"Weather"},dates{CALENDAR,L"Calendar"};
 View timer{COUNTDOWN,L"Timer"},speed{SPEEDVIEW,L"Network speed"},qr{QRVIEW,L"QR code"},words{LYRICVIEW,L"Lyrics"};
+View shelf{SHELFVIEW,L"Smart file shelf"},focus{FOCUSVIEW,L"Focus"},games{GAMEVIEW,L"Gaming dashboard"},
+    visual{VISUALVIEW,L"Audio visualizer"},devices{DEVICEVIEW,L"Device hub"};
 bool hasPlayer(){return player.win!=nullptr||words.win!=nullptr;}
 void updatePlayer(){player.paint();if(lyrics::browseAt<0&&track.playing)words.paint();}
-void closeAll(){for(auto v:{&player,&forecast,&dates,&timer,&speed,&qr,&words})if(v->win)DestroyWindow(v->win);}
+void closeAll(){for(auto v:{&player,&forecast,&dates,&timer,&speed,&qr,&words,&shelf,&focus,&games,&visual,&devices})if(v->win)DestroyWindow(v->win);}
 void open(PanelType type){
     hidePanel();
+    for(auto v:{&shelf,&focus,&games,&visual,&devices})if(v->type==type){v->show();return;}
     if(type==LYRICVIEW){lyrics::ensure();mini::updateMeter();}
     (type==COUNTDOWN?timer:type==SPEEDVIEW?speed:type==QRVIEW?qr:type==LYRICVIEW?words:type==PLAYER?player:type==CALENDAR?dates:forecast).show();
     if(type==LYRICVIEW)mini::updateMeter();

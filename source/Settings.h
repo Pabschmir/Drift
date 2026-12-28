@@ -26,7 +26,7 @@ int settingsRowAt(int x,int y){
     return index<pageRows()?index:-1;
 }
 const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"Codex usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates",L"Style & motion",L"Keybinds"};
-const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.7   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it."};
+const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.8   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it."};
 constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895,0xE790,0xE765};
 constexpr int navOrder[]={0,5,8,14,15,1,2,10,13,11,16,12,4,3,6,7,9};
 struct NavGroup{int first;const wchar_t* label;};
@@ -117,7 +117,11 @@ void buildRows(){
         row(OpenConverter,L"Converter",L">converter");
         row(CaptureApp,L"Screenshot app",utility::shotName());
         row(93,L"Clipboard manager",L"Search history");
-        row(94,L"File stash",to_wstring(plusui::stash.size())+L" items");
+        row(300,L"Focus",L">focus 25m");
+        row(301,L"Gaming dashboard",L">gaming");
+        row(302,L"Audio visualizer",L">visualizer");
+        row(303,L"Device hub",L">devices");
+        row(94,L"Smart file shelf",to_wstring(plusui::stash.size())+L" items");
         row(95,L"Pin screenshot",L"Select area");
         row(201,L"Crosshair",L"Customize");
         row(202,L"Volume mixer",L"Apps & outputs");
@@ -136,7 +140,7 @@ void buildRows(){
         row(11,L"Check for app updates",L"WinGet");
     }else if(page==2){
         row(60,L"Dock position",edgeLabels[opt.dockEdge]);
-        toggle(98,L"Open Explorer in a new window",plusui::explorerNew);
+        row(0,L"Open a new window",L"Middle-click a dock app");
         toggle(10,L"Replace Windows taskbar",wantTaskbar);
         toggle(8,L"Auto-hide dock",autoDock);
         toggle(OpenLabels,L"Show labels for open apps",plusui::openLabels);
@@ -211,7 +215,7 @@ void buildRows(){
         row(0,L"GPU · busiest engine",percentText(stats.gpuLoad));row(0,L"System drive used",percentText(stats.storage));
         row(0,L"Network",stats.network);row(12,L"Task Manager",L"Open");
     }else if(page==8){
-        row(50,L"Battery source",opt.batteryTool.empty()?L"Wireless Battery + Bluetooth":L"Custom file");
+        row(50,L"Battery source",opt.batteryTool.empty()?L"Built-in + optional sources":opt.batteryTool==L"native"?L"Built-in only":L"Built-in + file");
         row(51,L"Refresh devices",dataBusy?L"Reading…":to_wstring(accessories.size())+L" devices");
         if(!opt.batteryTool.empty())row(52,L"Restore automatic path",L"Reset");
         if(accessories.empty())row(0,L"No readings available",L"Check devices");
@@ -297,7 +301,7 @@ wchar_t settingSymbol(int id){
         case 74:return 0xE765;case 75:case 76:case 34:return 0xEB9F;
         case 79:case 89:return 0xE8A9;case 82:return 0xE774;case 83:case 6:return 0xE890;
         case 90:return 0xE74E;case 91:return 0xE8B7;case 88:return 0xE7F4;
-        case 93:return 0xE77F;case 94:case 98:return 0xE8B7;case 95:return 0xE722;
+        case 93:return 0xE77F;case 94:return 0xE8B7;case 95:return 0xE722;
         case CaptureApp:return 0xE722;case OpenNotes:return 0xE70B;case OpenConverter:return 0xE8EF;
         case WeatherDock:return 0xE706;case SearchPlacement:return 0xE721;
         case 200:return 0xE756;case 201:return 0xE707;case 202:return 0xE767;
@@ -656,6 +660,10 @@ void settingsClick(int x,int y){
             if(key==ui::Monitor||key==ui::Privacy)samplePC();
         }
     }else switch(id){
+    case 300:floating::open(FOCUSVIEW);return;
+    case 301:floating::open(GAMEVIEW);return;
+    case 302:floating::open(VISUALVIEW);return;
+    case 303:floating::open(DEVICEVIEW);return;
     case IslandMode:
         if(x<329||x>=629)return;
         plusui::island=(x-329)/75;plusui::settingsIO(true);resize=true;break;
@@ -802,7 +810,10 @@ void settingsClick(int x,int y){
     case 47:getWeather();break;
     case 48:opt.location.clear();getWeather();break;
     case 49:run(L"https://open-meteo.com/");return;
-    case 50:{auto file=chooseFile(L"Choose BatteryHub status.json",L"Status JSON\0*.json\0\0");if(!file.empty()){opt.batteryTool=file;localData(true);}break;}
+    case 50:{int k=choose({L"Built-in only",L"Built-in + optional sources",L"Add status file…"},L"");
+        if(k<0)return;
+        if(k<2){opt.batteryTool=k?L"":L"native";mergeBatteries();localData(true);break;}
+        auto file=chooseFile(L"Choose BatteryHub status.json",L"Status JSON\0*.json\0\0");if(!file.empty()){opt.batteryTool=file;localData(true);}break;}
     case 51:localData(true);break;
     case 52:opt.batteryTool.clear();localData(true);break;
     case 53:localData(false,true);break;

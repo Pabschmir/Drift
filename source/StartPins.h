@@ -211,14 +211,13 @@ void pinMenu(int i){
 void profileMenu(){
     int choice=choose({L"Account settings",L"Sign out"},L"");
     if(choice<0||test)return;
-    hidePanel();
-    if(!choice){run(L"ms-settings:yourinfo");return;}
-    if(MessageBoxW(bar,L"Sign out of Windows now? Save your work first.",L"Drift",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)==IDYES)
-        if(!ExitWindowsEx(EWX_LOGOFF,0))MessageBoxW(bar,L"Windows could not sign out.",L"Drift",MB_OK);
+    if(!choice){hidePanel();run(L"ms-settings:yourinfo");return;}
+    powerMenu::execute(4);
 }
 void powerOptions(){
     if(test)return;
-    RECT r{};GetWindowRect(pop,&r);
-    launcherPowerButton={r.right-px(57),r.bottom-px(45),r.right-px(21),r.bottom-px(7)};
-    showPanel(POWER_LIST);
+    vector<Str> entries;
+    for(int i:powerMenu::order)entries.emplace_back(powerMenu::labels[i]);
+    int choice=choose(entries,L"");
+    if(choice>=0&&choice<int(size(powerMenu::order)))powerMenu::execute(powerMenu::order[choice]);
 }

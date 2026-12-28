@@ -48,7 +48,7 @@ void dismiss(const Str& path){
     matchHistory();over=-1;scroll=selected=0;loadIcons();drawPanel();
 }
 void context(int x,int y){
-    if(hub::active&&!historyOpen){hub::execute(hub::hitRow(x,y),true);return;}
+    if(!resultsView::active&&hub::active&&!historyOpen){hub::execute(hub::hitRow(x,y),true);return;}
     if(historyOpen||resultsView::active)return;
     int page=categoryAt(x,y);
     if(page>0){
@@ -105,7 +105,7 @@ void context(int x,int y){
     if(!web&&choice==3+int(suggestion))hub::preview(path);
 }
 void down(int x,int y){
-    if(hub::active&&!historyOpen&&y>=70&&y<bodyHeight()-54){hub::click(x,y);return;}
+    if(!resultsView::active&&hub::active&&!historyOpen&&y>=70&&y<bodyHeight()-54){hub::click(x,y);return;}
     if(y<0)return;
     if(resultsView::active&&y<bodyHeight()){resultsView::click(x,y);return;}
     if(y<70&&x>=width()-103&&x<width()-64){

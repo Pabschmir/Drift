@@ -30,6 +30,7 @@ int choose(const vector<Str>& options,Str current){
                     bool danger=s==L"Shut down"||s==L"Sign out"||s.starts_with(L"Remove")||s.starts_with(L"Uninstall");
                     UINT color=danger?(p.light?0xA61D25:0xFFABAC):white;
                     wchar_t mark=s.starts_with(L"Sign out")?0xF3B1:s.starts_with(L"Account")?0xE77B:
+                        s==L"Sleep"?0xE708:s==L"Lock"?0xE72E:
                         s==L"Restart"?0xE777:s==L"Shut down"?0xE7E8:danger?0xE74D:
                         s.starts_with(L"Copy")?0xE8C8:s.starts_with(L"Pin")?0xE718:s.starts_with(L"Unpin")?0xE77A:
                         s.starts_with(L"Rename")?0xE70F:s.starts_with(L"New")?0xE710:s.starts_with(L"Open in")?0xE774:

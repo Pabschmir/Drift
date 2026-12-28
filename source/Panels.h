@@ -1,18 +1,11 @@
-enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE,COUNTDOWN,SPEEDVIEW,QRVIEW,LYRICVIEW};
+enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE,COUNTDOWN,SPEEDVIEW,QRVIEW,LYRICVIEW,SHELFVIEW,FOCUSVIEW,GAMEVIEW,VISUALVIEW,DEVICEVIEW};
 PanelType panel=NONE;
+namespace studio {void startFocus(int);}
 namespace floating {void open(PanelType);void updatePlayer();bool hasPlayer();}
 int dockWidget=-1;
-RECT launcherPowerButton{};
-bool anchorPower=false;
-POINT powerPlacement(RECT button,RECT area,int w,int h,int gap){
-    int x=button.right-w,above=button.top-gap-h,below=button.bottom+gap;
-    int y=above>=area.top||below+h>area.bottom?above:below;
-    return {clamp(x,int(area.left),max(int(area.left),int(area.right)-w)),
-            clamp(y,int(area.top),max(int(area.top),int(area.bottom)-h))};
-}
 constexpr PanelType widgetPanels[]={PLAYER,CALENDAR,MIX,CENTER,INBOX,ENERGY,TRAY,FORECAST,RETICLE};
 static_assert(size(widgetPanels)==size(widgetPins));
-enum Button:int{EMPTY,OPTIONS,PREVIOUS,PLAY,NEXT,QUICK,SOUND,POWER,CLOCK,BELL,ARROW,SONGTEXT,CLIMATE,PCSTATUS,DEVICES,USAGE,ZONES,CAPTUREINFO,FRONTAPP,EJECTDEV,PICKCOLOR,SESSIONMENU,TASKVIEW,STOPRECORD,NETWORKBUTTON,RADIOBUTTON,LYRICBUTTON,UTILITY0,BADGE0=UTILITY0+(tiles::Count-tiles::Cpu),BADGE1,BADGE2,BADGE3,PIN0,PIN1,PIN2,PIN3,PIN4};
+enum Button:int{EMPTY,OPTIONS,PREVIOUS,PLAY,NEXT,QUICK,SOUND,POWER,CLOCK,BELL,ARROW,SONGTEXT,CLIMATE,PCSTATUS,DEVICES,USAGE_BUTTON,ZONES,CAPTUREINFO,FRONTAPP,EJECTDEV,PICKCOLOR,SESSIONMENU,TASKVIEW,STOPRECORD,NETWORKBUTTON,RADIOBUTTON,LYRICBUTTON,UTILITY0,BADGE0=UTILITY0+(tiles::Count-tiles::Cpu),BADGE1,BADGE2,BADGE3,PIN0,PIN1,PIN2,PIN3,PIN4};
 struct ButtonArea{Button id;float x,w;};
 vector<ButtonArea> buttons;
 Button hot=EMPTY;
@@ -340,12 +333,7 @@ void renderPanel(bool commit){
             }
         }
         if(panel==PREFS)prefsFrame::position(x,y,width,h);
-        else if(panel==POWER_LIST&&anchorPower){
-            MONITORINFO mi{sizeof(mi)};
-            GetMonitorInfoW(MonitorFromRect(&launcherPowerButton,MONITOR_DEFAULTTONEAREST),&mi);
-            auto pt=powerPlacement(launcherPowerButton,mi.rcWork,px(width),px(h),px(6));
-            SetWindowPos(pop,HWND_TOPMOST,pt.x,pt.y,px(width),px(h),SWP_NOACTIVATE);
-        }else if(companion::opened){
+        else if(companion::opened){
             auto r=companion::popupBounds(width,h);
             SetWindowPos(pop,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
         }else SetWindowPos(pop,HWND_TOPMOST,clamp(x,0,max(0,screenW-px(width))),y,px(width),px(h),SWP_NOACTIVATE);
@@ -357,8 +345,6 @@ void renderPanel(bool commit){
 }
 void drawPanel(){renderPanel(true);}
 void showPanel(PanelType type,int widget){
-    anchorPower=type==POWER_LIST&&panel==START_APPS&&launcherPowerButton.right!=launcherPowerButton.left;
-    if(!anchorPower)launcherPowerButton={};
     bool nested=panel!=NONE&&companion::opened&&GetForegroundWindow()==pop&&
         (type==RECORDING||type==WIFI_LIST||type==BT_LIST||type==PREFS||(type==CENTER&&(panel==WIFI_LIST||panel==BT_LIST||panel==RECORDING)));
     bool second=nested||companion::invoking;
@@ -443,7 +429,7 @@ void click(Button what){
     if(what==CLIMATE){if(opt.location.empty())openPrefs(6);else showPanel(FORECAST);return;}
     if(what==PCSTATUS){openPrefs(7);return;}
     if(what==DEVICES){openPrefs(8);return;}
-    if(what==USAGE){openPrefs(9);return;}
+    if(what==USAGE_BUTTON){openPrefs(9);return;}
     if(what==CAPTUREINFO){openPrefs(1);return;}
     if(what==ZONES){showPanel(CALENDAR);return;}
     if(what==ARROW){if(islandActive()&&!companion::invoking)showPanel(TRAY);else toggleTray();return;}

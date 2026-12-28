@@ -155,7 +155,7 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
         case ui::Privacy:add(CAPTUREINFO,y,h,stats.mic?0xE720:0xE714);break;
         case ui::Monitor:add(PCSTATUS,y,h,0xE9D9);break;
         case ui::Weather:add(CLIMATE,y,h,0xE706);break;
-        case ui::Limits:add(USAGE,y,h,0xE756);break;
+        case ui::Limits:add(USAGE_BUTTON,y,h,0xE756);break;
         case ui::Wireless:
             add(DEVICES,y,h);
             p.glyph(accessories.empty()?0xE702:deviceSymbol(accessories.front().name),15,y+9,13);
@@ -328,7 +328,7 @@ void renderBar(Paint& p,bool second){
         case ui::Monitor:
             add(PCSTATUS,x,w);p.text(w>=135?pcStatus():L"CPU "+percentText(stats.cpu),x,0,w,30,12,white,true);break;
         case ui::Wireless:case ui::Limits:{
-            bool dev=box.id==ui::Wireless;add(dev?DEVICES:USAGE,x,w);
+            bool dev=box.id==ui::Wireless;add(dev?DEVICES:USAGE_BUTTON,x,w);
             if(dev&&!accessories.empty()){
                 for(int i=0;i<min(int(accessories.size()),max(1,w/64));i++){
                     auto& a=accessories[i];int left=x+64*i;bool cached=a.value.ends_with(L"Last");

@@ -32,9 +32,9 @@ set "candidate=%cache%\Drift-test-%cpu%.exe"
 set "stage=creating a writable build folder"
 if not exist "%cache%\." mkdir "%cache%"
 if not exist "%cache%\." goto failed
->build.log echo Drift 0.9.7 - Windows %cpu% - host %host%
+>build.log echo Drift 0.9.8 - Windows %cpu% - host %host%
 if not exist build.log goto failed
-echo Drift 0.9.7  /  Windows %cpu%
+echo Drift 0.9.8  /  Windows %cpu%
 echo Rebuilding from source. You can keep using your PC while it builds.
 echo Build tools stay in Drift-build. No administrator access or PATH edits.
 set "stage=checking Windows tools"
@@ -99,7 +99,7 @@ if errorlevel 1 goto failed
 set "stage=compiling Drift"
 "%cc%" --target=%arch%-w64-mingw32 -x c -O2 -c source\qr\scanner.c -o "%cache%\qr-%cpu%.o" >>build.log 2>&1
 if errorlevel 1 exit /b 1
-"%cc%" --target=%arch%-w64-mingw32 -std=c++20 -fms-extensions -isystem "%cache%\gen" -O2 -Wall -Wextra -Wno-missing-field-initializers -DUNICODE -D_UNICODE -static -municode -mwindows -s "source\Drift.cpp" "source\qr\qrcodegen.cpp" "%cache%\qr-%cpu%.o" "%cache%\Drift-%cpu%.res.o" -o "%candidate%" -ldcomp -ld3d11 -ld2d1 -ldwrite -ldxgi -ldwmapi -lwindowscodecs -lole32 -luuid -lshell32 -lcomdlg32 -lshlwapi -luser32 -lgdi32 -loleaut32 -lruntimeobject -ladvapi32 -lpropsys -lwlanapi -liphlpapi -lpdh -lwinhttp -lsetupapi -lcfgmgr32 -lpsapi -lws2_32 >>build.log 2>&1
+"%cc%" --target=%arch%-w64-mingw32 -std=c++20 -fms-extensions -isystem "%cache%\gen" -O2 -Wall -Wextra -Wno-missing-field-initializers -DUNICODE -D_UNICODE -static -municode -mwindows -s "source\Drift.cpp" "source\qr\qrcodegen.cpp" "%cache%\qr-%cpu%.o" "%cache%\Drift-%cpu%.res.o" -o "%candidate%" -ldcomp -ld3d11 -ld2d1 -ldwrite -ldxgi -ldwmapi -lwindowscodecs -lole32 -luuid -lshell32 -lcomdlg32 -lshlwapi -luser32 -lgdi32 -loleaut32 -lruntimeobject -ladvapi32 -lpropsys -lwlanapi -liphlpapi -lpdh -lwinhttp -lsetupapi -lhid -lcfgmgr32 -lpsapi -lws2_32 >>build.log 2>&1
 if not "%errorlevel%"=="0" goto failed
 if not exist "%candidate%" goto failed
 if not "%arch%"=="%host%" goto publish

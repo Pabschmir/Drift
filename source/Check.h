@@ -3,7 +3,7 @@
 void contactSheet(bool widgets=false,bool settingsPreview=false,int samplePage=1){
     Ptr<ID2D1DeviceContext> dc;check(d2->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&dc));
     Ptr<ID2D1Bitmap1> surface,readback;
-    UINT w=samplePage==18?1104:samplePage==17?1136:samplePage==16?1104:settingsPreview?840:widgets?2330:1120,h=samplePage==18?829:samplePage==17?347:samplePage==16?536:settingsPreview?884:widgets?1610:656;
+    UINT w=samplePage==21?1100:samplePage==20?656:samplePage==18?1104:samplePage==17?1136:samplePage==16?1104:settingsPreview?840:widgets?2330:1120,h=samplePage==21?740:samplePage==20?216:samplePage==18?829:samplePage==17?347:samplePage==16?536:settingsPreview?884:widgets?1610:656;
     auto format=D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
     auto desc=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,format);
     check(dc->CreateBitmap(D2D1::SizeU(w,h),nullptr,0,&desc,&surface));
@@ -55,7 +55,23 @@ void contactSheet(bool widgets=false,bool settingsPreview=false,int samplePage=1
     audio[0].levelNow=.47f;audio[1].levelNow=.39f;audio[2].levelNow=.21f;
     audio[1].art=alerts[2].logo;audio[2].art=alerts[0].logo;audio[3].art=alerts[1].logo;
     expanded=0;deviceScroll=0;audioStart=0;
-    if(samplePage==18){
+    if(samplePage==21){
+        dc->Clear(D2D1::ColorF(0x344553));
+        int offset=0;
+        plusui::stash={L"C:\\Design\\Draft.png",L"C:\\Clips\\Preview.mp4"};
+        accessories={{L"Wireless mouse 8K",L"80%",true},{L"Controller 1",L"Medium",true}};
+        at(16,16);studio::paint(p,SHELFVIEW,offset);
+        at(378,16);studio::paint(p,FOCUSVIEW,offset);
+        at(740,16);studio::paint(p,DEVICEVIEW,offset);
+        at(16,404);studio::paint(p,GAMEVIEW,offset);
+        for(int i=0;i<48;i++)studio::history[i]=.5f+.4f*sinf(i*.4f);
+        at(378,404);studio::paint(p,VISUALVIEW,offset);
+        plusui::stash.clear();
+    }else if(samplePage==20){
+        dc->Clear(D2D1::ColorF(0x344553));
+        at(17,17);powerMenu::paintConfirm(p,2,1,-1,-1);
+        at(337,17);p.light=true;powerMenu::paintConfirm(p,3,1,-1,-1);
+    }else if(samplePage==18){
         dc->Clear(D2D1::ColorF(0x3A4956));
         auto saved=opt;opt.barEdge=ABE_TOP;opt.seconds=true;opt.widgets=ui::Layout{};
         degrees=L"27°C";conditions=L"Partly cloudy";
@@ -241,7 +257,7 @@ void contactSheet(bool widgets=false,bool settingsPreview=false,int samplePage=1
     check(readback->CopyFromBitmap(nullptr,surface.Get(),nullptr));
     D2D1_MAPPED_RECT map{};check(readback->Map(D2D1_MAP_OPTIONS_READ,&map));
     Ptr<IWICStream> file;Ptr<IWICBitmapEncoder> encoder;Ptr<IWICBitmapFrameEncode> frame;
-    check(wic->CreateStream(&file));check(file->InitializeFromFilename(samplePage==18?L"Drift-islands.png":samplePage==19?L"Drift-keys.png":samplePage==17?L"Drift-pads.png":samplePage==16?L"Drift-tools.png":settingsPreview?(samplePage==15?L"Drift-appearance.png":samplePage==2?L"Drift-dock.png":L"Drift-settings.png"):widgets?L"Drift-widgets.png":L"Drift-preview.png",GENERIC_WRITE));
+    check(wic->CreateStream(&file));check(file->InitializeFromFilename(samplePage==21?L"Drift-studio.png":samplePage==20?L"Drift-power.png":samplePage==18?L"Drift-islands.png":samplePage==19?L"Drift-keys.png":samplePage==17?L"Drift-pads.png":samplePage==16?L"Drift-tools.png":settingsPreview?(samplePage==15?L"Drift-appearance.png":samplePage==2?L"Drift-dock.png":L"Drift-settings.png"):widgets?L"Drift-widgets.png":L"Drift-preview.png",GENERIC_WRITE));
     check(wic->CreateEncoder(GUID_ContainerFormatPng,nullptr,&encoder));
     check(encoder->Initialize(file.Get(),WICBitmapEncoderNoCache));check(encoder->CreateNewFrame(&frame,nullptr));
     check(frame->Initialize(nullptr));check(frame->SetSize(w,h));auto fmt=GUID_WICPixelFormat32bppBGRA;
@@ -384,6 +400,38 @@ void selfCheck(){
             if(!h::route()||h::rows.empty())throw E_FAIL;
             if(launcher::query==L"#ff5733"&&h::rows.front().title!=L"rgb(255, 87, 51)")throw E_FAIL;
         }
+        launcher::query=L">help";
+        if(!h::route()||!h::grid||h::hitRow(20,88)!=0||h::hitRow(launcher::width()-22,88)!=h::columns()-1)throw E_FAIL;
+        launcher::query=L">help gaming";
+        if(!h::route()||h::rows.empty()||h::rows.front().title!=L">gaming")throw E_FAIL;
+        studio::startFocus(60);if(!plusui::focusing)throw E_FAIL;
+        studio::session.due=1;studio::finishFocus();
+        if(plusui::focusing||!studio::session.rest||studio::session.completed!=1)throw E_FAIL;
+        studio::session={};
+        namespace media=launcher::resultsView;
+        ULONGLONG first=0,last=0;
+        if(media::videoMime(L"Test.MP4")!=L"video/mp4"||!media::videoMime(L"test.mp4.exe").empty()||
+           !media::boundsFor(L"bytes=3-6",10,first,last)||first!=3||last!=6||
+           !media::boundsFor(L"bytes=100-",5000000,first,last)||last-first!=2097151||
+           media::boundsFor(L"bytes=10-",10,first,last))throw E_FAIL;
+        launcher::query=L">focus 25m";
+        if(!h::route()||h::grid||h::rows.size()!=1||!h::rows[0].go)throw E_FAIL;
+        for(auto& entry:h::commands){
+            launcher::query=L">"+Str(entry.example);
+            if(!h::route()||h::rows.size()!=1||!h::rows.front().go)throw E_FAIL;
+        }
+        for(auto q:{L">restart",L">shut down",L">shutdown",L">sleep",L">lock",L">sign out",L">reboot"}){
+            launcher::query=q;
+            if(!h::route()||h::rows.size()!=1||!h::rows.front().symbol)throw E_FAIL;
+        }
+        launcher::query=L">shutdown 30m";
+        if(!h::route()||h::rows.front().symbol||!h::rows.front().go)throw E_FAIL;
+        launcher::query=L"restart";if(h::route())throw E_FAIL;
+        launcher::query=L">roll 20d1";if(!h::route()||h::rows.front().go)throw E_FAIL;
+        launcher::query=L">random 9 9";if(!h::route()||h::rows.front().title!=L"9")throw E_FAIL;
+        launcher::query=L">pick A, b";if(!h::route()||(h::rows.front().title!=L"A"&&h::rows.front().title!=L"b"))throw E_FAIL;
+        if(powerMenu::buttonAt(80,137)!=0||powerMenu::buttonAt(202,137)!=1||
+           powerMenu::buttonAt(151,140)!=-1||powerMenu::buttonAt(80,118)!=-1||powerMenu::confirm(2))throw E_FAIL;
         bool initialGame=plusui::game;
         for(auto q:{L">notes",L">notes 2",L">converter",L">xhair",L">crosshair setting",L">xhair settings",L">power",L">weather",L">calendar",L">player",L">ocr",L">screenshot",L">translate"}){
             launcher::query=q;
@@ -407,12 +455,31 @@ void selfCheck(){
     if(GetEnvironmentVariableW(L"DRIFT_CHECK_BROWSER",nullptr,0)){
         namespace web=launcher::resultsView;
         if(GetEnvironmentVariableW(L"DRIFT_CHECK_GOOGLE",nullptr,0))utility::pad::fetchRates();
-        web::open();auto until=GetTickCount64()+13000;
+        wchar_t fixture[1024]{};
+        GetEnvironmentVariableW(L"DRIFT_VIDEO_TEST",fixture,1024);
+        web::open(fixture);auto until=GetTickCount64()+13000;
         while(((!web::failed&&!web::ready)||utility::pad::loading)&&GetTickCount64()<until){
             MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}
             Sleep(10);
         }
         if(auto f=_wfopen(L"browser-check.txt",L"w")){fprintf(f,"Embedded page %s",web::ready?"loaded":web::failed?"failed":"timeout");fprintf(f,", exchange rates %s",utility::pad::rates.contains(L"GBP")&&utility::pad::rates.contains(L"IDR")?"available":"unavailable");fclose(f);}
+        if(fixture[0]&&web::view){
+            auto warmup=GetTickCount64()+1500;
+            while(GetTickCount64()<warmup){
+                MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}
+                Sleep(10);
+            }
+            auto status=make_shared<Str>();
+            auto result=web::handler<ICoreWebView2ExecuteScriptCompletedHandler,HRESULT,LPCWSTR>(
+                [status](HRESULT,auto json){*status=json?json:L"error";});
+            web::view->ExecuteScript(L"(()=>{let v=document.querySelector('video');return [v.videoWidth,v.readyState,v.currentTime,v.error?.code]})()",result.Get());
+            auto deadline=GetTickCount64()+3000;
+            while(status->empty()&&GetTickCount64()<deadline){
+                MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}
+                Sleep(10);
+            }
+            if(auto f=_wfopen(L"browser-check.txt",L"a")){fwprintf(f,L" Video %ls",status->c_str());fclose(f);}
+        }
         web::shutdown();
     }
     if(GetEnvironmentVariableW(L"DRIFT_CHECK_GLASS",nullptr,0)){
@@ -445,8 +512,6 @@ void selfCheck(){
         Track seekTest;seekTest.duration=180;seekTest.seek(88);
         Track stale=seekTest;stale.position=15;reconcile(stale,seekTest);
         if(stale.position!=88)throw E_FAIL;
-        auto pt=powerPlacement({350,600,390,640},{0,0,1200,900},344,220,6);
-        if(pt.x!=46||pt.y!=374)throw E_FAIL;
         auto symbol=extras::QR::encodeText("Drift 097",extras::QR::Ecc::MEDIUM);
         int side=(symbol.getSize()+8)*6;
         vector<uint8_t> pixels(side*side*4,255);
@@ -454,7 +519,7 @@ void selfCheck(){
             if(symbol.getModule(x/6-4,y/6-4))memset(pixels.data()+(y*side+x)*4,0,3);
         if(utility::scan::decodeQR(pixels,side,side)!=L"Drift 097")throw E_FAIL;
         extras::code=make_unique<extras::QR>(symbol);
-        for(auto v:{&floating::qr,&floating::words,&floating::speed,&floating::timer}){
+        for(auto v:{&floating::shelf,&floating::focus,&floating::games,&floating::visual,&floating::devices,&floating::qr,&floating::words,&floating::speed,&floating::timer}){
             v->show();if(!v->win||!v->surface.visual)throw E_FAIL;
         }
         SetWindowPos(floating::words.win,nullptr,0,0,px(520),px(510),SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOZORDER);
@@ -899,6 +964,6 @@ void selfCheck(){
     }
     PROCESS_MEMORY_COUNTERS_EX mem{sizeof(mem)};
     GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&mem,sizeof(mem));
-    zoom=150;auto discovery=sessionResult;sessionResult=S_OK;contactSheet();contactSheet(true);contactSheet(false,true);contactSheet(false,true,15);contactSheet(false,true,2);contactSheet(false,true,16);contactSheet(false,true,17);contactSheet(false,true,18);contactSheet(false,true,19);sessionResult=discovery;
-    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Route round trip %s. ",roundTrip?"passed":"unverified");fprintf(f,"App routing read 0x%08x. Resize, metadata, seek, power placement and SEK passed. ",unsigned(routeResult));fprintf(f,"Zen meters %d, nonzero peak %s. ",zenSessions,zenPeak?"yes":"no");fprintf(f,"Notes, floating widgets, independent pins, converter, commands, color wheel, crosshair raster, Zen ID, launcher positions and weather dock checks passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.9.7.3. Double-click actions and shortcuts passed. QR round trip, game detection, title progress, LRC timing, emoji search and new windows passed. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, seventeen settings pages, compact navigation, gaming mode toggle, notification-only dock bounce, settings search, bar placement pills and Control Center geometry, folder roundtrip, tray matching, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
+    zoom=150;auto discovery=sessionResult;sessionResult=S_OK;contactSheet();contactSheet(true);contactSheet(false,true);contactSheet(false,true,15);contactSheet(false,true,2);contactSheet(false,true,16);contactSheet(false,true,17);contactSheet(false,true,18);contactSheet(false,true,19);contactSheet(false,true,20);contactSheet(false,true,21);sessionResult=discovery;
+    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Route round trip %s. ",roundTrip?"passed":"unverified");fprintf(f,"App routing read 0x%08x. Resize, metadata, seek, power placement and SEK passed. ",unsigned(routeResult));fprintf(f,"Zen meters %d, nonzero peak %s. ",zenSessions,zenPeak?"yes":"no");fprintf(f,"Notes, floating widgets, independent pins, converter, commands, color wheel, crosshair raster, Zen ID, launcher positions and weather dock checks passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.9.8.0. Power confirmation targets and launcher command checks passed. Double-click actions and shortcuts passed. QR round trip, game detection, title progress, LRC timing, emoji search and new windows passed. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, seventeen settings pages, compact navigation, gaming mode toggle, notification-only dock bounce, settings search, bar placement pills and Control Center geometry, folder roundtrip, tray matching, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
 }

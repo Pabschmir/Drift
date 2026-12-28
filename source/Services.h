@@ -454,7 +454,7 @@ void paintBadge(Paint& p,float cx,float cy,float d){
 int syncDockBadges(long long previousArrival=-1){
     int bounced=0;
     bool changed=false;
-    bool animate=previousArrival>=0&&plusui::dockAlerts&&motion::enabled&&!opt.quiet&&
+    bool animate=previousArrival>=0&&plusui::dockAlerts&&motion::enabled&&!plusui::quiet()&&
                  !fullscreen&&!movingDock&&!noticeOpen&&!closing;
     for(size_t i=0;i<items.size()&&i<sprites.size();++i){
         auto& it=items[i];if(it.kind!=APP)continue;
@@ -534,7 +534,7 @@ void onAlertChange(UINT id,bool added){
         if(noticeOpen)markSeen();
         else{
             syncDockBadges(previousArrival);
-            if(!fullscreen&&!opt.quiet&&opt.banners)banner(item);
+            if(!fullscreen&&!plusui::quiet()&&opt.banners)banner(item);
         }
         drawBar();drawPanel();
     }catch(...){}
@@ -583,7 +583,7 @@ void readAlerts(){
             noticeBusy=false;if(!notifyEnabled)return;
             auto previousArrival=lastArrival;
             if(status.empty()&&!out.empty()){
-                if(noticesLoaded&&!noticeOpen&&!fullscreen&&!opt.quiet&&opt.banners){
+                if(noticesLoaded&&!noticeOpen&&!fullscreen&&!plusui::quiet()&&opt.banners){
                     for(auto it=out.rbegin();it!=out.rend();++it)if(it->stamp>lastArrival){
                         if(bannerQueue.size()==4)bannerQueue.pop_front();
                         bannerQueue.push_back(*it);

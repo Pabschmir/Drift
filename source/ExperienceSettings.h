@@ -10,12 +10,10 @@ void toggleStash(Str s){
 }
 
 void alarm(){
-    if(!due||GetTickCount64()<due)return;
+    if(!due||GetTickCount64()<due||inMenu)return;
     due=0;KillTimer(bar,104);
-    if(shutdownDue){
-        if(MessageBoxW(bar,L"Your shutdown timer ended. Shut down now?",L"Drift",MB_YESNO|MB_DEFBUTTON2|MB_TOPMOST)==IDYES)
-            ShellExecuteW(nullptr,L"open",sysFile(L"shutdown.exe").c_str(),L"/s /t 0",nullptr,SW_HIDE);
-    }else utility::tell(L"Time’s up.");
+    if(shutdownDue)powerMenu::execute(3);
+    else utility::tell(L"Time’s up.");
 }
 bool copyPreset(const Str& from,const Str& to,bool importing){
     vector<Str> sections={L"Personal",L"Experience",L"Zones",L"StartPins",L"StartPages",L"Pins",L"Tray"};
@@ -105,11 +103,11 @@ void checkUpdate(bool manual){
             if(swscanf_s(tag.c_str(),L"v%d.%d.%d",&a,&b,&c)!=3){
                 lastUpdate=L"Check failed";if(manual)utility::tell(L"Could not check GitHub. Try again later.");return;
             }
-            bool newer=tuple{a,b,c}>tuple{0,9,7};
+            bool newer=tuple{a,b,c}>tuple{0,9,8};
             lastUpdate=newer?L"Available • "+tag:L"Up to date";
             WritePrivateProfileStringW(L"Updates",L"Day",to_wstring(day).c_str(),settings.c_str());
             if(manual){
-                Str prompt=L"Installed 0.9.7   ·   Latest release "+tag+L"\n\n"+body.substr(0,1500)+L"\n\nOpen the official download page?";
+                Str prompt=L"Installed 0.9.8   ·   Latest release "+tag+L"\n\n"+body.substr(0,1500)+L"\n\nOpen the official download page?";
                 if(MessageBoxW(pop,prompt.c_str(),L"Drift • Release notes",MB_YESNO)==IDYES)run(L"https://github.com/Pabschmir/Drift/releases/latest");
             }
             drawPanel();
@@ -127,7 +125,7 @@ void action(int id){
     case 90:case 91:profiles(id==91);return;
     case 92:undoLast();break;
     case 93:openHub(L"clip ");return;
-    case 94:openHub(L"stash ");return;
+    case 94:floating::open(SHELFVIEW);return;
     case 95:hidePanel();utility::scan::begin(true);return;
     case 96:updates=!updates;break;
     case 97:{
@@ -135,7 +133,6 @@ void action(int id){
         if(PathFileExistsW(file.c_str()))ShellExecuteW(nullptr,L"open",file.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
         else utility::tell(L"No saved installer yet. Install an update using Drift Setup to enable rollback.");return;
     }
-    case 98:explorerNew=!explorerNew;break;
     }
     settingsIO(true);drawPanel();drawBar();
 }

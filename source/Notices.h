@@ -57,7 +57,7 @@ bool toastInput(UINT msg,int x,int y){
 }
 // Only suppress a toast surface while a real Drift replacement is visible.
 void hideDuplicate(HWND w){
-    if(!opt.hideNative||notifyPaused||!opt.banners||opt.quiet||fullscreen||!toast||!IsWindowVisible(toast)||
+    if(!opt.hideNative||notifyPaused||!opt.banners||plusui::quiet()||fullscreen||!toast||!IsWindowVisible(toast)||
        currentToast.source.empty()||currentToast.source==L"drift.demo"||!w||!IsWindowVisible(w))return;
     wchar_t clsName[96]{},title[96]{};
     if(!GetClassNameW(w,clsName,96)||wcscmp(clsName,L"Windows.UI.Core.CoreWindow"))return;
@@ -69,7 +69,7 @@ void hideDuplicate(HWND w){
     if(exe.ends_with(L"\\shellexperiencehost.exe")||exe.ends_with(L"\\shellhost.exe"))ShowWindowAsync(w,SW_HIDE);
 }
 void banner(const Alert& a,bool demo=false){
-    if(test||!toast||(!demo&&(!opt.banners||opt.quiet||noticeOpen||fullscreen)))return;
+    if(test||!toast||(!demo&&(!opt.banners||plusui::quiet()||noticeOpen||fullscreen)))return;
     if(toastMove.captured)return;
     currentToast=a;
     toastSurface.draw(344,96,[&](Paint& p){

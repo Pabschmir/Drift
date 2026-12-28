@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.7">Download 0.9.7</a></strong>
+  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.8">Download 0.9.8</a></strong>
   &nbsp; · &nbsp; <a href="#install-or-update">Installation</a>
   &nbsp; · &nbsp; <a href="Quick-guide.md">Quick guide</a>
   &nbsp; · &nbsp; <a href="CONTRIBUTING.md">Build from source</a>
@@ -20,19 +20,25 @@
 
 <p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Preview builds &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
+## New in 0.9.8
+
+Open Start and type `>help` to browse commands by name or description. Pin a **file shelf**, **focus timer**, **gaming dashboard**, **audio visualizer** or **device hub** above your apps. Select a video in search and press **Space** to play it muted in Quick View. Press **Esc** to return to your results.
+
+Left-click File Explorer on the dock to reuse its window. Middle-click for a new one. See the [quick guide](Quick-guide.md) for shortcuts and battery compatibility.
+
 ## Install or update
 
-Choose **one** installer from the [0.9.7 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.7). Both support Intel and AMD x64 PCs and Windows on ARM64.
+Choose **one** installer from the [0.9.8 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.8). Both support Intel and AMD x64 PCs and Windows on ARM64.
 
 | Download | When to use it |
 | --- | --- |
-| **[Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/tag/v0.9.7)** | Recommended for notification sync. On a standard Windows 11 PC, you can use it without Developer Mode. Read the certificate steps below first. |
-| **[Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.7/Drift-Setup.exe)** | Classic per-user install. Windows may block notification registration without Developer Mode. |
+| **[Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/tag/v0.9.8)** | Recommended for notification sync. On a standard Windows 11 PC, you can use it without Developer Mode. Read the certificate steps below first. |
+| **[Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.8/Drift-Setup.exe)** | Classic per-user install. Windows may block notification registration without Developer Mode. |
 
 > [!IMPORTANT]
-> This preview is self-signed. Before installing the MSIX, [verify the public certificate and follow the one-time administrator steps](https://github.com/Pabschmir/Drift/releases/tag/v0.9.7). Only trust it if you can confirm the fingerprint with the developer. Windows will ask separately before Drift can read notifications from other apps.
+> This preview is self-signed. Before installing the MSIX, [verify the public certificate and follow the one-time administrator steps](https://github.com/Pabschmir/Drift/releases/tag/v0.9.8). Only trust it if you can confirm the fingerprint with the developer. Windows will ask separately before Drift can read notifications from other apps.
 
-For updates, use the same installation method. Before switching methods, back up your notes and settings, quit Drift and uninstall the previous copy. [Verify the download with SHA-256](https://github.com/Pabschmir/Drift/releases/download/v0.9.7/SHA256SUMS.txt).
+For updates, use the same installation method. Before switching methods, back up your notes and settings, quit Drift and uninstall the previous copy. [Verify the download with SHA-256](https://github.com/Pabschmir/Drift/releases/download/v0.9.8/SHA256SUMS.txt).
 
 ## A tour of Drift
 
@@ -130,7 +136,7 @@ You can disable daily GitHub update checks in **Settings → Updates**.
 
 - **Lyrics** can use local LRC files. Optional LRCLIB lookup sends the artist and title to the service. **Speed test** contacts Cloudflare when started.
 - **Online features** use [Open-Meteo](https://open-meteo.com/) for weather and [APIHariLibur](https://github.com/guangrei/APIHariLibur_V2) for Indonesian holidays. Both are optional.
-- **Device controls** depend on your hardware and drivers. Some wireless receivers need [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) for battery readings. Support for Night light and Do not disturb varies by Windows version.
+- **Device controls** depend on your hardware and drivers. Drift reads Windows-reported batteries, supported XInput controllers and the 373B:1278 wireless mouse receiver directly. [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) remains optional for other receivers. Support for Night light and Do not disturb varies by Windows version.
 
 Notification sync is optional. To retry, open **Settings → Notifications → Set up access**. Some systems report inbox error `0x80040154` even after successful registration. Notification sync and duplicate banner suppression are experimental.
 

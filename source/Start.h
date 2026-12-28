@@ -622,17 +622,23 @@ void click(int x,int y){
     launch(i);
 }
 void wheel(int step){
-    if(hub::active){hub::move(-step*2);return;}
+    if(resultsView::active)return;
+    if(hub::active){hub::move(-step*(hub::grid?hub::limit():2));return;}
     if(resultsView::active||historyOpen)return;
     keyboardFocus=false;over=-1;scroll=clamp(scroll-(searching()?2:cols())*step,0,last());selected=scroll;loadIcons();drawPanel();
 }
 void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
-    if(resultsView::active){if(vk==VK_ESCAPE){resultsView::hide();drawPanel();}else if(ctrl&&vk==VK_RETURN)webSearch();return;}
+    if(resultsView::active){if(vk==VK_ESCAPE){resultsView::hide();drawPanel();}else if(!resultsView::movie.empty()){
+        if(vk==VK_SPACE&&resultsView::view)resultsView::view->ExecuteScript(L"(()=>{const v=document.querySelector('video');v.paused?v.play():v.pause()})()",nullptr);
+    }else if(ctrl&&vk==VK_RETURN)webSearch();return;}
     if(ctrl&&vk=='Z'){plusui::undoLast();filter();drawPanel();return;}
     if(!historyOpen&&hub::active){
         if(vk==VK_ESCAPE&&hub::previewing){filter();drawPanel();return;}
         if(vk==VK_RETURN){hub::execute(selected);return;}
-        if(vk==VK_UP||vk==VK_DOWN){hub::move(vk==VK_UP?-1:1);return;}
+        if(vk==VK_UP||vk==VK_DOWN){hub::move((vk==VK_UP?-1:1)*(hub::grid?hub::columns():1));return;}
+        if(hub::grid&&(vk==VK_LEFT||vk==VK_RIGHT||vk==VK_NEXT||vk==VK_PRIOR)){
+            hub::move(vk==VK_LEFT?-1:vk==VK_RIGHT?1:vk==VK_NEXT?hub::limit():-hub::limit());return;
+        }
     }
     if(vk==VK_F5&&searching()){refreshVersion=GetTickCount64()+1;filter();drawPanel();return;}
     if(historyOpen&&vk!=VK_ESCAPE){historyOpen=false;if(vk==VK_RETURN){drawPanel();return;}}
@@ -683,11 +689,14 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
     drawPanel();
 }
 void character(wchar_t c){
+    if(resultsView::active)return;
+    if(c==L' '&&plusui::quick&&keyboardFocus&&hub::active&&selected>=0&&selected<int(hub::rows.size())&&!hub::rows[selected].file.empty()){
+        hub::preview(hub::rows[selected].file);return;
+    }
     if(c==L' '&&plusui::quick&&keyboardFocus&&searching()&&!historyOpen&&!hub::active){
         int k=selected-firstApps()-int(picks.size());
         if(k>=0&&k<int(files.size())){hub::preview(files[k].path);return;}
     }
-    if(resultsView::active)return;
     caret=true;
     if(querySelected&&(c==8||c==127)){replaceSelection();filter();drawPanel();return;}
     if(c>=32)replaceSelection();
