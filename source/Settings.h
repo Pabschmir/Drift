@@ -1,26 +1,56 @@
 constexpr int prefsWidth=658;
 int page=0,pageScroll=0,settingsHover=-1;
 int settingsRoom();
-int prefsHeight(){return clamp(settingsRoom(),380,742);}
-int pageRows(){return max(1,(prefsHeight()-115)/44);}
-const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"Codex usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates"};
-const wchar_t* captions[]={L"Startup, appearance and performance.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.3   ·   Release notes, updates and recovery."};
-constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895};
-constexpr int navOrder[]={0,11,1,2,13,12,5,10,14,3,4,6,7,8,9};
+constexpr int maxPrefsHeight=742;
+int prefsHeight(){return clamp(settingsRoom(),380,maxPrefsHeight);}
+constexpr int rowTop=82, rowPitch=44, rowHeight=41;
+int pageRows(){return max(1,(prefsHeight()-rowTop-33)/rowPitch);}
+int settingsRowAt(int x,int y){
+    if(x<201||x>=636||y<rowTop)return -1;
+    int offset=y-rowTop;
+    if(offset%rowPitch>=rowHeight)return -1;
+    int index=offset/rowPitch;
+    return index<pageRows()?index:-1;
+}
+const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"Codex usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates",L"Style & motion"};
+const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.6   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it."};
+constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895,0xE790};
+constexpr int navOrder[]={0,5,10,15,1,2,13,3,4,6,7,8,9,11,12,14};
+struct NavGroup{int first;const wchar_t* label;};
+constexpr NavGroup groupsNav[]={{0,L"SYSTEM"},{3,L"APPEARANCE"},{4,L"DESKTOP"},
+    {7,L"WIDGETS"},{13,L"PRODUCTIVITY"},{15,L"ABOUT"}};
+enum PreferenceId {ThemeChoice=85, AccentChoice=204, ResetStyle, DockAlerts, RevealAlerts, RecentChanges, SearchPlacement, CaptureApp, WeatherDock, OpenNotes, OpenConverter};
+bool placeDockPin(const Str&,int);
+void completeDockEdit();
 constexpr int pageCount=int(size(navOrder));
 static_assert(size(pages)==pageCount&&size(captions)==pageCount&&size(pageIcon)==pageCount);
 struct SettingRow{int id;Str title,value;bool toggle=false,on=false;};
 vector<SettingRow> rows;
+bool atLogin=false,editingSecond=false;
+struct Change {int target,id;Str title;bool second;};
+deque<Change> changes;
+void rememberChange(int id,const Str& title){
+    bool second=page==1&&editingSecond;
+    erase_if(changes,[&](const Change& c){return c.target==page&&c.id==id&&c.second==second;});
+    changes.push_front({page,id,title,second});
+    if(changes.size()>10)changes.pop_back();
+}
 Str zoneTitle(const Str& s){auto i=s.find(L" Standard Time");return i!=Str::npos?s.substr(0,i):s;}
 Str pcStatus(){return L"CPU "+percentText(stats.cpu)+L"   RAM "+percentText(stats.ram);}
 Str sessionName(Str s){
     if(s.empty())return L"Automatic";
+    auto app=shelfui::mediaToken(s);
+    if(app==L"zen")return L"Zen Browser";
+    if(app==L"msedge")return L"Microsoft Edge";
+    if(app==L"chrome")return L"Google Chrome";
+    if(app==L"firefox")return L"Firefox";
+    if(s==track.source&&!track.sourceName.empty()&&track.sourceName!=s)return track.sourceName;
+    if(s.size()>=12&&all_of(s.begin(),s.end(),[](wchar_t c){return iswxdigit(c)!=0;}))return L"Browser";
     auto b=s.find(L'!');if(b!=Str::npos)s.resize(b);
     if((b=s.rfind(L'_'))!=Str::npos&&s.size()-b>=13)s.resize(b);
     if((b=s.rfind(L'\\'))!=Str::npos)s=s.substr(b+1);
     return s;
 }
-bool atLogin=false,editingSecond=false;
 Str zoneLabel(int id){
     if((editingSecond?opt.secondEdge%2==0:barSide())&&(id==1||id==3))return id==1?L"Top":L"Bottom";
     return ui::sides[id];
@@ -34,13 +64,18 @@ void buildRows(){
     if(page==0){
         toggle(7,L"Launch at sign-in",atLogin);
         toggle(84,L"Gaming mode in full screen",plusui::game);
-        toggle(85,L"Adaptive glass",plusui::adaptive);
+        row(RecentChanges,L"Recently changed",changes.empty()?L"No changes yet":to_wstring(changes.size())+L" this session");
+        row(92,L"Undo last removal",plusui::undo.empty()?L"Nothing to undo":L"Restore");
+        row(13,L"Exit Drift",L"Ctrl + Alt + Shift + D");
+    }else if(page==15){
+        row(ThemeChoice,L"Glass theme",appearance::themes[appearance::theme]);
+        row(AccentChoice,L"Accent color",appearance::names[appearance::color]);
         row(4,L"Bar and dock opacity",sizeVal(opt.opacity));
         toggle(86,L"Reduce motion",plusui::reduced);
         row(87,L"Animation speed",sizeVal(plusui::speed));
-        row(92,L"Undo last removal",plusui::undo.empty()?L"Nothing to undo":L"Restore");
-        row(13,L"Exit Drift",L"Ctrl + Alt + Shift + D");
+        row(ResetStyle,L"Restore appearance",L"Reset");
     }else if(page==11){
+        row(SearchPlacement,L"Search position",launcher::placements[opt.startPosition]);
         toggle(74,L"Windows key opens Drift",opt.winStart);
         row(75,L"Start icon",opt.startImage.empty()?L"Import PNG…":L"Change PNG…");
         if(!opt.startImage.empty())row(76,L"Restore Start icon",L"Reset");
@@ -51,6 +86,9 @@ void buildRows(){
         toggle(83,L"Quick Look with Space",plusui::quick);
     }else if(page==12){
         row(200,L"Launcher commands",L"Browse all");
+        row(OpenNotes,L"Quick notes",L">notes");
+        row(OpenConverter,L"Converter",L">converter");
+        row(CaptureApp,L"Screenshot app",utility::shotName());
         row(93,L"Clipboard manager",L"Search history");
         row(94,L"File stash",to_wstring(plusui::stash.size())+L" items");
         row(95,L"Pin screenshot",L"Select area");
@@ -74,6 +112,10 @@ void buildRows(){
         toggle(98,L"Open Explorer in a new window",plusui::explorerNew);
         toggle(10,L"Replace Windows taskbar",wantTaskbar);
         toggle(8,L"Auto-hide dock",autoDock);
+        toggle(DockAlerts,L"Bounce on new notifications",plusui::dockAlerts);
+        if(plusui::dockAlerts){
+            toggle(RevealAlerts,L"Reveal dock for notifications",plusui::revealAlerts);
+        }
         if(!replaceBar)toggle(57,L"Lower dock to work area edge",lowDock);
         row(2,L"Dock size",sizeVal(opt.dockSize));row(3,L"Icon size",sizeVal(opt.iconSize));
         row(5,L"Hover magnification",sizeVal(zoom));toggle(6,L"Window previews",opt.previews);
@@ -124,6 +166,7 @@ void buildRows(){
         if(hasIdentity())row(43,L"Send a Windows test",L"Send");
         row(54,L"Import banner position",L"Choose file");
     }else if(page==6){
+        toggle(WeatherDock,L"Show weather in dock",find(pins.begin(),pins.end(),L"drift:weather")!=pins.end());
         row(45,L"Location",opt.location.empty()?L"Set town":opt.location);
         row(46,L"Temperature",opt.fahrenheit?L"Fahrenheit":L"Celsius");
         row(47,L"Refresh weather",degrees);
@@ -164,7 +207,13 @@ void findSettings(){
             Str haystack=lower(r.title);
             if(r.id==83)haystack+=L" preview files";
             if(r.id==89)haystack+=L" snapping zones monitors";
-            if(r.id==85)haystack+=L" theme light dark";
+            if(r.id==ThemeChoice)haystack+=L" theme light dark adaptive glass appearance";
+            if(r.id==AccentChoice)haystack+=L" colour appearance wheel custom";
+            if(r.id==CaptureApp)haystack+=L" sharex screen capture snip";
+            if(r.id==SearchPlacement)haystack+=L" launcher alignment left right top center bottom";
+            if(r.id==201)haystack+=L" xhair reticle";
+            if(r.id==DockAlerts)haystack+=L" bounce notifications badges";
+            if(r.id==84)haystack+=L" gamemode";
             if(r.id==202)haystack+=L" audio sound";
             if(r.id==4)haystack+=L" transparency";
             if(category||haystack.find(key)!=Str::npos)matches.push_back({id,i,r.title});
@@ -180,9 +229,14 @@ void settingsRows(){
     }
     pageScroll=clamp(pageScroll,0,max(0,(int)rows.size()-pageRows()));
 }
-bool fullNav(){return prefsHeight()>=510;}
-int tabStep(){return min(40,(prefsHeight()-(fullNav()?144:90))/pageCount);}
-int navTop(int i){return (fullNav()?104:80)+i*tabStep()+(fullNav()&&i>=9?27:0);}
+// Keep all sections reachable on short displays, even without a scrollable sidebar.
+int groupSpace(){return prefsHeight()>=570?23:0;}
+int tabStep(){return min(38,(prefsHeight()-88-int(size(groupsNav))*groupSpace())/pageCount);}
+int navTop(int i){
+    int y=80+i*tabStep();
+    for(auto group:groupsNav)if(group.first<=i)y+=groupSpace();
+    return y;
+}
 constexpr int pillLeft=395,pillStep=58;
 int widgetChoice(int x,int current,int previous){
     if(x>=576&&x<630)return current?0:previous;
@@ -198,12 +252,16 @@ wchar_t settingSymbol(int id){
     if(isBarWidget(id))return widgetSymbols[id-100];
     switch(id){
         case 7:return 0xE7E8;case 13:return 0xE8BB;case 84:return 0xE7FC;
-        case 4:case 85:return 0xE790;case 86:case 87:return 0xE916;
+        case ThemeChoice:return 0xE793;case AccentChoice:return 0xE790;case 4:return 0xE7F4;
+        case ResetStyle:case RecentChanges:return 0xE81C;
+        case DockAlerts:return 0xEA8F;case RevealAlerts:return 0xE70E;case 86:case 87:return 0xE916;
         case 92:case 97:case 15:case 78:return 0xE7A7;
         case 74:return 0xE765;case 75:case 76:case 34:return 0xEB9F;
         case 79:case 89:return 0xE8A9;case 82:return 0xE774;case 83:case 6:return 0xE890;
         case 90:return 0xE74E;case 91:return 0xE8B7;case 88:return 0xE7F4;
         case 93:return 0xE77F;case 94:case 98:return 0xE8B7;case 95:return 0xE722;
+        case CaptureApp:return 0xE722;case OpenNotes:return 0xE70B;case OpenConverter:return 0xE8EF;
+        case WeatherDock:return 0xE706;case SearchPlacement:return 0xE721;
         case 200:return 0xE756;case 201:return 0xE707;case 202:return 0xE767;
         case 203:return 0xE713;case 12:return 0xE9D9;
         case 64:case 66:return 0xE7F4;case 67:return 0xE823;case 61:case 60:return 0xE8B0;
@@ -218,7 +276,7 @@ void widgetControl(Paint& p,int key,int y){
     if(!zone)return;
     float index=pillMotion[editingSecond][key].display(float(zone-1));
     p.box(pillLeft,y+6,3*pillStep,29,14.5f,white,.065f);
-    p.box(pillLeft+2+index*pillStep,y+8,pillStep-4,25,12.5f,white,.19f);
+    p.box(pillLeft+2+index*pillStep,y+8,pillStep-4,25,12.5f,accent,.23f);
     for(int i=0;i<3;i++){
         bool selected=zone==i+1;
         int left=pillLeft+i*pillStep;
@@ -249,8 +307,37 @@ SliderSpec sliderFor(int id){
     default:return {};
     }
 }
-int activeSlider=0;
-motion::Value rowGlow[16];
+int activeSlider=0,sliderStart=0;
+int defaultSlider(int id){
+    switch(id){
+    case 4:return 82;
+    case 5:return 150;
+    case 65:return 120;
+    case 79:return 8;
+    default:return 100;
+    }
+}
+motion::Value rowGlow[(maxPrefsHeight-rowTop-33)/rowPitch];
+void stylePreview(Paint& p,int y){
+    p.text(L"PREVIEW",205,y,160,24,11,dim,false,true);
+    y+=29;
+    p.box(201,y,435,142,13,accent,.13f);
+    p.glass(213,y+12,411,30,9,tint());
+    p.glyph(0xE8D6,231,y+27,14,accent);
+    p.text(L"Media",246,y+12,100,30,12,white,false,true);
+    p.text(L"10:24",369,y+12,99,30,13,white,true,true);
+    p.glyph(0xE701,550,y+27,14);
+    p.glyph(0xE767,576,y+27,14);
+    p.glyph(0xEA8F,602,y+27,14);
+    p.glass(305,y+76,227,53,13,tint());
+    constexpr wchar_t icons[]={0xE80F,0xE8B7,0xE774,0xE787,0xE713};
+    for(int i=0;i<5;++i){
+        int cx=334+42*i;
+        p.box(cx-16,y+84,32,32,9,i==1?accent:white,i==1?.95f:.10f);
+        p.glyph(icons[i],cx,y+100,17,i==1?night:white);
+    }
+    p.box(370,y+120,12,3,1.5f,accent);
+}
 void settingsUI(Paint& p){
     settingsRows();int h=prefsHeight(),step=tabStep();
     p.glass(1,1,prefsWidth-2,h-2,19,.94f);
@@ -258,39 +345,39 @@ void settingsUI(Paint& p){
     p.text(L"Settings",20,9,143,38,19,white,false,true);
     bool finding=!prefQuery.empty();
     p.box(11,46,159,30,10,white,prefFocus?.14f:.075f);
-    p.glyph(0xE721,27,61,13,prefFocus?white:dim);
+    p.glyph(0xE721,27,61,13,prefFocus?accent:dim);
     auto visible=prefQuery;
     while(!visible.empty()&&launcher::textWidth(visible,12)>102)visible.erase(0,1);
-    p.text(finding?visible:prefFocus?L"Type to search":L"Find a setting",41,46,107,30,12,finding?white:dim);
+    p.text(finding?visible:prefFocus?L"Type to search":L"Find  ·  Ctrl+F",41,46,107,30,12,finding?white:dim);
     if(finding)p.glyph(0xE711,156,61,10,dim);
     if(prefFocus)p.box(21,75,139,1,1,accent,.8f);
-    if(fullNav()){
-        p.text(L"DRIFT",20,79,130,22,11,dim,false,true);
-        p.text(L"WIDGETS",20,navTop(9)-25,130,22,11,dim,false,true);
-    }
+    if(groupSpace())for(auto group:groupsNav)
+        p.text(group.label,20,navTop(group.first)-23,151,22,10.5f,dim,false,true);
+    int hovered=motion::pointer.x>=10&&motion::pointer.x<171?navAt(motion::pointer.y):-1;
     for(int i=0;i<pageCount;i++){
         int id=navOrder[i],y=navTop(i);bool selected=id==page&&!finding;
-        if(!selected&&motion::pointer.x<181&&motion::pointer.x>=0&&navAt(motion::pointer.y)==id)
+        if(!selected&&hovered==id)
             p.box(10,y,161,step-2,8,white,.055f);
         if(selected){
-            p.box(10,y,161,step-2,8,white,.106f);
+            p.box(10,y,161,step-2,8,accent,.14f);
             p.box(10,y+step/2-8,3,14,1.5,accent);
         }
-        p.glyph(pageIcon[id],29,y+step/2-1,14,selected?white:dim);
+        p.glyph(pageIcon[id],29,y+step/2-1,14,selected?accent:dim);
         p.text(pages[id],45,y,125,step-2,13,selected?white:dim,false,selected);
     }
     p.text(finding?L"Search results":pages[page],204,10,385,38,21,white,false,true);p.glyph(0xE711,628,29,14);
-    p.text(finding?L"Choose a result to jump to its page.":captions[page],205,47,430,26,13,dim);
+    p.text(finding?L"Use ↑ and ↓ to select a setting, then press Enter.":captions[page],205,47,430,26,13,dim);
     if(finding&&rows.empty())p.text(L"No matching settings. Try another keyword.",207,99,420,32,14,dim);
-    for(int i=0;i<pageRows()&&i+pageScroll<(int)rows.size();i++){
-        auto& r=rows[pageScroll+i];int y=82+44*i;
-        int at=pageScroll+i;
+    const int capacity=pageRows(), total=int(rows.size());
+    for(int i=0;i<capacity&&i+pageScroll<total;i++){
+        int at=pageScroll+i, y=rowTop+rowPitch*i;
+        const auto& r=rows[at];
         bool marked=finding?at==prefSelection:at==highlightRow;
-        p.box(201,y,435,41,11,white,rowGlow[i%16].display(marked?.145f:settingsHover==i&&r.id?.112f:.052f,false,120));
+        p.box(201,y,435,rowHeight,11,white,rowGlow[i].display(marked?.145f:settingsHover==i&&r.id?.112f:.052f,false,120));
         if(marked)p.box(201,y+13,3,15,1.5,accent);
         auto slider=sliderFor(r.id);
         p.glyph(finding?pageIcon[matches[at].target]:settingSymbol(r.id),221,y+20,15,dim);
-        int labelWidth=r.toggle?334:isBarWidget(r.id)?152:slider.field?160:finding?224:184;
+        int labelWidth=r.id==AccentChoice?127:r.toggle?334:isBarWidget(r.id)?152:slider.field?160:finding?224:184;
         Str label=r.title;
         if(launcher::textWidth(label,13)>labelWidth-4){
             int count=int(label.size());
@@ -298,9 +385,22 @@ void settingsUI(Paint& p){
         }
         p.text(label,239,y,labelWidth,41,13,white,false,true);
         if(isBarWidget(r.id)){widgetControl(p,r.id-100,y);continue;}
+        if(r.id==AccentChoice){
+            p.text(r.value,352,y,65,41,12,dim,true);
+            for(int k=0;k<int(appearance::names.size());++k){
+                int cx=433+30*k;
+                if(k==6){
+                    paintLogo(p,wheel::disk(),cx-10,y+10,20);
+                    if(appearance::color==6)wheel::swatch(p,cx,y+20,6,appearance::custom);
+                }else wheel::swatch(p,cx,y+20,9,appearance::shade(p.light,k));
+                if(k==appearance::color)p.box(cx-13,y+7,26,26,13,white,.95f,true);
+            }
+            continue;
+        }
         if(slider.field){
             chrome::slider(p,405,y+20,151,slider.ratio(),activeSlider==r.id);
-            p.text(r.value,564,y,65,41,13,white,true,true);
+            bool reset=motion::pointer.x>=570&&motion::pointer.x<636&&settingsHover==i;
+            p.text(reset?L"Reset":r.value,568,y,65,41,13,reset?accent:white,true,true);
         }else if(r.toggle){
             chrome::toggle(p,582,y+10,r.on,r.id);
         }else{
@@ -308,11 +408,15 @@ void settingsUI(Paint& p){
             if(r.id)p.glyph(0xE76C,615,y+20,11,dim);
         }
     }
-    if((int)rows.size()>pageRows()){
-        int range=(int)rows.size()-pageRows();float unit=pageRows()*44.f/rows.size();
-        p.box(642,82+pageScroll*unit,3,unit*pageRows(),1.5,white,.45f);
-        p.text(L"Scroll for more",207,h-31,200,23,12,dim);
-        p.text(to_wstring(pageScroll+1)+L" – "+to_wstring(pageScroll+pageRows())+L"  /  "+to_wstring(range+pageRows()),505,h-31,128,23,12,dim,true);
+    if(page==15&&!finding&&h>=rowTop+total*rowPitch+202)
+        stylePreview(p,rowTop+total*rowPitch+12);
+    if(total>capacity){
+        float track=capacity*rowPitch-(rowPitch-rowHeight);
+        float thumb=max(18.f,track*capacity/total);
+        float offset=(track-thumb)*pageScroll/(total-capacity);
+        p.box(642,rowTop+offset,3,thumb,1.5,white,.45f);
+        Str range=to_wstring(pageScroll+1)+L" – "+to_wstring(pageScroll+capacity)+L" of "+to_wstring(total);
+        p.text(range,201,h-31,435,23,12,dim,true);
     }
 }
 void openPrefs(int target){
@@ -342,6 +446,9 @@ void slidePreference(int x){
 void finishPreference(){
     int id=exchange(activeSlider,0);
     if(GetCapture()==pop)ReleaseCapture();
+    auto slider=sliderFor(id);
+    if(slider.field&&*slider.field!=sliderStart)
+        for(const auto& r:rows)if(r.id==id){rememberChange(id,r.title);break;}
     if(!test){
         if(id==87)plusui::settingsIO(true);
         else if(id==5)WritePrivateProfileStringW(L"Layout",L"Zoom",to_wstring(zoom).c_str(),settings.c_str());
@@ -349,7 +456,7 @@ void finishPreference(){
     }
     if(id==4){
         syncGlass();shelf.draw(shelfWidth,78,shelfBackground,dockFactor());drawBar();
-    }else if(id!=79)position();
+    }else if(id!=79&&id!=87)position();
     drawPanel();
 }
 void jumpSetting(int n){
@@ -382,27 +489,79 @@ void settingsClick(int x,int y){
         drawPanel();return;
     }
     if(x>595&&y<54){hidePanel();return;}
-    if(x<182&&y>=78){
+    if(x>=10&&x<171&&y>=78){
         int id=navAt(y);if(id>=0)openPrefs(id);return;
     }
-    if(x<201||x>=636||y<82)return;
-    int n=(y-82)/44;
-    if(n>=pageRows()||n+pageScroll>=(int)rows.size())return;
+    int n=settingsRowAt(x,y);
+    if(n<0||n+pageScroll>=(int)rows.size())return;
     if(!prefQuery.empty()){jumpSetting(n+pageScroll);return;}
     prefFocus=false;highlightRow=-1;
     int id=rows[n+pageScroll].id;if(!id)return;
     auto& w=page==1&&editingSecond?opt.secondWidgets:opt.widgets;
-    if(sliderFor(id).field){
-        if(x>=392&&x<=571){activeSlider=id;SetCapture(pop);slidePreference(x);motion::request();}
+    if(auto slider=sliderFor(id);slider.field){
+        sliderStart=*slider.field;
+        if(x>=570){activeSlider=id;*slider.field=defaultSlider(id);finishPreference();}
+        else if(x>=392){activeSlider=id;SetCapture(pop);slidePreference(x);motion::request();}
         return;
     }
+    auto clicked=rows[n+pageScroll];
+    if(id==RecentChanges){
+        if(changes.empty())return;
+        vector<Str> names;
+        for(auto& c:changes)names.push_back(c.title+L" · "+(c.second?L"Second display":pages[c.target]));
+        int pick=choose(names,L"");
+        if(pick<0||pick>=int(changes.size()))return;
+        auto c=changes[pick];
+        if(c.target==1)editingSecond=c.second&&opt.secondBar;
+        openPrefs(c.target);
+        for(int i=0;i<int(rows.size());++i)if(rows[i].id==c.id){
+            highlightRow=i;pageScroll=max(0,i-pageRows()/2);drawPanel();break;
+        }
+        return;
+    }
+    if(id==ThemeChoice||id==AccentChoice||id==ResetStyle){
+        if(id==ThemeChoice){
+            int pick=choose(appearance::themes,clicked.value);
+            if(pick<0||pick==appearance::theme)return;
+            appearance::theme=pick;
+        }else if(id==AccentChoice){
+            if(x<418||x>=628)return;
+            int pick=(x-418)/30;
+            if(pick==6){
+                int c=wheel::chooseColor(appearance::custom);
+                if(c<0)return;
+                appearance::custom=c;
+            }else if(pick==appearance::color)return;
+            appearance::color=pick;
+        }else{
+            if(MessageBoxW(pop,L"Reset theme, color, opacity and motion settings?",L"Restore appearance",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+            appearance::theme=appearance::Automatic;appearance::color=0;
+            opt.opacity=defaultSlider(4);plusui::speed=defaultSlider(87);plusui::reduced=false;
+            motion::preferences();opt.profile(true);syncGlass();
+        }
+        plusui::adaptive=appearance::theme==appearance::Automatic;
+        if(id!=AccentChoice)plusui::sampleGlass();
+        rememberChange(id,clicked.title);
+        plusui::settingsIO(true);utility::pad::refresh();rebuild(true);drawBar();drawPanel();return;
+    }
+    if(id==DockAlerts||id==RevealAlerts){
+        bool& flag=id==DockAlerts?plusui::dockAlerts:plusui::revealAlerts;
+        flag=!flag;
+        if(!plusui::dockAlerts||!plusui::revealAlerts)attention::holdUntil=0;
+        rememberChange(id,clicked.title);
+        plusui::settingsIO(true);drawPanel();return;
+    }
     bool resize=false;
-    if((id>=83&&id<=98)||id==80){plusui::action(id);return;}
+    if((id>=83&&id<=98)||id==80){
+        if(clicked.toggle)rememberChange(id,clicked.title);
+        plusui::action(id);return;
+    }
     if(isBarWidget(id)){
         int key=id-100;
         int& previous=opt.lastZone[editingSecond][key];
         int value=widgetChoice(x,w.zone[key],previous?previous:3);
         if(value==w.zone[key])return;
+        rememberChange(id,clicked.title);
         previous=value?value:w.zone[key];
         {
             if(!value)plusui::rememberWidget(editingSecond,key);
@@ -414,6 +573,20 @@ void settingsClick(int x,int y){
             if(key==ui::Monitor||key==ui::Privacy)samplePC();
         }
     }else switch(id){
+    case OpenNotes:utility::perform(tiles::Notes);return;
+    case OpenConverter:utility::perform(tiles::Convert);return;
+    case CaptureApp:utility::chooseScreenshot();drawPanel();return;
+    case SearchPlacement:{
+        int value=choose(launcher::placements,clicked.value);
+        if(value<0||opt.startPosition==value)return;
+        opt.startPosition=value;rememberChange(id,clicked.title);break;
+    }
+    case WeatherDock:{
+        auto it=find(pins.begin(),pins.end(),L"drift:weather");
+        if(it!=pins.end()){shelfOrder.remove(int(it-pins.begin()));pins.erase(it);}
+        else if(!placeDockPin(L"drift:weather",-1)){utility::tell(L"The dock is full.");return;}
+        rememberChange(id,clicked.title);completeDockEdit();drawPanel();return;
+    }
     case 200:plusui::openHub(L">");return;
     case 201:showPanel(RETICLE);return;
     case 202:showPanel(MIX);return;
@@ -501,7 +674,8 @@ void settingsClick(int x,int y){
     case 34:opt.cover=!opt.cover;syncTrack();break;
     case 35:{
         vector<Str> all={L"Spotify",L"Automatic"};all.insert(all.end(),players.begin(),players.end());
-        int i=choose(all,opt.player);if(i>=0){opt.player=all[i];syncTrack();}break;
+        auto names=all;for(auto& s:names)s=sessionName(s);
+        int i=choose(names,sessionName(opt.player));if(i>=0){opt.player=all[i];syncTrack();}break;
     }
     case 36:syncTrack();break;
     case 37:forceNotice();return;
@@ -534,6 +708,10 @@ void settingsClick(int x,int y){
         }
         opt.anchor=anchor;opt.customX=x;opt.customY=y;forceNotice();break;
     }
+    }
+    if(clicked.toggle){
+        buildRows();
+        for(auto& r:rows)if(r.id==id&&r.on!=clicked.on){rememberChange(id,clicked.title);break;}
     }
     if(id==8||id==9||id==10||id==57)persist();
     else if(!test)opt.profile(true);

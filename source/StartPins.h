@@ -217,6 +217,5 @@ void profileMenu(){
         if(!ExitWindowsEx(EWX_LOGOFF,0))MessageBoxW(bar,L"Windows could not sign out.",L"Drift",MB_OK);
 }
 void powerOptions(){
-    int choice=choose({L"Restart",L"Shut down"},L"");
-    if(choice>=0&&!test)powerMenu::execute(choice+2);
+    if(!test)showPanel(POWER_LIST);
 }

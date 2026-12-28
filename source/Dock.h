@@ -1,3 +1,4 @@
+#include <filesystem>
 #include "DockGroups.h"
 #include "DockUX.h"
 vector<HWND> recentWindows;
@@ -119,6 +120,12 @@ void loadLayout(Str fileOverride={}){
     if(test&&fileOverride.empty())return;
     wchar_t file[4096];GetModuleFileNameW(nullptr,file,size(file));PathRemoveFileSpec(file);settings=Str(file)+L"\\Drift.ini";
     if(!fileOverride.empty())settings=fileOverride;
+    else if(PathFileExistsW((std::filesystem::path(file)/L"Drift.msix.txt").c_str())){
+        // MSIX installs are read-only. Keep notes, cache and preferences across updates.
+        PWSTR local=nullptr;check(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local));
+        auto data=std::filesystem::path(local)/L"Drift";CoTaskMemFree(local);
+        std::filesystem::create_directories(data);settings=(data/L"Drift.ini").wstring();
+    }
     auto opt=[](const wchar_t* key,int val){return GetPrivateProfileInt(L"Layout",key,val,settings.c_str());};
     zoom=clamp((int)opt(L"Zoom",150),100,170);centerClock=opt(L"CenteredClock",0);lowDock=opt(L"LowDock",0);autoDock=opt(L"Hide",1);notifyEnabled=opt(L"Notify",0);
     sideGesture=opt(L"DockSides",1);notifyPaused=opt(L"NotifyPaused",0);askedBefore=opt(L"Asked",0);
@@ -195,9 +202,10 @@ struct Sprite:Layer{
 };
 vector<Sprite> sprites;
 float ease(float a,float b,float k){return a+(b-a)*(1-powf(1-clamp(k,0.f,1.f),3));}
-Ptr<IDCompositionAnimation> tween(float a,float b,float duration=.098f){
+constexpr float dockTweenMs=98.f;
+Ptr<IDCompositionAnimation> tween(float a,float b,float duration=dockTweenMs/1000.f){
     Ptr<IDCompositionAnimation> anim;check(comp->CreateAnimation(&anim));
-    if(!motion::enabled){a=b;duration=.001f;}else duration*=100.f/plusui::speed;
+    if(!motion::enabled){a=b;duration=.001f;}else duration=motion::scaledDuration(duration);
     float v=(b-a)/duration;
     check(anim->AddCubic(0,a,3*v,-3*v/duration,v/(duration*duration)));
     check(anim->End(duration,b));return anim;
@@ -206,18 +214,19 @@ Ptr<IDCompositionAnimation> tween(float a,float b,float duration=.098f){
 void magnify(int idx,bool instant=false){
     if(!instant&&hover==idx)return;
     hover=idx;
+    instant=instant||!motion::enabled;
     vector<float> extra(items.size());float all=0;
     for(int i=0;i<(int)items.size();i++){
         float fall=idx<0||items[idx].kind==DIVIDER||items[i].kind==DIVIDER?0.f:max(0.f,1-abs(slot(i)-slot(idx))/112.f);
-        extra[i]=shelfui::mediaTile(items[i])?0:32*(opt.iconSize*.01f)*(zoom*.01f-1)*fall*fall*(3-2*fall);
+        extra[i]=shelfui::wideTile(items[i])?0:32*(opt.iconSize*.01f)*(zoom*.01f-1)*fall*fall*(3-2*fall);
         all+=extra[i];
     }
     float shift=-all*.5f;
     auto now=GetTickCount64();
     for(int i=0;i<(int)sprites.size();i++){
-        auto& s=sprites[i];float k=(now-s.tick)/98.f;
+        auto& s=sprites[i];float k=(now-s.tick)/motion::scaledDuration(dockTweenMs);
         s.start=ease(s.start,s.goal,k);s.x0=ease(s.x0,s.x1,k);
-        s.goal=shelfui::mediaTile(items[i])?1.f:items[i].kind==DIVIDER?.5f:(32*opt.iconSize*.01f+extra[i])/64;s.x1=(slot(i)+shift+extra[i]*.5f-shelfui::pivot(items[i]))*dpi*dockFactor();
+        s.goal=shelfui::wideTile(items[i])?1.f:items[i].kind==DIVIDER?.5f:(32*opt.iconSize*.01f+extra[i])/64;s.x1=(slot(i)+shift+extra[i]*.5f-shelfui::pivot(items[i]))*dpi*dockFactor();
         s.markStart=ease(s.markStart,s.markEnd,k);
         s.markEnd=s.x1+(items[i].kind==BIN?6-extra[i]*.5f:27)*dpi*dockFactor();
         if(s.marker.visual){
@@ -240,17 +249,18 @@ int dockIndex(float x){
     int idx=-1;float best=hover<0?22.f:29.f;
     for(int i=0;i<(int)sprites.size();++i){
         auto& s=sprites[i];float d=abs(x-shelfui::pivot(items[i])-s.x1/(dpi*dockFactor()));
-        if(shelfui::mediaTile(items[i])){if(d<72)return i;continue;}
+        if(shelfui::wideTile(items[i])){if(d<shelfui::pivot(items[i]))return i;continue;}
         if(d<best){idx=i;best=d;}
     }
     return idx;
 }
 void shelfBackground(Paint& p){
-    p.light=plusui::adaptive&&plusui::light[0];
+    p.light=plusui::isLight(false);
     p.glass(1,28,shelfWidth-2,49,14,tint());
 
 
 }
+#include "DockAttention.h"
 void drawMarkers(){
     for(int i=0;i<(int)items.size();i++){
         auto& m=sprites[i].marker;
@@ -264,12 +274,15 @@ void drawMarkers(){
         },dockFactor());
     }
 }
-int dockBadge(const Item&);
+int dockBadge(const Item&,long long* newest=nullptr);
 void paintBadge(Paint&,float,float,float);
 void paintDockMusic(Paint&);
-int tileWidth(const Item& it){return shelfui::mediaTile(it)?144:64;}
+void paintDockWeather(Paint&);
+void refreshDockWeather();
+int tileWidth(const Item& it){return shelfui::mediaTile(it)?144:shelfui::weatherTile(it)?96:64;}
 void paintItem(Paint& p,const Item& it){
     if(shelfui::mediaTile(it)){paintDockMusic(p);return;}
+    if(shelfui::weatherTile(it)){paintDockWeather(p);return;}
     if(it.kind!=DIVIDER&&opt.dockEdge!=ABE_BOTTOM){
         auto inv=dockMatrix(64);inv.Invert();
         D2D1::Matrix3x2F original;p.dc->GetTransform(&original);
@@ -300,7 +313,7 @@ void rebuild(bool force=false){
     }
     set<HWND> known;
     for(auto& item:items)for(auto hwnd:item.windows)known.insert(hwnd);
-    bool animate=motion::enabled&&!items.empty()&&!test;
+    bool animate=motion::enabled&&!items.empty()&&!test&&!fullscreen;
     hidePreview();active=fg;items=std::move(list);shelfWidth=44;for(auto& item:items)shelfWidth+=shelfui::span(item);
     dockFit=shelfui::fitDock(4.f,shelfWidth,dockSpace(),dpi);
     shelf.visual->RemoveAllVisuals();sprites.clear();sprites.resize(items.size());
@@ -322,11 +335,14 @@ void rebuild(bool force=false){
     SetWindowPos(dock,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
     magnify(-1,true);
     if(animate){
-        for(int i=0;i<int(items.size());i++)if(items[i].kind==APP&&any_of(items[i].windows.begin(),items[i].windows.end(),[&](HWND w){return !known.contains(w);})){
+        for(int i=0;i<int(items.size());i++){
+            if(items[i].kind!=APP)continue;
+            const auto& windows=items[i].windows;
+            auto added=find_if(windows.begin(),windows.end(),[&](HWND w){return !known.contains(w);});
+            if(added==windows.end())continue;
             auto& s=sprites[i];
             auto grow=tween(s.goal*.65f,s.goal,.24f);
             s.scale->SetScaleX(grow.Get());s.scale->SetScaleY(grow.Get());
-            s.visual->SetOffsetY(tween(float(dxp(14)),float(dxp(3)),.22f).Get());
         }
         comp->Commit();
     }

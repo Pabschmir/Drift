@@ -7,13 +7,41 @@ void hourStrip(Paint& p,int x,int y,int step,int first,int count){
         p.text(to_wstring(h.temp)+L"°",cx-step/2,y+43,step,21,12,white,true,true);
     }
 }
+void paintDockWeather(Paint& p){
+    p.light=plusui::isLight(false);
+    p.box(1,29,94,41,11,accent,.095f);
+    auto icon=[&](int x,int y){
+        if(degrees.empty())p.glyph(0xE706,x,y,17,accent);
+        else weatherIcon(p,x,y,.96f,conditions,!outlook.hours.empty()&&outlook.hours.front().night);
+    };
+    auto text=degrees.empty()?(opt.location.empty()?L"Set up":L"…"):degrees;
+    auto upright=[&](float x,auto draw){
+        D2D1::Matrix3x2F orig;p.dc->GetTransform(&orig);
+        auto inv=dockMatrix(0);inv.Invert();
+        p.dc->SetTransform(D2D1::Matrix3x2F::Translation(-x,-49)*inv*D2D1::Matrix3x2F::Translation(x,49)*orig);
+        draw();p.dc->SetTransform(orig);
+    };
+    if(dockSide()){
+        upright(24,[&]{icon(24,49);});
+        upright(67,[&]{p.text(text,47,39,40,20,11,white,true,true);});
+    }else upright(48,[&]{
+        icon(20,49);p.text(text,37,32,54,20,14,white,false,true);
+        p.text(compact(place.substr(0,place.find(L',')),9),37,51,54,16,10,dim);
+    });
+}
+void refreshDockWeather(){
+    for(size_t i=0;i<items.size()&&i<sprites.size();i++)if(shelfui::weatherTile(items[i])){
+        sprites[i].draw(96,70,paintDockWeather,dockFactor());check(comp->Commit());
+    }
+}
 void weatherSummary(Paint& p){
     p.glass(1,1,386,80,18,.97f);
-    p.box(2,2,384,78,17,0x77B8CD,.23f);
-    weatherIcon(p,34,41,1.65f,conditions,!outlook.hours.empty()&&outlook.hours.front().night);
-    p.text(degrees,62,8,125,26,21,white,false,true);
-    p.text(conditions,62,32,136,20,12,white,false,true);
-    p.text(compact(place.substr(0,place.find(L',')),18),62,50,130,18,12,dim);
+    p.box(2,2,384,78,17,0x77B8CD,.11f);
+    p.box(187,18,1,46,0,white,.12f);
+    weatherIcon(p,34,41,1.4f,conditions,!outlook.hours.empty()&&outlook.hours.front().night);
+    p.text(degrees,60,9,122,25,19,white,false,true);
+    p.text(conditions,60,32,122,19,12,white,false,true);
+    p.text(compact(place.substr(0,place.find(L',')),18),60,50,122,18,11,dim);
     hourStrip(p,211,9,38,1,5);
 }
 void weatherHint(){

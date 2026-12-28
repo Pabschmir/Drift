@@ -29,6 +29,34 @@ void dockSides(){
     side(sideB,(dockSide()?r.bottom:r.right)+dxp(15),dockSide()?desktopArea.bottom:desktopArea.right);
 }
 Str guardName(DWORD pid){return L"Local\\Drift.Shell."+to_wstring(pid);}
+// Only the guard changes secondary taskbar visibility. Remember exactly which
+// Explorer windows we hid so disabling replacement also works after hot-plug.
+namespace secondaryBars {
+set<HWND> hidden;
+bool isExplorerBar(HWND w){
+    wchar_t name[48]{};
+    if(!GetClassNameW(w,name,size(name))||wcscmp(name,L"Shell_SecondaryTrayWnd"))return false;
+    DWORD owner=0,shell=0;
+    GetWindowThreadProcessId(w,&owner);
+    GetWindowThreadProcessId(GetShellWindow(),&shell);
+    return shell&&owner==shell;
+}
+void hide(HWND w){
+    if(IsWindowVisible(w)&&isExplorerBar(w)&&ShowWindowAsync(w,SW_HIDE))hidden.insert(w);
+}
+void CALLBACK shown(HWINEVENTHOOK,DWORD,HWND w,LONG object,LONG child,DWORD,DWORD){
+    if(w&&object==OBJID_WINDOW&&child==CHILDID_SELF)hide(w);
+}
+void scan(){
+    erase_if(hidden,[](HWND w){return !isExplorerBar(w);});
+    HWND w=nullptr;
+    while((w=FindWindowExW(nullptr,w,L"Shell_SecondaryTrayWnd",nullptr)))hide(w);
+}
+void restore(){
+    for(HWND w:hidden)if(isExplorerBar(w))ShowWindowAsync(w,SW_SHOWNOACTIVATE);
+    hidden.clear();
+}
+}
 int guardMain(DWORD pid){
     if(!pid)return 1;
     HANDLE parent=OpenProcess(SYNCHRONIZE,FALSE,pid);
@@ -45,15 +73,29 @@ int guardMain(DWORD pid){
         ab.lParam=SHAppBarMessage(ABM_GETSTATE,&ab)|ABS_AUTOHIDE;
         SHAppBarMessage(ABM_SETSTATE,&ab);
     };
+    auto hook=SetWinEventHook(EVENT_OBJECT_SHOW,EVENT_OBJECT_SHOW,nullptr,secondaryBars::shown,
+                              0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
+    secondaryBars::scan();
     if(change)apply(task);
     ShowWindowAsync(task,SW_HIDE);
     SetEvent(ready);
     HANDLE events[]={parent,done};
-    while(WaitForMultipleObjects(2,events,FALSE,1250)==WAIT_TIMEOUT){
+    auto nextScan=GetTickCount64()+1250;
+    for(;;){
+        auto tick=GetTickCount64();
+        DWORD result=MsgWaitForMultipleObjects(2,events,FALSE,tick>=nextScan?0:DWORD(nextScan-tick),QS_ALLINPUT);
+        if(result!=WAIT_TIMEOUT&&result!=WAIT_OBJECT_0+2)break;
+        MSG msg{};
+        while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);
+        if(GetTickCount64()<nextScan)continue;
+        nextScan=GetTickCount64()+1250;
+        secondaryBars::scan();
         HWND now=explorerTaskbar();
         if(now&&now!=task){task=now;visible=true;apply(now);}
         if(now&&IsWindowVisible(now))ShowWindowAsync(now,SW_HIDE);
     }
+    if(hook)UnhookWinEvent(hook);
+    secondaryBars::restore();
     task=explorerTaskbar();ab.hWnd=task;
     if(task&&visible)ShowWindowAsync(task,SW_SHOWNOACTIVATE);
     if(change&&task){ab.lParam=SHAppBarMessage(ABM_GETSTATE,&ab)&~ABS_AUTOHIDE;SHAppBarMessage(ABM_SETSTATE,&ab);}
@@ -128,9 +170,9 @@ void checkEdge(){
     bool trigger=PtInRect(&edgeRect,pt);
     ScreenToClient(dock,&pt);pt=logicalDock(pt);
     bool close=pt.y>=0&&pt.y<=dxp(85)&&(sideGesture||(pt.x>=-dxp(15)&&pt.x<=dxp(shelfWidth+15)));
-    if(movingDock||previewOpen()||close||trigger||inMenu||IsWindowVisible(pop)){SetTimer(bar,10,235,nullptr);return;}
+    if(GetTickCount64()<attention::holdUntil||movingDock||previewOpen()||close||trigger||inMenu||IsWindowVisible(pop)){SetTimer(bar,10,235,nullptr);return;}
     hidePreview();tucked=true;dockSides();dockSlide(dxp(60),false);
-    magnify(-1);comp->Commit();SetTimer(bar,11,110,nullptr);
+    magnify(-1);comp->Commit();SetTimer(bar,11,UINT(ceil(motion::scaledDuration(100)))+10,nullptr);
 }
 void resetEdge(){
     if(test)return;

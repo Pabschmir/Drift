@@ -3,14 +3,15 @@ namespace chrome {
 void slider(Paint& p,float x,float y,float width,float ratio,bool held=false){
     float fill=width*clamp(ratio,0.f,1.f);
     p.box(x,y-2,width,4,2,white,.18f);
-    if(fill>0)p.box(x,y-2,fill,4,2,white,.92f);
+    if(fill>0)p.box(x,y-2,fill,4,2,accent,.92f);
     if(held)p.box(x+fill-11,y-11,22,22,11,white,.18f);
     p.box(x+fill-7,y-6,14,14,7,0,.24f);
-    p.box(x+fill-7,y-7,14,14,7,white);
+    p.box(x+fill-7,y-7,14,14,7,accent);
 }
 void toggle(Paint& p,float x,float y,bool on,int key){
     float t=motion::toggles[key].display(on?1.f:0.f);
-    p.box(x,y,38,22,11,white,.17f+.78f*t);
+    p.box(x,y,38,22,11,white,.17f);
+    if(t>0)p.box(x,y,38,22,11,accent,.96f*t);
     p.box(x+3+16*t,y+3,16,16,8,t>.5f?night:white);
 }
 }
@@ -19,105 +20,184 @@ HWND overlay=nullptr;
 bool active=false;
 int held=-1;
 HMONITOR display=nullptr;
+constexpr int height=490;
 constexpr UINT palette[]={0xFAFAFA,0x8EFFAF,0x6CDFFB,0xFFDB69,0xFF746F,0xEE93FF};
-constexpr int lo[]={3,0,1,10},hi[]={26,12,6,100};
+const vector<Str> styles={L"Cross",L"Dot",L"Circle",L"Triangle",L"Inverted triangle",L"Chevron",L"Image"};
+constexpr int lo[]={3,0,1,10,-100,-100},hi[]={48,18,10,100,100,100};
 int& value(int i){return opt.aim[i];}
-constexpr COLORREF clearKey=RGB(1,2,3);
-LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
-    if(m==WM_NCHITTEST)return HTTRANSPARENT;
-    if(m!=WM_PAINT)return DefWindowProcW(w,m,a,b);
-    PAINTSTRUCT ps{};auto dc=BeginPaint(w,&ps);RECT client;GetClientRect(w,&client);
-    auto brush=CreateSolidBrush(clearKey);FillRect(dc,&client,brush);DeleteObject(brush);
-    int c=client.right/2,r=value(0),gap=value(1),t=value(2);
-    UINT rgb=palette[opt.aimColor];
-    for(int edge=1;edge>=0;--edge){
-        auto color=edge?RGB(12,15,16):RGB((rgb>>16)&255,(rgb>>8)&255,rgb&255);
-        auto pen=CreatePen(PS_SOLID,t+edge*2,color);
-        auto fill=CreateSolidBrush(color);
-        auto oldPen=SelectObject(dc,pen);auto oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
-        if(opt.aimStyle==2)Ellipse(dc,c-r,c-r,c+r+1,c+r+1);
-        else if(opt.aimStyle==1){
-            SelectObject(dc,fill);int radius=max(1,r/3);
-            Ellipse(dc,c-radius,c-radius,c+radius+1,c+radius+1);
-        }else{
-            int l=c-t/2-edge,h=l+t+2*edge;
-            for(RECT part:{RECT{c-gap-r-edge,l,c-gap+edge,h},RECT{c+gap-edge,l,c+gap+r+edge,h},
-                           RECT{l,c-gap-r-edge,h,c-gap+edge},RECT{l,c+gap-edge,h,c+gap+r+edge}})FillRect(dc,&part,fill);
+UINT color(){return opt.aimColor==6?UINT(opt.aimRGB):palette[opt.aimColor];}
+Art image;
+Str loaded;
+void load(){
+    if(loaded==opt.aimImage)return;
+    loaded=opt.aimImage;
+    image=loaded.empty()||PathIsUNCW(loaded.c_str())?Art{}:readStartArt(loaded);
+}
+float segment(float x,float y,float ax,float ay,float bx,float by){
+    float dx=bx-ax,dy=by-ay;
+    float t=clamp(((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy),0.f,1.f);
+    return hypotf(x-ax-t*dx,y-ay-t*dy);
+}
+float distanceToMark(float x,float y){
+    float r=value(0),g=value(1),t=value(2)*.5f;
+    float d=1000;
+    switch(opt.aimStyle){
+        case 0:{
+            float a=abs(x),b=abs(y);
+            d=min(max(max(g-a,a-g-r),b-t),max(max(g-b,b-g-r),a-t));break;
         }
-        SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);DeleteObject(fill);
+        case 1:d=hypotf(x,y)-r*.33f;break;
+        case 2:d=abs(hypotf(x,y)-r)-t;break;
+        case 3:case 4:case 5:{
+            if(opt.aimStyle==4)y=-y;
+            d=segment(abs(x),y,0,-r*.75f,r,r*.75f)-t;
+            if(opt.aimStyle!=5)d=min(d,segment(x,y,-r,r*.75f,r,r*.75f)-t);
+            break;
+        }
     }
-    EndPaint(w,&ps);return 0;
+    if(opt.aimDot)d=min(d,hypotf(x,y)-max(1.f,t));
+    return d;
+}
+// Use the same premultiplied bitmap for the preview and click-through overlay.
+Art raster(){
+    static Art cache;
+    auto key=make_tuple(opt.aimStyle,color(),value(0),value(1),value(2),opt.aimDot,opt.aimOutline,image);
+    static decltype(key) previous;
+    if(cache&&key==previous)return cache;
+    previous=key;
+    int n=2*(value(0)+value(1)+9)+1;
+    cache=make_shared<Pixels>();cache->w=cache->h=n;cache->data.resize(n*n*4);
+    auto rgb=color();
+    for(int j=0;j<n;j++)for(int i=0;i<n;i++){
+        float x=i-n/2,y=j-n/2;auto pixel=cache->data.data()+4*(j*n+i);
+        if(opt.aimStyle==6&&image){
+            float scale=2.f*value(0)/max(image->w,image->h);
+            int u=int(floorf(x/scale+image->w*.5f)),v=int(floorf(y/scale+image->h*.5f));
+            if(u>=0&&v>=0&&UINT(u)<image->w&&UINT(v)<image->h)
+                memcpy(pixel,image->data.data()+4*(v*image->w+u),4);
+        }
+        float d=distanceToMark(x,y);
+        float fill=clamp(.5f-d,0.f,1.f);
+        float coverage=clamp((opt.aimOutline?1.5f:.5f)-d,0.f,1.f);
+        if(coverage<=0)continue;
+        for(int c=0;c<3;c++)pixel[c]=BYTE(lround(((rgb>>(8*c))&255)*fill+pixel[c]*(1-coverage)));
+        pixel[3]=BYTE(lround(255*coverage+pixel[3]*(1-coverage)));
+    }
+    return cache;
 }
 void sync(){
     if(test)return;
     if(!active){if(overlay)ShowWindow(overlay,SW_HIDE);return;}
-    if(!overlay){
-        WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"Drift.Aim";
-        RegisterClassW(&wc);
-        overlay=CreateWindowExW(WS_EX_LAYERED|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT,
-            wc.lpszClassName,L"",WS_POPUP,0,0,96,96,nullptr,nullptr,wc.hInstance,nullptr);
-    }
+    load();
+    if(opt.aimStyle==6&&!image){active=false;if(overlay)ShowWindow(overlay,SW_HIDE);return;}
+    if(!overlay)overlay=CreateWindowExW(WS_EX_LAYERED|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT,
+        L"STATIC",L"Drift crosshair",WS_POPUP,0,0,1,1,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     MONITORINFO info{sizeof(info)};
     if(!GetMonitorInfoW(display,&info)){
         display=MonitorFromWindow(bar,MONITOR_DEFAULTTOPRIMARY);GetMonitorInfoW(display,&info);
     }
     auto r=info.rcMonitor;
-    if(!overlay||!SetLayeredWindowAttributes(overlay,clearKey,BYTE(value(3)*255/100),LWA_COLORKEY|LWA_ALPHA)){active=false;return;}
-    SetWindowPos(overlay,HWND_TOPMOST,(r.right+r.left)/2-48,(r.top+r.bottom)/2-48,96,96,SWP_NOACTIVATE|SWP_SHOWWINDOW);
-    InvalidateRect(overlay,nullptr,FALSE);
+    auto art=raster();int n=int(art->w);
+    POINT dest{(r.right+r.left)/2-n/2+(r.right-r.left-n)*value(4)/200,
+               (r.top+r.bottom)/2-n/2+(r.bottom-r.top-n)*value(5)/200},src{};
+    SIZE sz{n,n};BITMAPINFO bi{};
+    bi.bmiHeader={sizeof(BITMAPINFOHEADER),n,-n,1,32,BI_RGB};
+    void* bits=nullptr;HDC dc=CreateCompatibleDC(nullptr);
+    HBITMAP bitmap=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,nullptr,0);
+    bool ok=false;
+    if(bitmap&&dc&&overlay){
+        memcpy(bits,art->data.data(),art->data.size());
+        auto old=SelectObject(dc,bitmap);
+        BLENDFUNCTION blend{AC_SRC_OVER,0,BYTE(value(3)*255/100),AC_SRC_ALPHA};
+        ok=UpdateLayeredWindow(overlay,nullptr,&dest,&sz,dc,&src,0,&blend,ULW_ALPHA);
+        SelectObject(dc,old);
+    }
+    if(bitmap)DeleteObject(bitmap);if(dc)DeleteDC(dc);
+    if(!ok){active=false;if(overlay)ShowWindow(overlay,SW_HIDE);return;}
+    SetWindowPos(overlay,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
 }
+void toggle(){
+    if(test)return;
+    if(!active)display=MonitorFromWindow(pop,MONITOR_DEFAULTTONEAREST);
+    active=!active;sync();drawBar();
+    if(opt.aimStyle==6&&!image)showPanel(RETICLE);
+}
+bool usable(int n){return n!=1?!(n==2&&(opt.aimStyle==1||opt.aimStyle==6)&&!opt.aimDot):opt.aimStyle==0;}
 void paint(Paint& p){
-    p.glass(1,1,342,396,19,clamp(tint(),.84f,.94f));
-    p.text(L"Crosshair",19,8,178,39,18,white,false,true);
-    chrome::toggle(p,249,17,active,901);p.glyph(0xE711,315,28,13,dim);
-    p.box(15,54,314,93,14,0x0C1011,.58f);
-    float x=172,y=100,r=value(0),g=value(1),t=value(2),a=value(3)*.01f;
-    for(int i=-1;i<=1;++i){
-        p.box(x+54*i,y-46,1,92,0,white,.045f);p.box(x-156,y+29*i,312,1,0,white,.045f);
-    }
-    UINT color=palette[opt.aimColor];
-    if(opt.aimStyle==0){
-        for(int i:{-1,1}){
-            float off=i<0?-r-g:g;
-            p.box(x+off,y-t/2,r,t,0,color,a);p.box(x-t/2,y+off,t,r,0,color,a);
+    p.glass(1,1,342,height-2,17,clamp(tint(),.88f,.97f));
+    p.text(L"Crosshair",18,6,180,38,17,white,false,true);
+    chrome::toggle(p,249,14,active,901);p.glyph(0xE711,315,25,13,dim);
+    p.box(16,49,312,80,11,0x10151C,.94f);
+    for(int k=-2;k<=2;k++)p.box(172+48*k,49,1,80,0,0xffffff,.06f);
+    for(int k=-1;k<=1;k++)p.box(16,89+24*k,312,1,0,0xffffff,.06f);
+    auto art=raster();float size=min(76.f,float(art->w));
+    if(opt.aimStyle==6&&!image)p.text(L"Choose an image below",16,49,312,80,13,0xffffff,true);
+    else if(auto bmp=iconBitmap(p,art))
+        p.dc->DrawBitmap(bmp,D2D1::RectF(172-size/2,89-size/2,172+size/2,89+size/2),value(3)*.01f,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    p.box(16,136,198,32,9,white,.07f);p.text(styles[opt.aimStyle],28,136,154,32,13,white,false,true);
+    p.glyph(0xE70D,195,152,11,dim);
+    p.box(220,136,108,32,9,white,.07f);p.glyph(0xEB9F,239,152,14);
+    p.text(L"Image…",254,136,72,32,12);
+    for(int i=0;i<7;i++){
+        int x=37+i*45;
+        if(i==6)paintLogo(p,wheel::disk(),x-10,179,20);
+        else wheel::swatch(p,x,189,9,palette[i]);
+        if(i==opt.aimColor){
+            p.box(x-12,177,24,24,12,white,.86f,true);
+            if(i==6)wheel::swatch(p,x,189,6,color());
         }
-    }else if(opt.aimStyle==1){float d=max(1.f,floorf(r/3))+t/2;p.box(x-d,y-d,d*2,d*2,d,color,a);}
-    else p.dc->DrawEllipse(D2D1::Ellipse({x,y},r,r),p.ink(color,a),t);
-    for(int i=0;i<3;i++){
-        p.box(15+106*i,155,102,30,10,white,i==opt.aimStyle?.18f:.055f);
-        p.text(i==0?L"Cross":i==1?L"Dot":L"Ring",15+106*i,155,102,30,13,white,true,i==opt.aimStyle);
     }
+    p.text(L"Center dot",20,208,94,34,13);chrome::toggle(p,117,214,opt.aimDot,902);
+    p.text(L"Outline",185,208,86,34,13);chrome::toggle(p,286,214,opt.aimOutline,903);
+    const wchar_t* labels[]={L"Length",L"Gap",L"Thickness",L"Opacity",L"Horizontal",L"Vertical"};
     for(int i=0;i<6;i++){
-        int cx=42+i*52;p.box(cx-9,199,18,18,9,palette[i]);
-        if(i==opt.aimColor)p.box(cx-12,196,24,24,12,white,.85f,true);
+        int cy=260+i*32;
+        p.text(!i&&opt.aimStyle?L"Size":labels[i],20,cy-14,88,28,12.5f,dim);
+        if(!usable(i)){p.text(L"—",272,cy-14,52,28,12,dim,true);continue;}
+        chrome::slider(p,110,cy,150,float(value(i)-lo[i])/(hi[i]-lo[i]),held==i);
+        p.text(to_wstring(value(i))+(i>=3?L"%":L" px"),268,cy-14,56,28,12,white,false,true,false,true);
     }
-    const wchar_t* labels[]={L"Size",L"Gap",L"Thickness",L"Opacity"};
-    for(int i=0;i<4;i++){
-        int cy=244+33*i;
-        if(i==1&&opt.aimStyle)continue;
-        p.text(labels[i],21,cy-14,88,28,13,dim);
-        chrome::slider(p,110,cy,157,float(value(i)-lo[i])/(hi[i]-lo[i]),held==i);
-        p.text(to_wstring(value(i))+(i==3?L"%":L" px"),277,cy-14,47,28,12,white,false,true,false,true);
-    }
-    p.text(L"Reset",20,360,68,27,12,white,false,true);
-    p.text(active?L"Move to this screen":L"Enable on this screen",139,360,183,27,12,white,false,true,false,true);
+    p.box(18,440,308,1,0,white,.1f);
+    p.text(L"Reset",20,448,67,30,12,dim,false,true);
+    p.text(L"Center",93,448,66,30,12,dim,false,true);
+    p.text(active?L"Move to this screen":L"Enable on this screen",156,448,168,30,12,accent,false,true,false,true);
 }
 void slide(int x){
-    int n=lo[held]+lround(clamp((x-110)/157.f,0.f,1.f)*(hi[held]-lo[held]));
+    int n=lo[held]+lround(clamp((x-110)/150.f,0.f,1.f)*(hi[held]-lo[held]));
     if(value(held)==n)return;
     value(held)=n;sync();motion::request();
 }
+bool pickImage(){
+    auto file=chooseFile(L"Choose a crosshair",L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.gif\0\0");
+    if(file.empty())return false;
+    auto art=PathIsUNCW(file.c_str())?Art{}:readStartArt(file);
+    if(!art){MessageBoxW(pop,L"Choose a readable local image. A transparent PNG works best.",L"Crosshair",MB_OK);return false;}
+    image=art;loaded=opt.aimImage=file;opt.aimStyle=6;return true;
+}
 void click(int x,int y){
-    if(y<49&&x>=296){hidePanel();return;}
-    if((y<49&&x>=239)||(y>=359&&x>=139)){
-        if(!active||y>=359)display=MonitorFromWindow(pop,MONITOR_DEFAULTTONEAREST);
-        active=y>=359||!active;
-    }else if(y>=155&&y<185&&x>=15&&x<329)opt.aimStyle=(x-15)/106;
-    else if(y>=191&&y<=225&&x>=16&&x<328)opt.aimColor=(x-16)/52;
-    else if(y>=228&&y<360&&x>=100&&x<=278){
-        int i=(y-228)/33;if(i==1&&opt.aimStyle)return;
+    if(y<46&&x>=296){hidePanel();return;}
+    if((y<46&&x>=239)||(y>=445&&x>=156)){
+        if(!active||y>=445)display=MonitorFromWindow(pop,MONITOR_DEFAULTTONEAREST);
+        active=y>=445||!active;
+    }else if(y>=136&&y<168){
+        if(x>=220){if(!pickImage())return;}
+        else{
+            int k=choose(styles,styles[opt.aimStyle]);if(k<0)return;
+            if(k==6&&!image&&!pickImage())return;
+            opt.aimStyle=k;
+        }
+    }else if(y>=173&&y<=205&&x>=15&&x<330){
+        int k=(x-15)/45;
+        if(k==6){int c=wheel::chooseColor(color());if(c<0)return;opt.aimRGB=c;}
+        opt.aimColor=k;
+    }else if(y>=208&&y<242){
+        if(x<166)opt.aimDot=!opt.aimDot;else opt.aimOutline=!opt.aimOutline;
+    }else if(y>=244&&y<436&&x>=98&&x<=272){
+        int i=(y-244)/32;if(!usable(i))return;
         held=i;SetCapture(pop);slide(x);return;
-    }else if(y>=360&&x<85){opt.aim={10,3,2,95};opt.aimColor=1;opt.aimStyle=0;}
+    }else if(y>=445&&x<88){
+        opt.aim={10,3,2,95,0,0};opt.aimColor=1;opt.aimStyle=0;opt.aimDot=false;opt.aimOutline=true;
+    }else if(y>=445&&x<156)value(4)=value(5)=0;
     else return;
     sync();drawBar();drawPanel();opt.profile(true);
 }

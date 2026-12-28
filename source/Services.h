@@ -51,11 +51,27 @@ struct Track{
     RepeatMode repeat=RepeatMode::None;
     double start=0,duration=0,position=0,rate=1;
     ULONGLONG stamp=0;
+    Str sourceName;
+    bool youtube=false;
     double elapsed()const{
         auto t=playing&&stamp?double(GetTickCount64()-stamp)*.001*rate:0.;
         return clamp(position+t,0.,duration);
     }
 };
+bool youtubeCaption(const Track& t){
+    auto browser=shelfui::mediaToken(t.source);
+    if(t.title.empty()||(browser!=L"zen"&&browser!=L"chrome"&&browser!=L"msedge"&&browser!=L"firefox"))return false;
+    auto title=lower(t.title);
+    for(auto& item:items)if(shelfui::mediaToken(item.path)==browser){
+        for(HWND w:item.windows){
+            wchar_t buf[1024]{};
+            if(!GetWindowTextW(w,buf,1024))continue;
+            auto caption=lower(buf);
+            if(caption.find(L" - youtube")!=Str::npos&&caption.find(title)!=Str::npos)return true;
+        }
+    }
+    return false;
+}
 double secondsOf(winrt::Windows::Foundation::TimeSpan t){return t.count()/10000000.;}
 void timeline(Track& now,const Session& player){
     try{
@@ -221,6 +237,13 @@ void syncTrack(int command=0,double fraction=0){
             }
             if(target){
                 next.source=target.SourceAppUserModelId().c_str();
+                if(!next.source.empty()&&next.source.find_first_of(L"\\/:")==Str::npos){
+                    Ptr<IShellItem> app;PWSTR display=nullptr;
+                    if(SUCCEEDED(SHCreateItemFromParsingName((L"shell:AppsFolder\\"+next.source).c_str(),nullptr,IID_PPV_ARGS(&app)))&&
+                        SUCCEEDED(app->GetDisplayName(SIGDN_NORMALDISPLAY,&display))&&display){
+                        next.sourceName=display;CoTaskMemFree(display);
+                    }
+                }
                 auto info=target.GetPlaybackInfo();
                 auto controls=info.Controls();
                 bool playing=info.PlaybackStatus()==Playback::Playing;
@@ -295,7 +318,7 @@ void syncTrack(int command=0,double fraction=0){
                     if(selected){changedSong=selected.MediaPropertiesChanged(invalidate);changedPlay=selected.PlaybackInfoChanged(invalidate);}
                 }
             }catch(...){}
-            players=available;playbackById=playback;track=next;refreshDockMusic();mini::updateMeter();refreshPreviewPlayback();
+            players=available;playbackById=playback;track=next;track.youtube=youtubeCaption(track);refreshDockMusic();mini::updateMeter();refreshPreviewPlayback();
             if(track.title.empty()&&track.playing)track.title=track.artist.empty()?L"Playing":track.artist;
             if(job&&!sent){
                 if(job<=3&&request.source.empty()&&!target&&(wanted==L"Automatic"||wanted==L"Spotify"))sendKey(job==1?VK_MEDIA_PREV_TRACK:job==2?VK_MEDIA_PLAY_PAUSE:VK_MEDIA_NEXT_TRACK,false);
@@ -329,14 +352,14 @@ Str badgeKey(const Str& s){
     if(key==L"discordptb"||key==L"discordcanary")return L"discord";
     return key;
 }
-int badgeCount(const Str& path,const Str& name,const Str& package={}){
+int badgeCount(const Str& path,const Str& name,const Str& package={},long long* newest=nullptr){
     if(alerts.empty())return 0;
     auto exe=badgeKey(label(path)),display=badgeKey(name),normalized=lower(path);
     auto same=[&](const Str& s){
         auto key=badgeKey(s);
         return !key.empty()&&key!=L"notification"&&(key==exe||key==display);
     };
-    return count_if(alerts.begin(),alerts.end(),[&](const Alert& a){
+    auto matches=[&](const Alert& a){
         if(!pendingAlert(a))return false;
         if(same(a.app))return true;
         if(a.source.empty())return false;
@@ -354,30 +377,47 @@ int badgeCount(const Str& path,const Str& name,const Str& package={}){
         if(exe.size()<3)return false;
         return same(id)||same(id.substr(id.rfind(L'.')+1))||
                (id.ends_with(L".exe")&&same(label(id)));
+    };
+    return count_if(alerts.begin(),alerts.end(),[&](const Alert& a){
+        if(!matches(a))return false;
+        if(newest)*newest=max(*newest,a.stamp);
+        return true;
     });
 }
-int dockBadge(const Item& it){
+int dockBadge(const Item& it,long long* newest){
     if(it.kind!=APP||alerts.empty())return 0;
-    auto count=badgeCount(it.key.empty()?it.path:it.key,it.name);
+    auto count=badgeCount(it.key.empty()?it.path:it.key,it.name,{},newest);
     if(count||!it.hwnd)return count;
     auto id=lower(packageId(it.hwnd));
-    return id.empty()?0:badgeCount(it.path,it.name,id);
+    return id.empty()?0:badgeCount(it.path,it.name,id,newest);
 }
 void paintBadge(Paint& p,float cx,float cy,float d){
     float r=d/2,border=d*.14f;
     p.box(cx-r-border,cy-r-border,d+2*border,d+2*border,r+border,0x19191C,.94f);
     p.box(cx-r,cy-r,d,d,r,0xFF384D);
 }
-void syncDockBadges(){
+// Only a successful live notification update supplies a previous arrival time.
+// Initial loads, reconnects, reads and dismissals only redraw the badges.
+int syncDockBadges(long long previousArrival=-1){
+    int bounced=0;
     bool changed=false;
+    bool animate=previousArrival>=0&&plusui::dockAlerts&&motion::enabled&&!opt.quiet&&
+                 !fullscreen&&!movingDock&&!noticeOpen&&!closing;
     for(size_t i=0;i<items.size()&&i<sprites.size();++i){
         auto& it=items[i];if(it.kind!=APP)continue;
-        auto& s=sprites[i];int n=dockBadge(it);
+        auto& s=sprites[i];
+        long long newest=0;
+        int n=dockBadge(it,animate?&newest:nullptr);
+        if(animate&&newest>previousArrival&&!shelfui::mediaTile(it)){
+            attention::notify(s);
+            ++bounced;
+        }
         if(s.badge==n)continue;
         s.badge=n;s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it);},dockFactor());
         changed=true;
     }
-    if(changed)comp->Commit();
+    if(changed||bounced)comp->Commit();
+    return bounced;
 }
 void markApp(const Str& source){
     if(source.empty())return;
@@ -434,12 +474,13 @@ void onAlertChange(UINT id,bool added){
         erase_if(alerts,[&](auto& a){return a.id==id;});
         alerts.insert(alerts.begin(),item);
         if(alerts.size()>200)alerts.resize(200);
+        auto previousArrival=lastArrival;
         lastArrival=max(lastArrival,item.stamp);
         noticeStatus=L"Receiving new alerts";
         WritePrivateProfileStringW(L"Layout",L"SyncStatus",noticeStatus.c_str(),settings.c_str());
         if(noticeOpen)markSeen();
         else{
-            syncDockBadges();
+            syncDockBadges(previousArrival);
             if(!fullscreen&&!opt.quiet&&opt.banners)banner(item);
         }
         drawBar();drawPanel();
@@ -487,6 +528,7 @@ void readAlerts(){
         post(to,[=]{
             if(generation!=noticeGeneration)return;
             noticeBusy=false;if(!notifyEnabled)return;
+            auto previousArrival=lastArrival;
             if(status.empty()&&!out.empty()){
                 if(noticesLoaded&&!noticeOpen&&!fullscreen&&!opt.quiet&&opt.banners){
                     for(auto it=out.rbegin();it!=out.rend();++it)if(it->stamp>lastArrival){
@@ -505,7 +547,7 @@ void readAlerts(){
             }
             bool wasLoaded=noticesLoaded&&!syncFailures;noticesLoaded=true;syncFailures=0;
             alerts=out;noticeStatus=status;
-            if(noticeOpen)markSeen();else syncDockBadges();
+            if(noticeOpen)markSeen();else syncDockBadges(wasLoaded?previousArrival:-1);
             if(status.empty()&&!wasLoaded)WritePrivateProfileStringW(L"Layout",L"SyncStatus",L"Connected",settings.c_str());
             drawBar();drawPanel();
         });

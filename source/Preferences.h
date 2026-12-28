@@ -18,7 +18,10 @@ struct Options {
     bool hideNative=true,webPreview=true;
     bool trayClickMenu=false,fullTray=false,nativeTray=false,cover=true,previews=true,banners=true,quiet=false,fahrenheit=false;
     int startSource=1,startColumns=8,aimStyle=0,aimColor=1;
-    array<int,4> aim{10,3,2,95};
+    array<int,6> aim{10,3,2,95,0,0};
+    bool aimDot=false,aimOutline=true;
+    int aimRGB=0x8effaf,startPosition=0;
+    Str aimImage;
     bool winStart=false,zenSites=false,windowsRecent=false;
     Str startImage;
     Str player=L"Spotify",location,calendar,batteryTool;
@@ -47,9 +50,13 @@ struct Options {
             if(write){stringOpt(name,to_wstring(value));return value;}
             return clamp((int)GetPrivateProfileIntW(L"Personal",name.c_str(),value,settings.c_str()),lo,hi);
         };
-        aimStyle=number(L"AimStyle",aimStyle,0,2);aimColor=number(L"AimColor",aimColor,0,5);
-        aim[0]=number(L"AimSize",aim[0],3,26);aim[1]=number(L"AimGap",aim[1],0,12);
-        aim[2]=number(L"AimThickness",aim[2],1,6);aim[3]=number(L"AimOpacity",aim[3],10,100);
+        aimStyle=number(L"AimStyle",aimStyle,0,6);aimColor=number(L"AimColor",aimColor,0,6);
+        aimRGB=number(L"AimRGB",aimRGB,0,0xffffff);aimDot=number(L"AimDot",aimDot);
+        aimOutline=number(L"AimOutline",aimOutline);aimImage=stringOpt(L"AimImage",aimImage);
+        aim[4]=number(L"AimX",aim[4],-100,100);aim[5]=number(L"AimY",aim[5],-100,100);
+        startPosition=number(L"StartPosition",startPosition,0,5);
+        aim[0]=number(L"AimSize",aim[0],3,48);aim[1]=number(L"AimGap",aim[1],0,18);
+        aim[2]=number(L"AimThickness",aim[2],1,10);aim[3]=number(L"AimOpacity",aim[3],10,100);
         startSource=number(L"StartSource",startSource,0,4);
         startColumns=number(L"StartColumns",startColumns,4,10);
         zenSites=number(L"ZenSites",zenSites);windowsRecent=number(L"WindowsRecent",windowsRecent);

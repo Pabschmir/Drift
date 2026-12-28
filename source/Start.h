@@ -117,7 +117,19 @@ int originalTop(){
 int height(){
     return max(1,min(828,int(floor((bottomLimit()-originalTop())/dpi))));
 }
-int originY(int){return originalTop();}
+const vector<Str> placements={L"Default",L"Center",L"Top",L"Bottom",L"Left",L"Right"};
+int originY(int h){
+    if(!opt.startPosition)return originalTop();
+    int end=max(0,bottomLimit()-px(h));
+    int start=clamp(int(desktopArea.top)+px(12)+(opt.dockEdge==ABE_TOP?dxp(56):0),0,end);
+    return opt.startPosition==2?start:opt.startPosition==3?end:(start+end)/2;
+}
+int originX(int w){
+    if(!opt.startPosition)return (screenW-px(w))/2;
+    int end=max(0,int(desktopArea.right)-px(w+12)-(opt.dockEdge==ABE_RIGHT?dxp(56):0));
+    int start=clamp(int(desktopArea.left)+px(12)+(opt.dockEdge==ABE_LEFT?dxp(56):0),0,end);
+    return opt.startPosition==4?start:opt.startPosition==5?end:(start+end)/2;
+}
 bool home(){return query.empty()&&!allApps&&!browseFolders&&location.empty()&&pinFolder.empty();}
 constexpr int header=39,footer=52;
 int bodyHeight(){return height()-header-footer;}

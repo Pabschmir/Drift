@@ -161,7 +161,7 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
     glide::pinTarget(p,second,true);
 }
 void renderBar(Paint& p,bool second){
-    p.light=plusui::adaptive&&plusui::light[second];
+    p.light=plusui::isLight(second);
     auto& buttons=second?companion::hits : ::buttons;
     auto& slots=second?companion::icons : ::slots;
     auto& widgetBoxes=second?companion::boxes : ::widgetBoxes;

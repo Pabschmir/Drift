@@ -28,11 +28,11 @@ bool copyPreset(const Str& from,const Str& to,bool importing){
         for(auto p=data.data();*p;p+=wcslen(p)+1){
             Str row=p,key=lower(row.substr(0,row.find(L'=')));
             if(section==L"Personal"&&(key==L"location"||key==L"calendar"||key==L"batterytool"||key==L"winstart"||
-                key==L"startsource"||key==L"webpreview"||key==L"startimage"))continue;
+                key==L"startsource"||key==L"webpreview"||key==L"startimage"||key==L"aimimage"))continue;
             block+=row;block+=wchar_t(0);
         }
         if(importing&&section==L"Personal"){
-            for(auto key:{L"Location",L"Calendar",L"BatteryTool",L"WinStart",L"StartSource",L"WebPreview",L"StartImage"}){
+            for(auto key:{L"Location",L"Calendar",L"BatteryTool",L"WinStart",L"StartSource",L"WebPreview",L"StartImage",L"AimImage"}){
                 wchar_t value[4096]{};if(GetPrivateProfileStringW(L"Personal",key,L"",value,4096,to.c_str())){
                     block+=Str(key)+L"="+value;block+=wchar_t(0);
                 }
@@ -81,7 +81,7 @@ void profiles(bool importing){
     }
     if(importing){
         hidePanel();undo.clear();launcher::pinned.clear();launcher::pinsRead=false;
-        loadLayout();settingsIO(false);motion::preferences();launcher::readPins();activeFolder=0;
+        loadLayout();settingsIO(false);motion::preferences();crosshair::load();crosshair::sync();launcher::readPins();activeFolder=0;
         sampleGlass();position();rebuild(true);
     }else utility::tell(L"Saved the layout. The preset contains local shortcut paths.");
 }
@@ -105,11 +105,11 @@ void checkUpdate(bool manual){
             if(swscanf_s(tag.c_str(),L"v%d.%d.%d",&a,&b,&c)!=3){
                 lastUpdate=L"Check failed";if(manual)utility::tell(L"Could not check GitHub. Try again later.");return;
             }
-            bool newer=tuple{a,b,c}>tuple{0,9,3};
+            bool newer=tuple{a,b,c}>tuple{0,9,6};
             lastUpdate=newer?L"Available • "+tag:L"Up to date";
             WritePrivateProfileStringW(L"Updates",L"Day",to_wstring(day).c_str(),settings.c_str());
             if(manual){
-                Str prompt=L"Installed 0.9.3   ·   Latest release "+tag+L"\n\n"+body.substr(0,1500)+L"\n\nOpen the official download page?";
+                Str prompt=L"Installed 0.9.6   ·   Latest release "+tag+L"\n\n"+body.substr(0,1500)+L"\n\nOpen the official download page?";
                 if(MessageBoxW(pop,prompt.c_str(),L"Drift • Release notes",MB_YESNO)==IDYES)run(L"https://github.com/Pabschmir/Drift/releases/latest");
             }
             drawPanel();
@@ -120,8 +120,7 @@ void action(int id){
     switch(id){
     case 80:checkUpdate(true);return;
     case 83:quick=!quick;break;
-    case 84:game=!game;break;
-    case 85:adaptive=!adaptive;sampleGlass();rebuild(true);break;
+    case 84:toggleGame();drawPanel();return;
     case 86:reduced=!reduced;motion::preferences();rebuild(true);break;
     case 88:snap=!snap;break;
     case 89:screenSettings();break;

@@ -1,5 +1,6 @@
 enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE};
 PanelType panel=NONE;
+namespace floating {void open(PanelType);void updatePlayer();bool hasPlayer();}
 int dockWidget=-1;
 constexpr PanelType widgetPanels[]={PLAYER,CALENDAR,MIX,CENTER,INBOX,ENERGY,TRAY,FORECAST,RETICLE};
 static_assert(size(widgetPanels)==size(widgetPins));
@@ -15,7 +16,11 @@ void pickTarget(int);
 void hidePanel(bool switching=false);
 void showPanel(PanelType type,int widget);
 void showPanel(PanelType type){showPanel(type,-1);}
-void openWidget(int index){showPanel(widgetPanels[index],index);}
+void openPrefs(int);
+void openWidget(int index){
+    if(widgetPanels[index]==FORECAST&&opt.location.empty()){openPrefs(6);return;}
+    showPanel(widgetPanels[index],index);
+}
 #include "Desktops.h"
 namespace utility {Str hint(int);}
 #include "PopupExtras.h"
@@ -24,6 +29,7 @@ void openPrefs(int page=0);
 #include "QuickTools.h"
 int choose(const vector<Str>&,Str);
 #include "Recorder.h"
+#include "ColorWheel.h"
 #include "Crosshair.h"
 #include "Utilities.h"
 #include "Start.h"
@@ -61,7 +67,7 @@ void hidePanel(bool switching){
         scale->SetScaleX(ease.Get());scale->SetScaleY(ease.Get());
         fly.visual->SetTransform(scale.Get());
         fly.visual->SetOffsetY(tween(0.f,float(px(opt.dockEdge==ABE_TOP?-7:7)),.105f).Get());
-        check(comp->Commit());folderClosing=SetTimer(pop,95,105,nullptr)!=0;
+        check(comp->Commit());folderClosing=SetTimer(pop,95,UINT(ceil(motion::scaledDuration(105))),nullptr)!=0;
     }
     if(!switching&&!folderClosing)ShowWindow(pop,SW_HIDE);if(collapse)drawBar();
 }
@@ -98,7 +104,7 @@ Button hitBar(int x){for(auto b:buttons)if(x>=b.x&&x<b.x+b.w)return b.id;return 
 void drawBar(){strip.draw(barSide()?barHeight:barWidth,barSide()?barWidth:barHeight,paintBar,barFactor());songStrip.update(false);companion::draw();check(comp->Commit());}
 int chosenDay=0,agendaScroll=0;
 vector<ui::Event> appointments;
-void monthClick(int x,int y){
+void monthClick(int x,int y,bool repaint=true){
     if(y<78){openPrefs(3);return;}
     if(y<123){monthDelta=x<250?0:clamp(monthDelta+(x<296?-1:1),-1200,1200);chosenDay=agendaScroll=0;}
     else if(y>=152&&y<344&&x>=18&&x<326){
@@ -109,7 +115,7 @@ void monthClick(int x,int y){
         int d=1+(y-152)/32*7+(x-18)/44-(now.wDayOfWeek+6)%7;
         now.wDay=d;if(d>0&&SystemTimeToFileTime(&now,&ft)){chosenDay=d;agendaScroll=0;}
     }
-    drawPanel();
+    if(repaint)drawPanel();
 }
 void calendar(Paint& p){
     SYSTEMTIME today,first;GetLocalTime(&today);first=today;
@@ -199,7 +205,7 @@ void folder(Paint& p){
     if(folderApps().empty())p.text(L"Use + to add an app",10,57,324,51,14,dim,true);
     for(int i=0;i<(int)folderApps().size();i++){
         float x=12+80*(i%4),y=53+78*(i/4);
-        float t=motion::enabled&&folderOpened?clamp((float(GetTickCount64()-folderOpened)-i*10.f)/180.f,0.f,1.f):1.f;
+        float t=motion::enabled&&folderOpened?clamp((float(GetTickCount64()-folderOpened)-motion::scaledDuration(i*10.f))/motion::scaledDuration(180.f),0.f,1.f):1.f;
         float lift=shortcutHover[i].display(i==toolHover?1.f:0.f,false,115);
         if(t<1){motion::request();y+=10*(1-t)*(1-t)*(opt.dockEdge==ABE_TOP?-1:1);}
         p.box(x+2,y,76,72,12,white,.105f*lift);
@@ -222,8 +228,9 @@ void folder(Paint& p){
     }
 }
 #include "WeatherPanel.h"
+#include "Floating.h"
 void paintPanel(Paint& p){
-    p.light=plusui::adaptive&&plusui::light[companion::opened]&&(panel==START_APPS||panel==PREFS||panel==CENTER||panel==CALENDAR||panel==MIX);
+    p.light=plusui::isLight(companion::opened)&&(panel==START_APPS||panel==PREFS||panel==CENTER||panel==CALENDAR||panel==MIX||panel==RETICLE||panel==FORECAST||panel==POWER_LIST);
     if(panel==RETICLE){crosshair::paint(p);return;}
     if(panel==FORECAST){forecastPanel(p);return;}
     if(panel==PLAYER){mini::paint(p);return;}
@@ -263,7 +270,7 @@ void renderPanel(bool commit){
         popHeight=h;
         int x=screenW-px(popWidth+8),y=top+barHeightPx()+px(6);
         if(panel==START_APPS){
-            x=(screenW-px(width))/2;y=launcher::originY(h);
+            x=launcher::originX(width);y=launcher::originY(h);
         }else if(panel==PREFS){x=(screenW-px(width))/2;y=max(y,(screenH-px(h))/2);}
         else if(panel==COMMANDS){
             x=menuPoint.x-px(14);

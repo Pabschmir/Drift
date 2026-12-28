@@ -164,14 +164,39 @@ bool route(){
     if(explicitCommand){q.erase(0,1);q.erase(0,q.find_first_not_of(L' '));}
     auto pos=q.find(L' ');Str cmd=q.substr(0,pos),arg=pos==Str::npos?L"":q.substr(pos+1);
     if(explicitCommand&&(q.empty()||pos==Str::npos)){
-        for(Str s:{L"timer 15m",L"shutdown 30m",L"cancel",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
-            if(!lower(s).starts_with(q)||q==lower(s))continue;
+        for(Str s:{L"timer 15m",L"shutdown 30m",L"cancel",L"gamemode",L"notes",L"converter",L"calendar",L"player",L"weather",L"crosshair",L"xhair",L"screenshot",L"ocr",L"translate",L"power",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
+            if(!lower(s).starts_with(q)||q==lower(s)||q==L"translate"||q==L"weather")continue;
             if(!active)begin();
-            add(s,L"Edit command",[s]{set(s);});
+            add(s,L"Edit command",[s]{set(L">"+s);});
         }
         if(active)return true;
     }
-    if(cmd==L"clip"){begin();clips(arg);}
+    if((cmd==L"crosshair"||cmd==L"xhair")&&(arg.empty()||arg==L"setting"||arg==L"settings")){
+        begin();
+        if(!arg.empty())add(L"Crosshair settings",L"Shape, image, color and position",[]{showPanel(RETICLE);});
+        else add(crosshair::active?L"Turn off crosshair":L"Turn on crosshair",L"Use >xhair setting to customize",[]{
+            hidePanel();crosshair::toggle();
+        });
+    }else if(cmd==L"notes"&&arg.size()==1&&arg[0]>=L'1'&&arg[0]<=L'8'){
+        begin();add(L"Note "+arg,L"Open this sticky note",[n=arg[0]-L'1']{hidePanel();utility::pad::open(tiles::Notes,{},n);});
+    }else if(explicitCommand&&(q==L"weather"||q==L"calendar"||q==L"player")){
+        begin();add(q==L"weather"?L"Weather":q==L"calendar"?L"Calendar":L"Media player",L"Open a window · Pin it to keep it on top",[q]{
+            if(q==L"weather"&&opt.location.empty())openPrefs(6);
+            else floating::open(q==L"weather"?FORECAST:q==L"calendar"?CALENDAR:PLAYER);
+        });
+    }else if(q==L"notes"||q==L"converter"||q==L"translate"||q==L"screenshot"||q==L"ocr"){
+        int id=q==L"notes"?tiles::Notes:q==L"converter"?tiles::Convert:q==L"translate"?tiles::Translate:q==L"ocr"?tiles::Ocr:tiles::Shot;
+        begin();add(tiles::names[id],id==tiles::Shot?utility::shotName():id==tiles::Ocr?L"Select text on screen":L"Open a window · Pin it to keep it on top",
+            [id]{utility::perform(id);});
+    }else if(q==L"power"){
+        begin();add(L"Power",L"Lock, sleep, restart or shut down",[]{showPanel(POWER_LIST);});
+    }else if(cmd==L"gamemode"&&arg.empty()){
+        begin();
+        add(plusui::game?L"Gaming mode is on":L"Gaming mode is off",
+            plusui::game?L"Press Enter to turn off gaming mode in Drift":L"Press Enter to reduce background activity in full screen",
+            []{plusui::toggleGame();set(L">gamemode");});
+    }
+    else if(cmd==L"clip"){begin();clips(arg);}
     else if(cmd==L"stash"){
         begin();add(L"Add a file",L"Shift-drop on the dock  ·  Drag files out to copy  ·  This session",[]{
             auto f=chooseFile(L"Add to stash",L"Files\0*.*\0\0");

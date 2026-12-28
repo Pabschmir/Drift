@@ -13,7 +13,9 @@ void refreshChannels(){
 bool matches(const Channel& a){
     if(!a.pid||!a.ctl||track.source.empty())return false;
     auto token=shelfui::mediaToken(track.source);
-    return !token.empty()&&(shelfui::mediaToken(a.name)==token||a.appId==lower(track.source));
+    auto actual=shelfui::mediaToken(a.name);
+    return !token.empty()&&(actual==token||a.appId==lower(track.source)||
+        (!track.sourceName.empty()&&actual==shelfui::mediaToken(track.sourceName)));
 }
 Channel* playerVolume(){
     Channel* result=nullptr;
@@ -47,7 +49,7 @@ struct Dynamics{
     }
 } dynamics;
 ULONGLONG sampled=0;
-bool polling=false;
+bool polling=false,outputMeter=false;
 int hit(int x,int y){
     if(y<46&&x>=296)return 9;
     if(y<46&&x>=252)return 10;
@@ -65,15 +67,22 @@ Str timeLabel(double seconds){
 void tick(){
     auto now=GetTickCount64();
     if(track.source!=meterSource){
-        meterSource=track.source;nextScan=0;dynamics={};envelope=0;
+        meterSource=track.source;outputMeter=false;nextScan=0;dynamics={};envelope=0;
         fill(begin(levels),end(levels),0.f);
     }
     if(now>=nextScan&&held!=11)refreshChannels();
     if(track.playing){
-        float peak=0;
+        float peak=0;bool measured=false;
+        // A browser stream can resume between scans. Trust a fresh peak even if
+        // Windows marked the session inactive when we enumerated it.
         for(auto& a:channels)if(a.meter&&matches(a)){
             float level=0;
-            if(SUCCEEDED(a.meter->GetPeakValue(&level)))peak=max(peak,level);
+            if(SUCCEEDED(a.meter->GetPeakValue(&level))){peak=max(peak,level);measured|=a.live||level>0;}
+        }
+        // The endpoint meter is display-only. Never route volume changes to it.
+        outputMeter=false;
+        if(!measured&&!channels.empty()&&channels.front().meter){
+            outputMeter=SUCCEEDED(channels.front().meter->GetPeakValue(&peak));
         }
         for(int i=0;i<23;i++)levels[i]=levels[i+1];
         float next=dynamics.sample(peak);
@@ -81,7 +90,8 @@ void tick(){
         levels[23]=envelope;
     }
     if(track.playing&&IsWindowVisible(dock))refreshDockMusic();
-    if(panel!=PLAYER)return;
+    if(floating::hasPlayer())floating::updatePlayer();
+    if(panel!=PLAYER&&!floating::hasPlayer())return;
     if(!polling&&now-sampled>=2200){
         sampled=now;
         if(selected){
@@ -90,20 +100,21 @@ void tick(){
                 timeline(t,s);
                 post(to,[s,t]{
                     polling=false;
-                    if(panel!=PLAYER||selected!=s||track.title!=t.title||track.playing!=t.playing||held==7)return;
+                    if((panel!=PLAYER&&!floating::hasPlayer())||selected!=s||track.title!=t.title||track.playing!=t.playing||held==7)return;
                     track.start=t.start;track.duration=t.duration;track.position=t.position;track.stamp=t.stamp;
-                    if(!track.playing)drawPanel();
+                    if(!track.playing&&panel==PLAYER)drawPanel();
                 });
             });
         }
     }
-    if(!track.playing&&!held&&mediaErrorUntil==0){if(now==sampled)drawPanel();return;}
+    if(!track.playing)outputMeter=false;
+    if(!track.playing&&!held&&mediaErrorUntil==0){if(panel==PLAYER&&now==sampled)drawPanel();return;}
     if(mediaErrorUntil&&now>mediaErrorUntil)mediaErrorUntil=0;
-    drawPanel();
+    if(panel==PLAYER)drawPanel();
 }
 void updateMeter(){
     if(test||closing)return;
-    if(track.playing||panel==PLAYER)SetTimer(bar,56,track.playing?(panel==PLAYER?24:45):240,nullptr);
+    if(track.playing||panel==PLAYER||floating::hasPlayer())SetTimer(bar,56,track.playing?(panel==PLAYER?24:45):240,nullptr);
     else KillTimer(bar,56);
 }
 void start(){
@@ -111,7 +122,7 @@ void start(){
     refreshChannels();sampled=GetTickCount64();syncTrack();updateMeter();
 }
 void stop(){
-    held=0;hovered=-1;if(!track.playing)KillTimer(bar,56);else if(!test&&!closing)SetTimer(bar,56,45,nullptr);
+    held=0;hovered=-1;if(floating::hasPlayer()){updateMeter();return;}if(!track.playing)KillTimer(bar,56);else if(!test&&!closing)SetTimer(bar,56,45,nullptr);
 }
 double seekFraction(int x){return clamp((x-21)/302.,0.,1.);}
 void slide(int x){
@@ -127,7 +138,7 @@ void release(bool cancel){
     }
     drawPanel();
 }
-void clickAt(int x,int y){
+void clickAt(int x,int y,HWND owner=pop){
     int id=hit(x,y);
     if(id==9){hidePanel();return;}
     if(id==10){openPrefs(4);return;}
@@ -138,11 +149,11 @@ void clickAt(int x,int y){
         drawPanel();return;
     }
     if((id==7&&track.enabled[7]&&track.duration>0)||(id==11&&volume)){
-        volumeSource=track.source;seekTitle=track.title;seekSource=track.source;held=id;SetCapture(pop);slide(x);return;
+        volumeSource=track.source;seekTitle=track.title;seekSource=track.source;held=id;SetCapture(owner);slide(x);return;
     }
     if(id>=1&&id<=6&&track.enabled[id])syncTrack(id);
 }
-void paint(Paint& p){
+void paint(Paint& p,bool detached=false){
     UINT color=track.tint;
     auto shape=D2D1::RoundedRect(D2D1::RectF(1,1,343,height-1),17,17);
     p.glass(1,1,342,height-2,17,clamp(tint(),.83f,.93f));
@@ -153,17 +164,15 @@ void paint(Paint& p){
         p.dc->FillRoundedRectangle(shape,blend.Get());
 
     p.box(20,2,304,1,0,white,.22f);
-    p.box(15,15,122,122,15,white,.23f,true);
-    p.box(13,189,318,50,25,0x090909,.44f);
-    p.box(13,189,318,50,25,white,.11f,true);
+    p.box(15,15,122,122,15,white,.11f,true);
+    p.box(13,189,318,50,15,white,.045f);
     p.box(17,17,118,118,13,night,.58f);
     if(!paintLogo(p,track.album,17,17,118))p.glyph(0xE8D6,76,76,39,color);
     p.glyph(0xE713,273,27,15,hovered==10?white:dim);
-    p.glyph(0xE711,315,27,13,hovered==9?white:dim);
-    auto name=shelfui::mediaToken(track.source);
-    if(!name.empty())name[0]=towupper(name[0]);
-    p.text(name.empty()?L"Media":compact(name,15),151,14,103,25,12,color,false,true);
-    if(test)p.text(compact(track.title,18),151,44,177,28,17,white,false,true);
+    if(!detached)p.glyph(0xE711,315,27,13,hovered==9?white:dim);
+    auto name=track.youtube?Str(L"YouTube"):sessionName(track.source);
+    p.text(track.source.empty()?L"Media":compact(name,15),151,14,103,25,12,color,false,true);
+    if(test||detached)p.text(compact(track.title,18),151,44,177,28,17,white,false,true);
     p.text(compact(track.artist.empty()?(track.source.empty()?L"Select a source in Settings":track.playing?L"Playing":L"Paused"):track.artist,25),151,73,177,22,13,dim);
     if(mediaErrorUntil>GetTickCount64())p.text(L"Control unavailable",151,101,177,29,12,dim);
     else for(int i=0;i<35;i++){
@@ -192,13 +201,14 @@ void paint(Paint& p){
     for(int n=0;n<5;n++){
         int id=jobs[n],x=centers[n];bool enabled=track.enabled[id];
         bool on=(id==4&&track.shuffle)||(id==5&&track.repeat!=RepeatMode::None);
-        if(id==2)p.box(x-22,192,44,44,22,!enabled?0x66666A:hovered==id?white:color);
+        if(id==2)p.box(x-19,195,38,38,19,!enabled?0x66666A:hovered==id?white:color);
         else if(enabled&&hovered==id)p.box(x-19,195,38,38,19,white,.09f);
         p.glyph(glyphs[id],x,214,id==2?20:id==6?14:17,id==2?night:on?color:enabled?white:0x77777A);
         if(on)p.box(x-2,229,4,4,2,color);
     }
     auto channel=playerVolume();
-    if(!channel){p.glyph(0xE767,31,262,16,dim);p.text(L"App volume unavailable",56,249,255,26,12,dim);return;}
+    if(outputMeter&&channel)p.text(L"Output",266,133,62,16,10,dim,false,false,false,true);
+    if(!channel){p.glyph(0xE767,31,262,16,dim);p.text(outputMeter?L"Output meter · No app volume":L"No audio session",56,249,255,26,12,dim);return;}
     auto& outputLevel=*channel;outputLevel.read();
     float level=motion::playerVolume.display(outputLevel.volume,false,held==11?55:140);
     p.glyph(outputLevel.muted?0xE74F:0xE767,31,262,16,hovered==8?white:dim);

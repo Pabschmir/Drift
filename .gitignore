@@ -18,3 +18,10 @@
 *.pdb
 .vs/
 .vscode/
+
+*.pfx
+*.p12
+*.key
+*.msix
+*.msixbundle
+/Drift-notes-*.txt

@@ -80,16 +80,16 @@ void brightnessPaint(Paint& p,int y,int h){
     p.text(value>=0?to_wstring(value)+L"%":lightBusy?L"…":L"N/A",277,y,46,h,12,dim,true);
 }
 void modes(Paint& p,int power){
-    p.text(L"Power",19,power-33,68,30,13,white,false,true);
+    p.text(L"Power",19,power-29,68,30,13,white,false,true);
     Str status=!powerStatus.empty()?powerStatus:!controlHint.empty()?controlHint:
         battery.mode<0?L"Mode unavailable":battery.plugged?L"Plugged in":L"On battery";
-    p.text(compact(status,35),86,power-33,239,30,12,dim,false,false,false,true);
-    p.box(16,power,312,40,12,0x09090B,.55f);
+    p.text(compact(status,35),86,power-29,239,30,12,dim,false,false,false,true);
+    p.box(16,power,312,36,10,white,.055f);
     const wchar_t* labels[]={L"Power saving",L"Balanced",L"Performance"};
     for(int i=0;i<3;i++){
         int x=19+102*i;bool selected=battery.mode==i;
-        if(!i&&battery.mode>=0)p.box(motion::powerMode.display(19+102*battery.mode),power+3,102,34,9,white,.18f);
-        p.text(labels[i],x,power+3,102,34,12,selected?white:dim,true,selected);
+        if(!i&&battery.mode>=0)p.box(motion::powerMode.display(19+102*battery.mode),power+3,102,30,8,accent,.18f);
+        p.text(labels[i],x,power+3,102,30,12,selected?white:dim,true,selected);
     }
 
 }
@@ -107,7 +107,7 @@ Str metric(int id,int width){
 void tile(Paint& p,Box b){
     auto [id,x,y,w,h]=b;int cy=y+h/2;
     if(id==Brightness){brightnessPaint(p,y,h);return;}
-    if(id==Mode){modes(p,y+33);return;}
+    if(id==Mode){modes(p,y+29);return;}
     float glow=.075f*motion::hover(id,x,y,w,h);
     if(id==Net||id==Blue){
         bool bt=id==Blue,wlan=wifi!=0&&!networks.current.empty(),linked=bluetooth!=0&&!connectedBluetooth.empty();
@@ -117,9 +117,9 @@ void tile(Paint& p,Box b){
         Str detail=bt?(linked?connectedBluetooth:radioLabel(bluetooth)):
             offline?(linkState==LinkState::Local?L"No internet":L"Offline"):
             wired?(linkState==LinkState::Checking?L"Checking…":L"Connected"):wlan?networks.current:radioLabel(wifi);
-        p.box(x,y,w,h,13,white,(on?.139f:.083f)+glow);
-        p.box(x+11,cy-15,30,30,15,white,on?.92f:.075f);
-        p.glyph(bt?0xE702:offline?0xE774:wired?0xE839:0xE701,x+26,cy,16,on?night:dim);
+        p.box(x,y,w,h,11,on?accent:white,(on?.105f:.046f)+glow);
+        p.box(x+12,cy-13,26,26,13,on?accent:white,on?.94f:.075f);
+        p.glyph(bt?0xE702:offline?0xE774:wired?0xE839:0xE701,x+25,cy,14,on?night:dim);
         if(!bt&&offline)p.box(x+30,cy+5,9,9,4.5,0xFF785E);
         p.text(title,x+49,cy-21,w-54,22,13,white,false,true);
         p.text(compact(detail,w==152?15:40),x+49,cy,w-54,21,11.5f,dim);return;
@@ -134,9 +134,8 @@ void tile(Paint& p,Box b){
     bool small=w<100;
     int cx=x+(small?w/2:25),iy=cy;
     bool lit=utility::lit(id);
-    auto color=id==Eject&&!ejectItem.eject?0x939397:lit?utility::mint:white;
-    p.box(x,y,w,h,14,lit?utility::mint:white,(lit?.18f:.095f)+glow);
-    p.box(x+.5f,y+.5f,w-1,h-1,14,white,.07f,true);
+    auto color=id==Eject&&!ejectItem.eject?0x939397:lit?accent:white;
+    p.box(x,y,w,h,10,lit?accent:white,(lit?.17f:.058f)+glow);
     if(id>=Cpu&&id<=Gpu){
         auto value=metric(id,w);
         utility::meter(p,id,small?cx:x+31,small?cy-10:cy,h<60?14:19,false);
@@ -153,9 +152,9 @@ void tile(Paint& p,Box b){
     }else if(id==Record){
         if(recorder::active)recorder::indicator(p,cx,iy);
         else{p.box(cx-9,iy-9,18,18,9,white,.9f,true);p.box(cx-6,iy-6,12,12,6,0xFF5865);}
-    }else if(id==Picker)p.glyph(0xEF3C,cx,iy,19,color);
-    else if(id==Reticle)p.aimMark(cx,cy,21,color);
-    else p.glyph(utility::glyph(id),cx,cy,19,color);
+    }else if(id==Picker)p.glyph(0xEF3C,cx,iy,16,color);
+    else if(id==Reticle)p.aimMark(cx,cy,18,color);
+    else p.glyph(utility::glyph(id),cx,cy,16,color);
     if(!small)p.text(names[id],x+44,cy-12,w-46,24,13,color,false,true);
 }
 void toggleGallery(){
@@ -362,7 +361,7 @@ void centerClick(int x,int y){
             break;
         case Mode:{
             int row=center::localY(y)-center::grid().top(Mode);
-            if(x>=19&&x<325&&row>=36&&row<70){powerInfo((x-19)/102);drawPanel();drawBar();}
+            if(x>=19&&x<325&&row>=29&&row<65){powerInfo((x-19)/102);drawPanel();drawBar();}
             break;
         }
         case Brightness:

@@ -23,7 +23,7 @@ int choose(const vector<Str>& options,Str current){
         int hot=-1;
         auto paint=[&]{
             surface.draw(w,h,[&](Paint& p){
-                p.light=plusui::adaptive&&plusui::light[(mi.dwFlags&MONITORINFOF_PRIMARY)?0:1];
+                p.light=plusui::isLight(!(mi.dwFlags&MONITORINFOF_PRIMARY));
                 p.glass(1,1,w-2,h-2,15,.97f);
                 for(int i=first;i<first+shown;i++){
                     auto& s=values[i];int y=8+32*(i-first);

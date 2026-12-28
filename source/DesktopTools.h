@@ -135,7 +135,7 @@ void sampleGlass(){
             }
             result[r.left!=0||r.top!=0]=luma>=156;
         }
-        post(to,[result]{if(!closing&&adaptive){light[0]=result[0];light[1]=result[1];drawBar();rebuild(true);drawPanel();}});
+        post(to,[result]{if(!closing&&adaptive&&(light[0]!=result[0]||light[1]!=result[1])){light[0]=result[0];light[1]=result[1];drawBar();rebuild(true);drawPanel();}});
     });
 }
 void cycleAudio(){

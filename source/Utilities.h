@@ -122,198 +122,7 @@ Str hint(int id){
     return names[id];
 }
 
-// Single lightweight utility window. Notes are local and never sent to other tools.
-namespace pad {
-HWND win=nullptr,input=nullptr,action=nullptr,status=nullptr,category=nullptr,fromBtn=nullptr,toBtn=nullptr;
-HBRUSH bg=nullptr,field=nullptr;HFONT font=nullptr;
-int mode=0,kind=0,a=0,b=1,lang=0;
-Str result;
-map<Str,double> rates;
-Str rateDate;
-bool loading=false,dirty=false;
-ULONGLONG fetched=0;
-const vector<Str> categories{L"Length",L"Mass",L"Temperature",L"Speed",L"Volume",L"Area",L"Currency"};
-const vector<Str> langs{L"English",L"Indonesian",L"Japanese",L"Korean",L"Chinese",L"Spanish",L"French",L"German",L"Portuguese",L"Thai",L"Vietnamese",L"Italian",L"Arabic"};
-const wchar_t* codes[]={L"en",L"id",L"ja",L"ko",L"zh-CN",L"es",L"fr",L"de",L"pt",L"th",L"vi",L"it",L"ar"};
-Str notePath(){return (fs::path(settings).parent_path()/L"Drift-notes.txt").wstring();}
-Str read(){
-    Str s(GetWindowTextLengthW(input)+1,0);s.resize(GetWindowTextW(input,s.data(),int(s.size())));return s;
-}
-void info(Str text){SetWindowTextW(status,text.c_str());}
-bool save(){
-    if(!dirty||mode!=Notes)return true;
-    bool ok=recorder::saveFile(notePath(),winrt::to_string(winrt::hstring(read())),true);
-    dirty=!ok;info(ok?L"Saved locally":L"Could not save · Copy your text");return ok;
-}
-void compute(){
-    if(!win||mode!=Convert)return;
-    const auto& u=units::groups[kind];
-    SetWindowTextW(category,categories[kind].c_str());SetWindowTextW(fromBtn,u[a].name);SetWindowTextW(toBtn,u[b].name);
-    result.clear();auto s=read();replace(s.begin(),s.end(),L',',L'.');
-    wchar_t* end=nullptr;double n=wcstod(s.c_str(),&end);
-    if(end==s.c_str()||*end||!isfinite(n)){info(L"Enter a number");return;}
-    if(kind==6){
-        if(!rates.contains(u[a].name)||!rates.contains(u[b].name)){
-            info(loading?L"Getting reference rates…":L"No rate · Retry Currency");return;
-        }
-        n=n/rates[u[a].name]*rates[u[b].name];
-    }else n=units::convert(n,u[a],u[b]);
-    if(!isfinite(n)){info(L"Value out of range");return;}
-    wchar_t buf[360]{};swprintf_s(buf,kind==6?L"%.2f":L"%.10g",abs(n)<1e-12?0.:n);
-    result=buf;info(result+L" "+u[b].name);
-    SetWindowTextW(GetDlgItem(win,18),kind==6?(L"Frankfurter · Reference rates  "+rateDate).c_str():L"Use a decimal point or comma");
-}
-void fetchRates(){
-    if(loading||(fetched&&GetTickCount64()-fetched<3600000))return;
-    loading=true;
-    background([to=bar]{
-        map<Str,double> data;Str date;
-        try{
-            Str query=L"/v2/rates?base=USD&quotes=";
-            for(auto unit:units::groups.back())if(Str(unit.name)!=L"USD"){if(query.back()!=L'=')query+=L",";query+=unit.name;}
-            auto rows=winrt::Windows::Data::Json::JsonArray::Parse(utf16(getJsonBytes(L"api.frankfurter.dev",query)));
-            for(auto value:rows){
-                auto row=value.GetObject();double r=row.GetNamedNumber(L"rate");
-                if(r<=0||!isfinite(r)||row.GetNamedString(L"base")!=L"USD")continue;
-                data[row.GetNamedString(L"quote").c_str()]=r;
-                Str day=row.GetNamedString(L"date").c_str();if(date.empty()||day<date)date=day;
-            }
-        }catch(...){data.clear();}
-        post(to,[data,date]{
-            loading=false;if(!data.empty()){rates=data;rates[L"USD"]=1;rateDate=date;fetched=GetTickCount64();}
-            if(win&&mode==Convert&&kind==6)compute();
-        });
-    });
-}
-int menu(HWND button,const vector<Str>& values,int selected){
-    int k=::choose(values,selected>=0&&selected<int(values.size())?values[selected]:Str{});return k<0?selected:k;
-}
-void command(int id){
-    if(id==2){SendMessageW(win,WM_CLOSE,0,0);return;}
-    if(id==10){
-        if(mode==Notes){dirty=true;SetTimer(win,1,400,nullptr);}
-        if(mode==Convert)compute();
-        return;
-    }
-    if(id==11){
-        if(mode==Translate){lang=menu(category,langs,lang);SetWindowTextW(category,langs[lang].c_str());return;}
-        int next=menu(category,categories,kind);if(next!=kind){kind=next;a=0;b=1;}
-        if(kind==6)fetchRates();compute();return;
-    }
-    if(id==12||id==14){
-        vector<Str> labels;for(auto item:units::groups[kind])labels.push_back(item.name);
-        auto& index=id==12?a:b;index=menu(GetDlgItem(win,id),labels,index);compute();return;
-    }
-    if(id==13){swap(a,b);compute();return;}
-    if(id!=15)return;
-    auto text=mode==Convert?result:read();if(text.empty())return;
-    if(mode==Translate){
-        Str url=Str(L"https://translate.google.com/?sl=auto&tl=")+codes[lang]+L"&op=translate&text=";
-        for(unsigned char c:winrt::to_string(winrt::hstring(text))){
-            if(isalnum(c)||c=='-'||c=='.')url+=wchar_t(c);
-            else{wchar_t hex[5]{};swprintf_s(hex,L"%%%02X",unsigned(c));url+=hex;}
-        }
-        if(url.size()>1980){info(L"Shorten the text to open it in your browser.");return;}
-        run(url);return;
-    }
-    if(picker::copy(text)){SetWindowTextW(action,L"Copied");SetTimer(win,2,1000,nullptr);}
-}
-
-LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
-    if(m==WM_CLOSE){
-        if(!save()&&MessageBoxW(w,L"Your note could not be saved. Close and discard these edits?",L"Drift",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return 0;
-        DestroyWindow(w);return 0;
-    }
-    if(m==WM_DESTROY){win=nullptr;input=nullptr;dirty=false;return 0;}
-    if(m==WM_TIMER){
-        KillTimer(w,wp);
-        if(wp==1)save();else SetWindowTextW(action,L"Copy");
-        return 0;
-    }
-    if(m==WM_COMMAND&&input){
-        if(HIWORD(wp)==EN_CHANGE||HIWORD(wp)==BN_CLICKED)command(LOWORD(wp));return 0;
-    }
-    if(m==WM_CTLCOLORSTATIC||m==WM_CTLCOLOREDIT){
-        bool edit=m==WM_CTLCOLOREDIT;
-        SetBkColor((HDC)wp,edit?RGB(46,47,51):RGB(27,28,31));
-        SetTextColor((HDC)wp,(HWND)lp==status&&mode==Convert?RGB(117,225,200):RGB(230,231,236));
-        return (LRESULT)(edit?field:bg);
-    }
-    if(m==WM_DRAWITEM){
-        auto& d=*(DRAWITEMSTRUCT*)lp;
-        int old=SaveDC(d.hDC);bool primary=d.CtlID==15;
-        FillRect(d.hDC,&d.rcItem,bg);
-        SelectObject(d.hDC,GetStockObject(NULL_PEN));SelectObject(d.hDC,GetStockObject(DC_BRUSH));
-        SetDCBrushColor(d.hDC,(d.itemState&ODS_SELECTED)?RGB(126,160,159):primary?RGB(200,244,232):RGB(52,54,59));
-        RoundRect(d.hDC,0,0,d.rcItem.right,d.rcItem.bottom,px(17),px(17));
-        SelectObject(d.hDC,font);SetBkMode(d.hDC,TRANSPARENT);SetTextColor(d.hDC,primary?RGB(19,36,37):RGB(240,241,243));
-        wchar_t title[80]{};GetWindowTextW(d.hwndItem,title,80);
-        DrawTextW(d.hDC,title,-1,&d.rcItem,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-        RestoreDC(d.hDC,old);return TRUE;
-    }
-    if(m==WM_LBUTTONDOWN){SendMessageW(w,WM_NCLBUTTONDOWN,HTCAPTION,0);return 0;}
-    if(m==WM_KEYDOWN&&wp==VK_ESCAPE){SendMessageW(w,WM_CLOSE,0,0);return 0;}
-    return DefWindowProcW(w,m,wp,lp);
-}
-void open(int tool,Str value={}){
-    if(win&&mode==tool&&tool!=Ocr){ShowWindow(win,SW_RESTORE);SetForegroundWindow(win);SetFocus(input);return;}
-    if(win){SendMessageW(win,WM_CLOSE,0,0);if(win)return;}
-    mode=tool;bool convert=mode==Convert,translate=mode==Translate;
-    auto inst=GetModuleHandle(nullptr);
-    if(!font){
-        font=CreateFontW(-px(14),0,0,0,FW_MEDIUM,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-        bg=CreateSolidBrush(RGB(27,28,31));field=CreateSolidBrush(RGB(46,47,51));
-        WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.lpszClassName=L"Drift.QuickPad";wc.hInstance=inst;
-        wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=bg;RegisterClassW(&wc);
-    }
-    if(tool==Notes)value=utf16(localBytes(notePath(),1024*1024));
-    if(convert)value=L"1";
-    POINT pt{};GetCursorPos(&pt);MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST),&mi);
-    auto r=mi.rcWork;int h=convert?246:translate?320:282;
-    int x=clamp(int(pt.x)-px(184),int(r.left)+8,max(int(r.left)+8,int(r.right)-px(368)-8));
-    int y=clamp(int(pt.y)+px(16),int(r.top)+8,max(int(r.top)+8,int(r.bottom)-px(h)-8));
-    win=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST,L"Drift.QuickPad",names[mode],WS_POPUP|WS_CLIPCHILDREN,
-        x,y,px(368),px(h),nullptr,nullptr,inst,nullptr);
-    if(!win)return;
-    SetWindowRgn(win,CreateRoundRectRgn(0,0,px(368)+1,px(h)+1,px(30),px(30)),FALSE);
-    auto add=[&](PCWSTR type,int id,PCWSTR text,int left,int top,int width,int height,DWORD style=0){
-        HWND ctl=CreateWindowExW(0,type,text,WS_CHILD|WS_VISIBLE|style,px(left),px(top),px(width),px(height),win,(HMENU)(INT_PTR)id,inst,nullptr);
-        SendMessageW(ctl,WM_SETFONT,(WPARAM)font,TRUE);return ctl;
-    };
-    auto button=[&](int id,PCWSTR text,int left,int top,int width){
-        return add(L"BUTTON",id,text,left,top,width,33,BS_OWNERDRAW|WS_TABSTOP);
-    };
-    add(L"STATIC",16,names[mode],18,10,140,33,SS_CENTERIMAGE|SS_NOTIFY);button(2,L"×",316,10,36);
-    input=add(L"EDIT",10,value.c_str(),16,55,336,convert?36:160,WS_TABSTOP|(convert?ES_AUTOHSCROLL:ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL));
-    SendMessageW(input,EM_SETLIMITTEXT,convert?28:180000,0);
-    if(!convert){RECT area{px(9),px(7),px(308),px(155)};SendMessageW(input,EM_SETRECT,0,(LPARAM)&area);}
-    else SendMessageW(input,EM_SETMARGINS,EC_LEFTMARGIN,px(9));
-    if(convert||translate)category=button(11,translate?langs[lang].c_str():categories[kind].c_str(),161,10,145);
-    if(convert){
-        fromBtn=button(12,L"",16,105,131);button(13,L"⇄",155,105,58);toBtn=button(14,L"",221,105,131);
-        add(L"STATIC",18,L"Use a decimal point or comma",17,196,334,30,SS_CENTERIMAGE);
-    }
-    status=add(L"STATIC",17,convert?L"":translate?L"Opens this text in Google Translate":mode==Ocr?L"Recognized on this PC":L"Saved locally",17,translate?219:h-90+(convert?0:40),convert?230:translate?330:220,33,SS_CENTERIMAGE|SS_NOPREFIX);
-    action=button(15,translate?L"Open Google Translate":L"Copy",translate?16:253,convert?156:h-51,translate?336:99);
-    if(convert){if(kind==6)fetchRates();compute();SendMessageW(input,EM_SETSEL,0,-1);}
-    dirty=false;if(test)return;
-    ShowWindow(win,SW_SHOW);SetForegroundWindow(win);SetFocus(input);
-}
-}
-
-bool padKey(MSG m){
-    if(!pad::win||m.message!=WM_KEYDOWN||!IsChild(pad::win,m.hwnd))return false;
-    if(m.wParam==VK_ESCAPE){SendMessageW(pad::win,WM_CLOSE,0,0);return true;}
-    if(m.wParam==VK_TAB){
-        SetFocus(GetNextDlgTabItem(pad::win,m.hwnd,GetKeyState(VK_SHIFT)<0));return true;
-    }
-    if(m.hwnd==pad::input&&m.wParam=='A'&&GetKeyState(VK_CONTROL)<0){
-        SendMessageW(pad::input,EM_SETSEL,0,-1);return true;
-    }
-    if(m.wParam==VK_RETURN&&m.hwnd!=pad::input){SendMessageW(m.hwnd,BM_CLICK,0,0);return true;}
-    return false;
-}
-
+#include "QuickPads.h"
 namespace scan {
 bool pin=false;
 POINT start{},last{};bool dragging=false;
@@ -435,13 +244,54 @@ void begin(bool sticky=false){
     ShowWindow(w,SW_SHOW);SetForegroundWindow(w);SetFocus(w);
 }
 }
+// Keep executable choices local to this PC, outside layout presets.
+Str captureApp;
+void loadCapture(){
+    wchar_t file[4096]{};
+    GetPrivateProfileStringW(L"LocalTools",L"Screenshot",L"",file,4096,settings.c_str());
+    captureApp=file;
+}
+bool isShareX(const Str& file){return !_wcsicmp(PathFindFileNameW(file.c_str()),L"ShareX.exe");}
+Str shotName(){
+    return captureApp.empty()?L"Snipping Tool":isShareX(captureApp)?L"ShareX · Region":label(captureApp);
+}
+void chooseScreenshot(){
+    int i=::choose({L"Snipping Tool",L"ShareX · Region",L"Choose app…"},shotName());
+    if(i<0)return;
+    Str file;
+    if(i==1){
+        if(isShareX(captureApp)&&PathFileExistsW(captureApp.c_str()))return;
+        for(auto folder:{L"ProgramFiles",L"LOCALAPPDATA",L"ProgramFiles(x86)"}){
+            wchar_t dir[4096]{};
+            if(!GetEnvironmentVariableW(folder,dir,4096))continue;
+            for(auto suffix:{L"\\ShareX\\ShareX.exe",L"\\Programs\\ShareX\\ShareX.exe"})
+                if(PathFileExistsW((Str(dir)+suffix).c_str()))file=Str(dir)+suffix;
+        }
+    }
+    if(i&&file.empty()){
+        file=chooseFile(i==1?L"Locate ShareX.exe":L"Choose a screenshot app",L"Applications\0*.exe\0\0");
+        if(file.empty())return;
+        if(!lower(file).ends_with(L".exe")||PathIsUNCW(file.c_str())||(i==1&&!isShareX(file))){
+            tell(L"Choose a local application executable.");return;
+        }
+    }
+    captureApp=file;
+    WritePrivateProfileStringW(L"LocalTools",L"Screenshot",file.c_str(),settings.c_str());
+}
+void screenshot(){
+    if(test)return;
+    if(captureApp.empty()){run(L"ms-screenclip:");return;}
+    if(!lower(captureApp).ends_with(L".exe")||PathIsUNCW(captureApp.c_str())||!PathFileExistsW(captureApp.c_str())||
+       (INT_PTR)ShellExecuteW(nullptr,L"open",captureApp.c_str(),isShareX(captureApp)?L"-RectangleRegion":nullptr,nullptr,SW_SHOWNORMAL)<=32)
+        tell(L"Could not start the screenshot app. Choose another in Quick tools.");
+}
 void perform(int id){
     if(test)return;
     if(id==Reticle){showPanel(RETICLE);return;}
     if(id>=Cpu&&id<=Gpu){openPrefs(7);return;}
     HWND target=titleWindow;hidePanel();
     switch(id){
-    case Shot:run(L"ms-screenclip:");break;
+    case Shot:screenshot();break;
     case Ocr:scan::begin();break;
     case Notes:case Convert:case Translate:pad::open(id);break;
     case Shazam:run(L"https://www.shazam.com/");break;

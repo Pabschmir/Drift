@@ -324,6 +324,7 @@ bool bindStartKey(bool on){
 }
 void stop(){
     center::saveNow();
+    floating::closeAll();
     if(crosshair::overlay){DestroyWindow(crosshair::overlay);crosshair::overlay=nullptr;}
     bindStartKey(false);launcher::resultsView::shutdown();
     popupClip.reset();popupFrost.destroy();glass::rounded.reset();dockFrost.destroy();barFrost.destroy();
@@ -403,7 +404,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             if(msg==WM_KEYDOWN||msg==WM_CHAR||msg==WM_MOUSEWHEEL||msg==WM_RBUTTONUP)return 0;
         }
         if(msg==WM_RBUTTONUP){launcher::context(x,bodyY);return 0;}
-        if(msg==WM_KEYDOWN){launcher::key(WORD(wp));return 0;}
+        if(msg==WM_KEYDOWN){
+            if(wp!=VK_RETURN||!(lp&(1LL<<30)))launcher::key(WORD(wp));
+            return 0;
+        }
         if(msg==WM_CHAR){launcher::character(wchar_t(wp));return 0;}
         if(msg==WM_MOUSEWHEEL){launcher::wheel(GET_WHEEL_DELTA_WPARAM(wp)>0?1:-1);return 0;}
         if(msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE){
@@ -600,7 +604,21 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             motion::pointer={x,y};motion::request();
         }
         if(w==pop&&panel==PLAYER){int id=mini::hit(x,y);if(mini::hovered!=id){mini::hovered=id;drawPanel();}}
-        if(w==pop&&panel==PREFS){int i=x>=201&&y>=82?(y-82)/44:-1;if(settingsHover!=i){settingsHover=i;drawPanel();}}
+        if(w==pop&&panel==PREFS){
+            auto old=motion::pointer;
+            motion::pointer={x,y};
+            int i=settingsRowAt(x,y);
+            auto area=[](int x,int y){
+                if(x<181)return x>=10&&x<171?navAt(y):-1;
+                if(x>=570)return 20;
+                if(x>=pillLeft&&x<pillLeft+3*pillStep&&abs((y-rowTop)%rowPitch-20)<15)
+                    return 21+(x-pillLeft)/pillStep;
+                return -1;
+            };
+            if(settingsHover!=i||area(x,y)!=area(old.x,old.y)){
+                settingsHover=i;motion::request();
+            }
+        }
         if(w==pop&&panel==COMMANDS&&commandHot!=commandAt(y)){commandHot=commandAt(y);drawPanel();}
         if(w==pop&&lightDraft>=0)lightAt(x);
         if(w==bar&&hitBar(x)!=hot){hideTip();hot=hitBar(x);drawBar();if((hot>=UTILITY0&&hot<BADGE0)||hot==NETWORKBUTTON||hot==RADIOBUTTON||hot==CLIMATE||hot==POWER||hot==STOPRECORD||hot==TASKVIEW||hot==EJECTDEV||hot==ARROW||hot>=PIN0)SetTimer(bar,16,320,nullptr);}
@@ -669,10 +687,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(wp==60&&w==bar){
             KillTimer(bar,60);
             bool strip=exchange(motion::barFrame,false),popup=exchange(motion::panelFrame,false);
-            if(strip)drawBar();
             if(popup&&panel==PREFS&&activeSlider==4){
-                syncGlass();shelf.draw(shelfWidth,78,shelfBackground,dockFactor());drawBar();
+                syncGlass();shelf.draw(shelfWidth,78,shelfBackground,dockFactor());strip=true;
             }
+            if(strip)drawBar();
             if(popup&&panel!=NONE)drawPanel();
             return 0;
         }
@@ -681,8 +699,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(w==bar&&plusui::game&&fullscreen&&(wp==44||wp==54||wp==57||wp==56||wp==45||wp==48))return 0;
         if(wp==59){
             utility::pulse();if(plusui::game&&fullscreen)return 0;
-            if(desktops::refresh())drawBar();
-            if(opt.seconds&&opt.widgets.zone[ui::Clock])drawBar();
+            if(desktops::refresh()||(opt.seconds&&opt.widgets.zone[ui::Clock]))drawBar();
             else if(companion::display&&opt.secondSeconds&&opt.secondWidgets.zone[ui::Clock]){companion::draw();check(comp->Commit());}
         }
         if(wp==56&&w==bar)mini::tick();
@@ -764,7 +781,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     }
     if(!test){once=CreateMutexW(nullptr,FALSE,L"Local\\Drift-Desktop-01");if(GetLastError()==ERROR_ALREADY_EXISTS)return 0;}
     try{
-        initGraphics();loadLayout();if(!test)plusui::settingsIO(false);if(!test)startArt=readStartArt(opt.startImage);motion::preferences();desktops::refresh();
+        initGraphics();loadLayout();if(!test)plusui::settingsIO(false);if(!test){startArt=readStartArt(opt.startImage);crosshair::load();utility::loadCapture();}motion::preferences();desktops::refresh();
         WNDCLASS wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=cls;
         wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.style=CS_DBLCLKS;

@@ -1,4 +1,5 @@
 namespace motion {
+float scaledDuration(float duration){return duration*100.f/plusui::speed;}
 bool enabled=true,barFrame=false,panelFrame=false;
 void preferences(){
     BOOL on=TRUE;
@@ -15,8 +16,8 @@ void request(bool strip=false){
 struct Value {
     float from=0,target=0;ULONGLONG stamp=0;
     float display(float next,bool strip=false,float duration=145){
-        if(test||!enabled)return next;
-        duration*=100.f/plusui::speed;
+        if(test||!enabled){from=target=next;stamp=0;return next;}
+        duration=scaledDuration(duration);
         auto now=GetTickCount64();
         if(!stamp){stamp=now;from=target=next;}
         float t=max(0.f,1-(now-stamp)/duration);
@@ -41,8 +42,9 @@ void touch(int x,int y){
     touchX=x;touchY=y;touched=GetTickCount64();request();
 }
 void ripple(Paint& p){
-    float t=(GetTickCount64()-touched)/235.f;
-    if(!touched||t>=1)return;
+    if(!enabled||!touched)return;
+    float t=(GetTickCount64()-touched)/scaledDuration(235.f);
+    if(t>=1){touched=0;return;}
     float r=6+16*(1-(1-t)*(1-t));
     p.box(touchX-r,touchY-r,2*r,2*r,r,white,.15f*(1-t));request();
 }

@@ -1,9 +1,9 @@
 // Hidden smoke test. Render a separate contact sheet using sample mixer values.
 // Only Drift's own surfaces are drawn. No desktop capture, launches or volume changes.
-void contactSheet(bool widgets=false,bool settingsPreview=false){
+void contactSheet(bool widgets=false,bool settingsPreview=false,int samplePage=1){
     Ptr<ID2D1DeviceContext> dc;check(d2->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&dc));
     Ptr<ID2D1Bitmap1> surface,readback;
-    UINT w=settingsPreview?690:widgets?2330:1120,h=settingsPreview?774:widgets?1610:656;
+    UINT w=samplePage==17?1136:samplePage==16?1104:settingsPreview?690:widgets?2330:1120,h=samplePage==17?347:samplePage==16?536:settingsPreview?774:widgets?1610:656;
     auto format=D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
     auto desc=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,format);
     check(dc->CreateBitmap(D2D1::SizeU(w,h),nullptr,0,&desc,&surface));
@@ -52,14 +52,66 @@ void contactSheet(bool widgets=false,bool settingsPreview=false){
     audio[0].levelNow=.47f;audio[1].levelNow=.39f;audio[2].levelNow=.21f;
     audio[1].art=alerts[2].logo;audio[2].art=alerts[0].logo;audio[3].art=alerts[1].logo;
     expanded=0;deviceScroll=0;audioStart=0;
-    if(settingsPreview){
+    if(samplePage==17){
+        dc->Clear(D2D1::ColorF(0x38404b));
+        auto showPad=[&](HWND win,int x,int y){
+            RECT r{};GetClientRect(win,&r);
+            BITMAPINFO bi{};auto& b=bi.bmiHeader;b.biSize=sizeof(b);b.biWidth=r.right;b.biHeight=-r.bottom;b.biPlanes=1;b.biBitCount=32;
+            HDC mem=CreateCompatibleDC(nullptr);void* bytes=nullptr;
+            auto bmp=CreateDIBSection(mem,&bi,DIB_RGB_COLORS,&bytes,nullptr,0);
+            if(!bmp)throw E_FAIL;
+            auto old=SelectObject(mem,bmp);
+            SendMessageW(win,WM_PRINT,(WPARAM)mem,PRF_CLIENT|PRF_CHILDREN|PRF_ERASEBKGND);GdiFlush();
+            // Single-line Win32 edits can skip WM_PRINT while their parent is hidden.
+            if(win==utility::pad::converter.win){
+                auto edit=GetDlgItem(win,10);
+                RECT bounds{};GetWindowRect(edit,&bounds);MapWindowPoints(nullptr,win,(POINT*)&bounds,2);
+                int state=SaveDC(mem);auto& pad=utility::pad::converter;
+                SelectObject(mem,(HFONT)SendMessageW(edit,WM_GETFONT,0,0));
+                FillRect(mem,&bounds,pad.field);SetBkMode(mem,TRANSPARENT);SetTextColor(mem,pad.ink);
+                DrawTextW(mem,pad.read().c_str(),-1,&bounds,DT_SINGLELINE|DT_NOPREFIX);RestoreDC(mem,state);
+                GdiFlush();
+            }
+            auto region=CreateRectRgn(0,0,1,1);GetWindowRgn(win,region);
+            auto pixels=(UINT*)bytes;
+            for(int j=0;j<r.bottom;j++)for(int i=0;i<r.right;i++,pixels++)*pixels=PtInRegion(region,i,j)?(*pixels|0xff000000):0;
+            Ptr<ID2D1Bitmap1> bitmap;
+            auto hr=dc->CreateBitmap(D2D1::SizeU(r.right,r.bottom),bytes,r.right*4,D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,format),&bitmap);
+            SelectObject(mem,old);DeleteObject(bmp);DeleteObject(region);DeleteDC(mem);check(hr);
+            dc->DrawBitmap(bitmap.Get(),D2D1::RectF(x,y,x+r.right/dpi,y+r.bottom/dpi),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            DestroyWindow(win);
+        };
+        using namespace utility::pad;
+        open(tiles::Notes,L"Weekend plans\r\n\r\nPick up the bikes at 9\r\nMeet Ana at the coffee shop");
+        notes[0].pin();showPad(notes[0].win,16,20);
+        open(tiles::Convert);SetWindowTextW(converter.input,L"12.5");showPad(converter.win,400,20);
+        at(782,20);track.source=L"F0DC299D809B9700";track.youtube=true;track.duration=265;track.position=78;
+        for(int i=0;i<24;++i)mini::levels[i]=.42f+.34f*sinf(i*1.4f);
+        for(auto& enabled:track.enabled)enabled=true;
+        mini::outputMeter=true;mini::paint(p);mini::outputMeter=false;
+    }else if(samplePage==16){
+        dc->Clear(D2D1::ColorF(0x38404b));p.light=false;
+        auto saved=opt;
+        opt.center=tiles::Config{};
+        for(int k:{tiles::Clip,tiles::Shot,tiles::Notes,tiles::Reticle,tiles::Convert})opt.center.order.push_back(k);
+        center::reset();at(16,20);panel=CENTER;popHeight=extraHeight();paintPanel(p);
+        opt.aimStyle=5;opt.aim={16,3,2,95,0,0};opt.aimDot=true;opt.aimColor=2;
+        at(380,20);crosshair::paint(p);
+        at(761,20);wheel::draw(p,wheel::HSV(0x63DAF8));
+        at(739,337);track.source=L"F0DC299D809B9700";paintDockWeather(p);
+        at(857,337);paintDockMusic(p);
+        at(731,426);dc->SetTransform(D2D1::Matrix3x2F(.89f,0,0,.89f,731,426));weatherSummary(p);opt=saved;
+    }else if(settingsPreview){
         dc->Clear(D2D1::ColorF(0x414143));
         int originalHeight=screenH;screenH=px(1050);
         auto saved=opt.widgets;
         opt.widgets=ui::Layout{};
         opt.widgets.zone[ui::Monitor]=1;
         opt.widgets.zone[ui::World]=2;
-        page=1;pageScroll=0;at(16,16);settingsUI(p);
+        page=samplePage;pageScroll=0;at(16,16);
+        int originalColor=appearance::color;
+        if(page==15){appearance::color=1;p.light=true;}
+        settingsUI(p);appearance::color=originalColor;
         opt.widgets=saved;screenH=originalHeight;
     }else if(widgets){
         desktopArea={0,0,px(1200),px(1000)};bottom=px(1000);top=0;
@@ -150,7 +202,7 @@ void contactSheet(bool widgets=false,bool settingsPreview=false){
     check(readback->CopyFromBitmap(nullptr,surface.Get(),nullptr));
     D2D1_MAPPED_RECT map{};check(readback->Map(D2D1_MAP_OPTIONS_READ,&map));
     Ptr<IWICStream> file;Ptr<IWICBitmapEncoder> encoder;Ptr<IWICBitmapFrameEncode> frame;
-    check(wic->CreateStream(&file));check(file->InitializeFromFilename(settingsPreview?L"Drift-settings.png":widgets?L"Drift-widgets.png":L"Drift-preview.png",GENERIC_WRITE));
+    check(wic->CreateStream(&file));check(file->InitializeFromFilename(samplePage==17?L"Drift-pads.png":samplePage==16?L"Drift-tools.png":settingsPreview?(samplePage==15?L"Drift-appearance.png":samplePage==2?L"Drift-dock.png":L"Drift-settings.png"):widgets?L"Drift-widgets.png":L"Drift-preview.png",GENERIC_WRITE));
     check(wic->CreateEncoder(GUID_ContainerFormatPng,nullptr,&encoder));
     check(encoder->Initialize(file.Get(),WICBitmapEncoderNoCache));check(encoder->CreateNewFrame(&frame,nullptr));
     check(frame->Initialize(nullptr));check(frame->SetSize(w,h));auto fmt=GUID_WICPixelFormat32bppBGRA;
@@ -236,6 +288,9 @@ void checkFolderSave(){
     for(int i=0;i<int(items.size());++i)if(shelfui::mediaTile(items[i])){
         for(float dx:{-50.f,-10.f,23.f,54.f})if(dockIndex(slot(i)+dx)!=i)throw E_FAIL;
     }
+    for(int i=0;i<int(items.size());++i)if(shelfui::weatherTile(items[i])){
+        if(dockIndex(slot(i)-38)!=i||dockIndex(slot(i)+38)!=i)throw E_FAIL;
+    }
     pins.resize(2);reconcileDock();
     bool ok=folders.size()==2&&folders[1].name==L"Studio"&&folders[0].name==L"Tools"&&folders[1].apps.size()==4&&folders[1].apps[1]==pins[1];
     settings.clear();DeleteFileW(scratch);
@@ -281,6 +336,18 @@ void selfCheck(){
             if(!h::route()||h::rows.empty())throw E_FAIL;
             if(launcher::query==L"#ff5733"&&h::rows.front().title!=L"rgb(255, 87, 51)")throw E_FAIL;
         }
+        bool initialGame=plusui::game;
+        for(auto q:{L">notes",L">notes 2",L">converter",L">xhair",L">crosshair setting",L">xhair settings",L">power",L">weather",L">calendar",L">player",L">ocr",L">screenshot",L">translate"}){
+            launcher::query=q;
+            if(!h::route()||h::rows.size()!=1||!h::rows[0].go)throw E_FAIL;
+        }
+        launcher::query=L">gamemode";
+        if(!h::route()||h::rows.size()!=1||!h::rows.front().go)throw E_FAIL;
+        auto toggle=h::rows.front().go;
+        toggle();
+        if(plusui::game==initialGame||h::rows.size()!=1||h::rows.front().title!=(plusui::game?L"Gaming mode is on":L"Gaming mode is off"))throw E_FAIL;
+        toggle();
+        if(plusui::game!=initialGame)throw E_FAIL;
         launcher::query=L"10 x 20";if(h::route())throw E_FAIL;
         launcher::query.clear();
     }
@@ -307,13 +374,47 @@ void selfCheck(){
         if(auto f=_wfopen(L"glass-check.txt",L"w")){fprintf(f,"Rounded backdrop %s",ok?"ready":"unavailable");fclose(f);}
     }
     bool ocrOK=checkOcr();
+    for(UINT c:{0xffffffu,0x33ccffu,0x123456u,0x000000u,0xff0000u})if(wheel::HSV(c).rgb()!=c)throw E_FAIL;
+    if(shelfui::mediaToken(L"F0DC299D809B9700")!=L"zen"||sessionName(L"F0DC299D809B9700")!=L"Zen Browser")throw E_FAIL;
+    {
+        auto saved=opt;
+        for(int style=0;style<6;style++){
+            opt.aimStyle=style;auto art=crosshair::raster();
+            if(!art||none_of(art->data.begin(),art->data.end(),[](BYTE b){return b!=0;}))throw E_FAIL;
+        }
+        opt.aimStyle=6;crosshair::image=wheel::disk();
+        auto art=crosshair::raster();if(art->data[(art->w*art->h/2)*4+3]!=255)throw E_FAIL;
+        crosshair::image.reset();opt=saved;
+    }
+    utility::pad::open(tiles::Notes,L"First");
+    utility::pad::open(tiles::Notes,L"Second",1);
     utility::pad::open(tiles::Convert);
-    if(!utility::pad::input||utility::pad::result.find(L"0.62137")!=0)throw E_FAIL;
-    SetWindowTextW(utility::pad::input,L"1,5");
-    if(utility::pad::result.find(L"0.932")!=0)throw E_FAIL;
-    utility::pad::command(13);
-    if(utility::pad::result!=L"2.414016")throw E_FAIL;
-    SendMessageW(utility::pad::win,WM_CLOSE,0,0);
+    auto& note=utility::pad::notes[0];auto& other=utility::pad::notes[1];
+    if(!note.win||!other.win||note.read()!=L"First"||other.read()!=L"Second")throw E_FAIL;
+    {
+        auto saved=items;items.clear();
+        Item browser{L"zen.exe",L"Zen Browser"};browser.windows.push_back(note.win);items.push_back(browser);
+        Track video{L"Video title",L"",L"F0DC299D809B9700"};
+        SetWindowTextW(note.win,L"Video title - YouTube — Zen Browser");if(!youtubeCaption(video))throw E_FAIL;
+        SetWindowTextW(note.win,L"Other title - YouTube — Zen Browser");if(youtubeCaption(video))throw E_FAIL;
+        items=std::move(saved);
+    }
+    note.pin();if(!note.pinned||other.pinned)throw E_FAIL;
+    note.pin();if(note.pinned)throw E_FAIL;
+    SendMessageW(note.win,WM_CLOSE,0,0);SendMessageW(other.win,WM_CLOSE,0,0);
+    if(!utility::pad::converter.input||utility::pad::converter.result.find(L"0.62137")!=0)throw E_FAIL;
+    SetWindowTextW(utility::pad::converter.input,L"1,5");
+    if(utility::pad::converter.result.find(L"0.932")!=0)throw E_FAIL;
+    utility::pad::converter.command(13);
+    if(utility::pad::converter.result!=L"2.414016")throw E_FAIL;
+    SendMessageW(utility::pad::converter.win,WM_CLOSE,0,0);
+    for(auto v:{&floating::player,&floating::dates,&floating::forecast}){
+        v->show();if(!v->win||!v->surface.visual)throw E_FAIL;
+        v->pin();if(!v->pinned||!(GetWindowLongPtrW(v->win,GWL_EXSTYLE)&WS_EX_TOPMOST))throw E_FAIL;
+        v->pin();if(v->pinned)throw E_FAIL;
+    }
+    floating::closeAll();
+    if(floating::hasPlayer())throw E_FAIL;
     int startCount=0;
     if(GetEnvironmentVariableW(L"DRIFT_CHECK_SUGGESTIONS",nullptr,0)){
         vector<launcher::Suggestion> sample;
@@ -411,6 +512,12 @@ void selfCheck(){
         for(int logical:{720,900,1080,1440}){
             screenH=px(logical);desktopArea={0,px(30),screenW,screenH};
             int height=launcher::height(),y=launcher::originY(height);
+            for(int i=1;i<=5;i++){
+                opt.startPosition=i;
+                int x=launcher::originX(launcher::width()),top=launcher::originY(height);
+                if(x<0||top<0||x+px(launcher::width())>screenW||top+px(height)>launcher::bottomLimit())throw E_FAIL;
+            }
+            opt.startPosition=0;
             int original=px(clamp(int((launcher::bottomLimit()-desktopArea.top)/dpi)-86,356,628));
             if(y!=min((screenH-original)/2+px(52),launcher::bottomLimit()-original)||
                y+px(height)>launcher::bottomLimit()||px(height)+1<original)throw E_FAIL;
@@ -483,6 +590,12 @@ void selfCheck(){
     if(g.first()!=64||g.count!=1||g.hit(g.x(0)+20,54)!=1||g.hit(g.x(0)+g.card-14,20)!=-1)throw E_FAIL;
     if(g.hit(g.mediaX()+49,g.mediaY()+12)!=112)throw E_FAIL;
     Item group;group.windows={bar,pop,dock};
+    if(secondaryBars::isExplorerBar(pop))throw E_FAIL;
+    for(int speed:{50,100,200}){
+        plusui::speed=speed;
+        if(abs(motion::scaledDuration(98)*speed-9800)>1)throw E_FAIL;
+    }
+    plusui::speed=100;
     vector<HWND> recent;
     for(HWND w:{pop,bar,pop})shelfui::remember(recent,w);
     if(shelfui::primary(group,recent,[](HWND w){return !!IsWindow(w);})!=pop)throw E_FAIL;
@@ -528,6 +641,22 @@ void selfCheck(){
     syncDockBadges();
     if(sprites.size()<2||sprites[1].badge!=1||badgeCount(L"ChatGPT.exe",L"ChatGPT")!=1||
        badgeCount(L"WhatsApp.Root.exe",L"WhatsApp.Root")!=1)throw E_FAIL;
+    // A new message can replace a prior toast without increasing the badge count.
+    {
+        bool priorMotion=motion::enabled,priorAuto=autoDock,priorQuiet=opt.quiet;
+        motion::enabled=true;autoDock=true;opt.quiet=false;
+        if(syncDockBadges()!=0||syncDockBadges(40)!=0)throw E_FAIL;
+        alerts[2].stamp=50;
+        if(syncDockBadges(40)!=1||attention::holdUntil<=GetTickCount64())throw E_FAIL;
+        attention::holdUntil=0;
+        if(syncDockBadges(50)!=0||attention::holdUntil)throw E_FAIL;
+        opt.quiet=true;
+        if(syncDockBadges(40)!=0||attention::holdUntil)throw E_FAIL;
+        opt.quiet=false;motion::enabled=false;
+        if(syncDockBadges(40)!=0||attention::holdUntil)throw E_FAIL;
+        motion::enabled=priorMotion;autoDock=priorAuto;opt.quiet=priorQuiet;
+        alerts[2].stamp=20;
+    }
     removeDismissed({2,3});
     if(sprites[1].badge||alerts.size()!=1||alerts.front().id!=4)throw E_FAIL;
     panel=INBOX;popHeight=0;drawPanel();
@@ -539,6 +668,15 @@ void selfCheck(){
     if(toolIndex(51,73)!=0||toolIndex(80,2)!=-1)throw E_FAIL;
     magnify(1);magnify(-1);scanAudio();
     int sessions=(int)audio.size();
+    int zenSessions=0;bool zenPeak=false;
+    {
+        auto saved=track;track.source=L"F0DC299D809B9700";track.sourceName.clear();
+        for(auto& a:audio)if(mini::matches(a)&&a.meter){
+            float peak=0;
+            if(SUCCEEDED(a.meter->GetPeakValue(&peak))){zenSessions++;zenPeak|=peak>0;}
+        }
+        track=saved;
+    }
     float level=0;
     bool meterOk=!audio.empty()&&audio.front().meter&&SUCCEEDED(audio.front().meter->GetPeakValue(&level));
     Ptr<AudioPolicy> policy;HRESULT policyReady=CoCreateInstance(policyClass,nullptr,CLSCTX_INPROC_SERVER,policyId,(void**)policy.GetAddressOf());
@@ -597,8 +735,21 @@ void selfCheck(){
     if(matches.empty()||matches.front().target!=1)throw E_FAIL;
     prefQuery=L"snapping";findSettings();
     if(matches.empty()||matches.front().target!=13)throw E_FAIL;
+    prefQuery=L"bounce";findSettings();
+    if(matches.empty()||matches.front().target!=2)throw E_FAIL;
+    prefQuery=L"adaptive";findSettings();
+    if(matches.empty()||matches.front().target!=15)throw E_FAIL;
     prefQuery.clear();findSettings();
-    for(int i=0;i<pageCount;i++)if(navAt(navTop(i)+tabStep()/2)!=navOrder[i])throw E_FAIL;
+    auto savedHeight=screenH;
+    for(int height:{380,480,570,620,800,1050}){
+        screenH=px(height);
+        if(navTop(pageCount-1)+tabStep()>prefsHeight())throw E_FAIL;
+        for(int i=0;i<pageCount;i++)if(navAt(navTop(i)+tabStep()/2)!=navOrder[i])throw E_FAIL;
+    }
+    screenH=savedHeight;
+    if(settingsRowAt(201,rowTop)!=0 || settingsRowAt(635,rowTop+rowHeight-1)!=0 ||
+       settingsRowAt(636,rowTop)!=-1 || settingsRowAt(201,rowTop+rowHeight)!=-1 ||
+       settingsRowAt(201,rowTop+rowPitch)!=1 || settingsRowAt(201,rowTop+pageRows()*rowPitch)!=-1)throw E_FAIL;
     for(page=0;page<pageCount;page++){panel=PREFS;popHeight=0;drawPanel();if(rows.empty())throw E_FAIL;}
     page=0;
     blue::rows={{L"id",L"Audio",true,{L"filter"}},{L"id2",L"Keyboard",false,{}}};
@@ -613,6 +764,6 @@ void selfCheck(){
     }
     PROCESS_MEMORY_COUNTERS_EX mem{sizeof(mem)};
     GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&mem,sizeof(mem));
-    zoom=150;auto discovery=sessionResult;sessionResult=S_OK;contactSheet();contactSheet(true);contactSheet(false,true);sessionResult=discovery;
-    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Converter window passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.9.3. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, fifteen settings pages, settings search, bar placement pills and Control Center geometry, folder roundtrip, tray matching, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
+    zoom=150;auto discovery=sessionResult;sessionResult=S_OK;contactSheet();contactSheet(true);contactSheet(false,true);contactSheet(false,true,15);contactSheet(false,true,2);contactSheet(false,true,16);contactSheet(false,true,17);sessionResult=discovery;
+    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Zen meters %d, nonzero peak %s. ",zenSessions,zenPeak?"yes":"no");fprintf(f,"Notes, floating widgets, independent pins, converter, commands, color wheel, crosshair raster, Zen ID, launcher positions and weather dock checks passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.9.6.2. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, sixteen settings pages, compact navigation, gaming mode toggle, notification-only dock bounce, settings search, bar placement pills and Control Center geometry, folder roundtrip, tray matching, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
 }

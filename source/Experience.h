@@ -1,7 +1,11 @@
 #pragma once
 namespace plusui {
 bool explorerNew=true,quick=true,game=true,snap=true,adaptive=true,updates=true,reduced=false,light[2]{},peek=false;
+bool isLight(bool second){
+    return appearance::theme==appearance::Light||(adaptive&&light[second]);
+}
 int speed=100;
+bool dockAlerts=true,revealAlerts=true;
 ULONGLONG due=0;
 bool shutdownDue=false;
 Str lastUpdate;
@@ -17,8 +21,19 @@ void settingsIO(bool write){
     auto val=[&](PCWSTR key,int n){if(write)WritePrivateProfileStringW(L"Experience",key,to_wstring(n).c_str(),settings.c_str());
         return write?n:int(GetPrivateProfileIntW(L"Experience",key,n,settings.c_str()));};
     explorerNew=val(L"ExplorerNew",explorerNew);quick=val(L"QuickLook",quick);game=val(L"Gaming",game);snap=val(L"Snap",snap);
+    dockAlerts=val(L"DockAlerts",dockAlerts);
+    revealAlerts=val(L"RevealAlerts",revealAlerts);
     reduced=val(L"ReduceMotion",reduced);speed=clamp(val(L"Speed",speed),50,200);
-    adaptive=val(L"Adaptive",adaptive);updates=val(L"Updates",updates);
+    int legacy=val(L"Adaptive",adaptive);
+    appearance::theme=clamp(val(L"Theme",write?appearance::theme:(legacy?0:1)),0,2);
+    appearance::color=clamp(val(L"Accent",write?appearance::color:0),0,int(size(appearance::onDark)));
+    appearance::custom=clamp(val(L"CustomAccent",appearance::custom),0,0xffffff);
+    adaptive=appearance::theme==appearance::Automatic;
+    updates=val(L"Updates",updates);
+}
+void toggleGame(){
+    game=!game;
+    if(!test)WritePrivateProfileStringW(L"Experience",L"Gaming",game?L"1":L"0",settings.c_str());
 }
 void action(int);
 void alarm();

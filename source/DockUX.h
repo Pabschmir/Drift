@@ -34,8 +34,10 @@ struct Order{
     }
 };
 inline bool mediaTile(const Item& item){return item.path==L"drift:music";}
-inline float pivot(const Item& item){return mediaTile(item)?72.f:32.f;}
-inline int span(const Item& item){return mediaTile(item)?148: item.kind==DIVIDER?17:item.kind==BIN?52:40;}
+inline bool weatherTile(const Item& item){return item.path==L"drift:weather";}
+inline bool wideTile(const Item& item){return mediaTile(item)||weatherTile(item);}
+inline float pivot(const Item& item){return mediaTile(item)?72.f:weatherTile(item)?48.f:32.f;}
+inline int span(const Item& item){return mediaTile(item)?148:weatherTile(item)?100:item.kind==DIVIDER?17:item.kind==BIN?52:40;}
 inline int insertion(const vector<Item>& list,int moving,float cursor){
     float left=22;int at=0;
     cursor-=span(list[moving])*.5f;
@@ -133,6 +135,8 @@ inline Str mediaToken(Str s){
     if(s.starts_with(L"spotifyab.spotifymusic_")||s==L"spotifyab.spotifymusic"||s.starts_with(L"spotify."))return L"spotify";
     if(s==L"microsoft.microsoftedge"||s.starts_with(L"microsoft.microsoftedge_")||s.starts_with(L"msedge."))return L"msedge";
     if(s.starts_with(L"microsoft.zunemusic_")||s.starts_with(L"microsoft.windowsmediaplayer_"))return L"music.ui";
+    if(s==L"f0dc299d809b9700"||s==L"zen browser")return L"zen";
+    if(s==L"mozilla firefox")return L"firefox";
     if(s.starts_with(L"google.chrome")||s.starts_with(L"chrome."))return L"chrome";
     return s;
 }

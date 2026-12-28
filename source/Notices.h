@@ -142,7 +142,7 @@ void accessClick(){
             ShellExecuteW(nullptr,L"open",setup.c_str(),L"/register",nullptr,SW_SHOWNORMAL);
             return;
         }
-        MessageBoxW(pop,L"Portable Drift has no package identity. Exit Drift, run Register-Drift.ps1 once from the build folder, then start Drift from Start. Registration requires Windows to allow local development packages. You can test banners without registration.",L"Windows notifications",MB_OK|MB_ICONINFORMATION);
+        MessageBoxW(pop,L"Portable Drift has no package identity. Exit Drift, install the signed MSIX from the Drift release page and launch Drift from Start. You can test banners without registration.",L"Windows notifications",MB_OK|MB_ICONINFORMATION);
         return;
     }
     if(permission==NoticeAccess::Denied){run(L"ms-settings:privacy-notifications");return;}

@@ -101,13 +101,15 @@ void initGraphics(){
     check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&wic)));
 }
 constexpr UINT white=0xFAFAFA,dim=0xC3C3C3,accent=0xF3F3F3,slate=0x2B2B2B,night=0x161616;
+#include "Appearance.h"
 struct Paint{
     ID2D1DeviceContext* dc;
     Ptr<ID2D1SolidColorBrush> brush;
     Paint(ID2D1DeviceContext* p):dc(p){check(dc->CreateSolidColorBrush(D2D1::ColorF(0u),&brush));}
     bool light=false;
     ID2D1Brush* ink(UINT c,float alpha=1){
-        if(light&&(c==white||c==dim||c==accent||c==night||c==slate||c==0x222222||c==0x191919||c==0x090909))c^=0xffffff;
+        if(c==accent)c=appearance::shade(light,appearance::color);
+        else if(light&&(c==white||c==dim||c==night||c==slate||c==0x222222||c==0x191919||c==0x090909))c^=0xffffff;
         brush->SetColor(D2D1::ColorF(c,alpha));return brush.Get();}
     void box(float x,float y,float w,float h,float r,UINT c,float a=1,bool outline=false){
         auto shape=D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),r,r);
@@ -140,10 +142,20 @@ struct Paint{
         }
         using LayoutKey=tuple<Key,float,float,Str>;
         static map<LayoutKey,Ptr<IDWriteTextLayout>> layouts;
-        if(layouts.size()>=512)layouts.clear();
-        auto& line=layouts[{{size,mid,bold,icon,right},w,h,str}];
-        if(!line)check(dw->CreateTextLayout(str.c_str(),UINT(str.size()),f.Get(),w,h,&line));
-        dc->DrawTextLayout({x,y},line.Get(),ink(col),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        LayoutKey key{{size,mid,bold,icon,right},w,h,str};
+        static deque<decltype(layouts)::iterator> insertionOrder;
+        auto it=layouts.find(key);
+        if(it==layouts.end()){
+            Ptr<IDWriteTextLayout> line;
+            check(dw->CreateTextLayout(str.c_str(),UINT(str.size()),f.Get(),w,h,&line));
+            // Evict one old entry instead of flushing the entire text cache at capacity.
+            if(layouts.size()>=512){
+                layouts.erase(insertionOrder.front());insertionOrder.pop_front();
+            }
+            it=layouts.emplace(std::move(key),std::move(line)).first;
+            insertionOrder.push_back(it);
+        }
+        dc->DrawTextLayout({x,y},it->second.Get(),ink(col),D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
     void aimMark(float x,float y,float size,UINT color=white){
         float r=size*.35f;

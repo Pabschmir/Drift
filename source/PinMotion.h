@@ -23,7 +23,7 @@ float pageOffset=0;
 motion::Value pinGlows[128];
 float remaining(){
     if(!motionStart||!motion::enabled)return 0;
-    float t=max(0.f,1-float(GetTickCount64()-motionStart)/175.f);return t*t*t;
+    float t=max(0.f,1-float(GetTickCount64()-motionStart)/motion::scaledDuration(175.f));return t*t*t;
 }
 TilePoint tilePoint(int i){
     auto end=slotPoint(shifted(i,dragPin.from,dragPin.gap));

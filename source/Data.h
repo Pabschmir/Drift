@@ -52,7 +52,7 @@ void reloadSchedule(){
 }
 struct InternetHandle{HINTERNET h;~InternetHandle(){if(h)WinHttpCloseHandle(h);}};
 string getJsonBytes(PCWSTR host,Str path){
-    InternetHandle s{WinHttpOpen(L"Drift/0.9.3 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
+    InternetHandle s{WinHttpOpen(L"Drift/0.9.6 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
     if(!s.h)throw 1;
     WinHttpSetTimeouts(s.h,4500,4500,6000,6000);
     InternetHandle c{WinHttpConnect(s.h,host,INTERNET_DEFAULT_HTTPS_PORT,0)};
@@ -129,6 +129,7 @@ Str degrees,place,conditions;
 void getWeather(){
     if(test)return;
     auto request=++weatherRequest;outlook={};degrees.clear();place.clear();conditions=opt.location.empty()?L"Select a town":L"Checking…";
+    refreshDockWeather();
     if(opt.location.empty())return;
     background([to=bar,q=opt.location,f=opt.fahrenheit,request]{WeatherReport report;
         Str location,temp,summary=L"Weather unavailable";
@@ -153,7 +154,7 @@ void getWeather(){
             summary=weatherLabel(code);
             report=parseWeather(json);
         }catch(...){}
-        post(to,[=]{if(request!=weatherRequest||q!=opt.location||f!=opt.fahrenheit)return;outlook=report;place=location;degrees=temp;conditions=summary;drawBar();drawPanel();});
+        post(to,[=]{if(request!=weatherRequest||q!=opt.location||f!=opt.fahrenheit)return;outlook=report;place=location;degrees=temp;conditions=summary;refreshDockWeather();drawBar();drawPanel();});
     });
 }
 struct Reading{Str name,value;};

@@ -5,7 +5,7 @@ int noticeRows(){return min(rowsFit(86,5),(int)alerts.size());}
 int trayRows(){return min(rowsFit(44,8),(int)tray.size());}
 int extraHeight(){
     switch(panel){
-        case RETICLE:return 398;
+        case RETICLE:return crosshair::height;
         case FORECAST:return 466;
         case START_APPS:return launcher::height();
         case COMMANDS:return commandHeight;

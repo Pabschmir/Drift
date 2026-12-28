@@ -72,7 +72,7 @@ void dockDown(int index){
 void glideDock(int i,float destination){
     auto& s=sprites[i];float delta=destination-s.x1;
     if(abs(delta)<.01f)return;
-    auto now=GetTickCount64();float k=(now-s.tick)/98.f;
+    auto now=GetTickCount64();float k=(now-s.tick)/motion::scaledDuration(dockTweenMs);
     s.x0=ease(s.x0,s.x1,k);s.x1=destination;
     s.visual->SetOffsetX(tween(s.x0,s.x1).Get());
     if(s.marker.visual){
@@ -90,7 +90,7 @@ void dockDrag(bool finish,bool cancel){
         auto& s=sprites[src];
         shelf.visual->RemoveVisual(s.visual.Get());
         shelf.visual->AddVisual(s.visual.Get(),TRUE,nullptr);
-        float lift=shelfui::mediaTile(items[src])?1.f:items[src].kind==DIVIDER?.55f:.63f;
+        float lift=shelfui::wideTile(items[src])?1.f:items[src].kind==DIVIDER?.55f:.63f;
         auto grow=tween(s.goal,lift,.105f);
         s.scale->SetScaleX(grow.Get());s.scale->SetScaleY(grow.Get());
         s.visual->SetOffsetY(tween(float(dxp(3)),float(-dxp(5)),.115f).Get());

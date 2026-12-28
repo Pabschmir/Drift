@@ -8,9 +8,9 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
 [assembly: AssemblyTitle("Drift Setup")]
-[assembly: AssemblyVersion("0.9.3.0")]
+[assembly: AssemblyVersion("0.9.6.2")]
 class Setup {
-    const string Version="0.9.3";
+    const string Version="0.9.6";
     const string AppId=@"shell:AppsFolder\Drift.Desktop_sdwnykv89he3t!Drift";
     const string Uninstall=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DriftDesktop";
     static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Drift");
@@ -59,7 +59,7 @@ class Setup {
         bool registered=false;
         try{Identity(false);registered=true;}
         catch(Exception e){
-            MessageBox.Show("Drift is installed, but Windows could not register notification sync. This unsigned preview needs Windows to allow local package registration. Retry from Settings → Notifications → Set up access.\n\n"+e.Message,
+            MessageBox.Show("Drift is installed, but Windows could not register notification sync. For notification sync without Developer Mode, uninstall this copy and use the signed MSIX from the Drift release page.\n\n"+e.Message,
                 "Drift • Notification setup",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
         if(registered){
