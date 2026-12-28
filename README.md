@@ -150,6 +150,11 @@ Moving from a portable ZIP? Turn off its sign-in option and quit that copy first
 
 </details>
 
+## Contributors
+
+- **[Pabschmir](https://github.com/Pabschmir)** created Drift and leads its design, testing and releases.
+- **[ChatGPT](https://chatgpt.com/) (OpenAI)** contributed code, UI refinements, automated tests, Windows packaging and documentation as an AI coding assistant.
+
 ## Feedback
 
 [Report a bug or suggest a feature](https://github.com/Pabschmir/Drift/issues). For bugs, include your Windows version, monitor layout, what you expected and what happened. Issues are public. Leave out personal information and your `Drift.ini`.
