@@ -8,13 +8,11 @@ ULONGLONG fetched=0;
 void fetchRates();
 void open(int tool,Str value={},int index=0);
 const vector<Str> categories{L"Length",L"Mass",L"Temperature",L"Speed",L"Volume",L"Area",L"Currency"};
-const vector<Str> langs{L"English",L"Indonesian",L"Japanese",L"Korean",L"Chinese",L"Spanish",L"French",L"German",L"Portuguese",L"Thai",L"Vietnamese",L"Italian",L"Arabic"};
-const wchar_t* codes[]={L"en",L"id",L"ja",L"ko",L"zh-CN",L"es",L"fr",L"de",L"pt",L"th",L"vi",L"it",L"ar"};
 struct Window {
     HWND win=nullptr,input=nullptr,action=nullptr,status=nullptr,category=nullptr,fromBtn=nullptr,toBtn=nullptr;
     HBRUSH bg=nullptr,field=nullptr;
     bool dirty=false,pinned=false;
-    int mode=0,kind=0,a=0,b=1,lang=0,index=0;
+    int mode=0,kind=0,a=0,b=1,index=0;
     Str result,key;
     COLORREF base{},paper{},ink{},mutedInk{},tintColor{},tintText{},secondary{};
     Str notePath(){return (fs::path(settings).parent_path()/(index?L"Drift-notes-"+to_wstring(index+1)+L".txt":Str(L"Drift-notes.txt"))).wstring();}
@@ -102,7 +100,6 @@ void command(int id){
         return;
     }
     if(id==11){
-        if(mode==Translate){lang=menu(langs,lang);SetWindowTextW(category,langs[lang].c_str());return;}
         int next=menu(categories,kind);if(next!=kind){kind=next;a=0;b=1;}
         if(kind==6)fetchRates();compute();return;
     }
@@ -113,15 +110,6 @@ void command(int id){
     if(id==13){swap(a,b);compute();return;}
     if(id!=15)return;
     auto text=mode==Convert?result:read();if(text.empty())return;
-    if(mode==Translate){
-        Str url=Str(L"https://translate.google.com/?sl=auto&tl=")+codes[lang]+L"&op=translate&text=";
-        for(unsigned char c:winrt::to_string(winrt::hstring(text))){
-            if(isalnum(c)||c=='-'||c=='.')url+=wchar_t(c);
-            else{wchar_t hex[5]{};swprintf_s(hex,L"%%%02X",unsigned(c));url+=hex;}
-        }
-        if(url.size()>1980){info(L"Shorten the text to open it in your browser.");return;}
-        run(url);return;
-    }
     if(picker::copy(text)){SetWindowTextW(action,L"Copied");SetTimer(win,2,1000,nullptr);}
 }
 
@@ -200,7 +188,7 @@ void show(int tool,Str value,int slot){
         if(!test){ShowWindow(win,SW_RESTORE);SetForegroundWindow(win);SetFocus(input);}
         return;
     }
-    mode=tool;index=slot;bool convert=mode==Convert,translate=mode==Translate;
+    mode=tool;index=slot;bool convert=mode==Convert;
     key=L"Window-"+to_wstring(mode)+L"-"+to_wstring(slot);
     auto inst=GetModuleHandle(nullptr);
     if(!font){
@@ -212,7 +200,7 @@ void show(int tool,Str value,int slot){
     if(tool==Notes&&!test)value=utf16(localBytes(notePath(),1024*1024));
     if(convert)value=L"1";
     POINT pt{};GetCursorPos(&pt);
-    int h=convert?219:translate?298:264;
+    int h=convert?219:264;
     auto get=[&](PCWSTR name,int fallback){return test?fallback:int(GetPrivateProfileIntW(key.c_str(),name,fallback,settings.c_str()));};
     pinned=get(L"Pinned",0)!=0;
     int x=get(L"X",int(pt.x)-px(184)+slot*18),y=get(L"Y",int(pt.y)+px(16)+slot*18);
@@ -239,13 +227,13 @@ void show(int tool,Str value,int slot){
     if(mode==Notes)button(20,L"Notes  ▾",180,10,82);
     input=add(L"EDIT",10,value.c_str(),24,convert?59:58,320,convert?23:146,WS_TABSTOP|(convert?ES_AUTOHSCROLL:ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN));
     SendMessageW(input,EM_SETLIMITTEXT,convert?28:180000,0);
-    if(convert||translate)category=button(11,translate?langs[lang].c_str():categories[kind].c_str(),128,10,136);
+    if(convert)category=button(11,categories[kind].c_str(),128,10,136);
     if(convert){
         fromBtn=button(12,L"",14,101,141);button(13,L"⇄",161,101,46);toBtn=button(14,L"",213,101,141);
         add(L"STATIC",18,L"Use a decimal point or comma",18,181,332,25,SS_CENTERIMAGE);
     }
-    status=add(L"STATIC",17,convert?L"":translate?L"Opens this text in Google Translate":mode==Ocr?L"Recognized on this PC":L"Saved locally",18,translate?216:convert?143:223,translate?332:246,30,SS_CENTERIMAGE|SS_NOPREFIX|SS_ENDELLIPSIS);
-    action=button(15,translate?L"Open Google Translate":L"Copy",translate?14:270,translate?255:convert?144:223,translate?340:84);
+    status=add(L"STATIC",17,convert?L"":mode==Ocr?L"Recognized on this PC":L"Saved locally",18,convert?143:223,246,30,SS_CENTERIMAGE|SS_NOPREFIX|SS_ENDELLIPSIS);
+    action=button(15,L"Copy",270,convert?144:223,84);
     if(convert){if(kind==6)fetchRates();compute();SendMessageW(input,EM_SETSEL,0,-1);}
     updateScrollbar();
     dirty=false;if(test)return;
@@ -253,14 +241,16 @@ void show(int tool,Str value,int slot){
 }
 };
 array<Window,8> notes;
-Window converter,translator,ocr;
+Window converter,ocr;
 void save(){for(auto& note:notes)note.save();}
 void refresh(){
     for(auto& note:notes)if(note.win)note.theme();
-    for(auto w:{&converter,&translator,&ocr})if(w->win)w->theme();
+    for(auto w:{&converter,&ocr})if(w->win)w->theme();
 }
 void open(int tool,Str value,int index){
-    Window& target=tool==Notes?notes.at(index):tool==Convert?converter:tool==Translate?translator:ocr;
+    if(tool==Translate){translation::open(std::move(value));return;}
+    if(tool==Notes&&!test){sticky::open();return;}
+    Window& target=tool==Notes?notes.at(index):tool==Convert?converter:ocr;
     target.show(tool,std::move(value),index);
 }
 void fetchRates(){

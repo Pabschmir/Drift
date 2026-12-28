@@ -52,6 +52,7 @@ void dockClick(Item item){
     }
     hidePanel();
     if(item.kind==BIN){run(L"shell:RecycleBinFolder");return;}
+    if(item.path==L"drift:notes"&&!preferredWindow(item)){sticky::open();return;}
     if(item.windows.empty()){newInstance(item);return;}
     if(auto w=preferredWindow(item)){
         if(item.windows.size()==1&&GetForegroundWindow()==w&&!IsIconic(w))ShowWindowAsync(w,SW_MINIMIZE);

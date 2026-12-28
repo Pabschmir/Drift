@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.9">Download 0.9.9</a></strong>
+  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.10">Download 0.9.10</a></strong>
   &nbsp; · &nbsp; <a href="#install-or-update">Installation</a>
   &nbsp; · &nbsp; <a href="Quick-guide.md">Quick guide</a>
   &nbsp; · &nbsp; <a href="CONTRIBUTING.md">Build from source</a>
@@ -20,7 +20,15 @@
 
 <p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Preview builds &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
-## New in 0.9.9
+## New in 0.9.10
+
+- **Updates inside Drift.** Install this release once using your existing installer type. For later releases, open **Settings → Updates → Check for updates**. Confirm the download to verify the signed release, save your open notes, install and restart.
+- **Quick Notes.** Search the library, choose a matte colour, format text and put deadlines on the calendar. Right-click a note to move it to Trash or restore it. The library opens directly on its dark background with a centred new-note button.
+- **Translate.** Try `>translate Hello world to Spanish` for an in-app result. Swap languages, copy the result or pin the window.
+- **Quick View.** Select a video in search and press Space to preview it muted. Backspace and Esc return to your search without editing the query.
+- **Dock and media.** Microsoft Sticky Notes and Drift Quick Notes have separate dock icons. Automatic playback selection favours active sessions, with improvements to Amazon Music artwork and volume handling.
+
+### Desktop customisation
 
 ![The same Focus widget in Obsidian, Sage, Rose, Midnight, Graphite and Lavender](docs/images/themes.png)
 
@@ -31,23 +39,23 @@
 
 ### Everyday shortcuts
 
-Open Start and type `>help` to browse commands by name or description. Pin a **file shelf**, **focus timer**, **gaming dashboard**, **audio visualizer** or **device hub** above your apps. Select a video in search and press **Space** to play it muted in Quick View. Press **Esc** to return to your results.
+Open Start and type `>help` to browse commands by name or description. Pin a **file shelf**, **focus timer**, **gaming dashboard**, **audio visualizer** or **device hub** above your apps. Select a video in search and press **Space** to play it muted in Quick View. Press **Backspace** or **Esc** to return to your results.
 
 Left-click File Explorer on the dock to reuse its window. Middle-click for a new one. See the [quick guide](Quick-guide.md) for shortcuts and battery compatibility.
 
 ## Install or update
 
-Choose **one** installer from the [0.9.9 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.9). Both support Intel and AMD x64 PCs and Windows on ARM64.
+Choose **one** installer from the [0.9.10 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.10). Both support Intel and AMD x64 PCs and Windows on ARM64.
 
 | Download | When to use it |
 | --- | --- |
-| **[Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/tag/v0.9.9)** | Recommended for notification sync. On a standard Windows 11 PC, you can use it without Developer Mode. Read the certificate steps below first. |
-| **[Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.9/Drift-Setup.exe)** | Classic per-user install. Windows may block notification registration without Developer Mode. |
+| **[Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/tag/v0.9.10)** | Recommended for notification sync. On a standard Windows 11 PC, you can use it without Developer Mode. Read the certificate steps below first. |
+| **[Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.10/Drift-Setup.exe)** | Classic per-user install. Windows may block notification registration without Developer Mode. |
 
 > [!IMPORTANT]
-> This preview is self-signed. Before installing the MSIX, [verify the public certificate and follow the one-time administrator steps](https://github.com/Pabschmir/Drift/releases/tag/v0.9.9). Only trust it if you can confirm the fingerprint with the developer. Windows will ask separately before Drift can read notifications from other apps.
+> This preview is self-signed. Before installing the MSIX, [verify the public certificate and follow the one-time administrator steps](https://github.com/Pabschmir/Drift/releases/tag/v0.9.10). Only trust it if you can confirm the fingerprint with the developer. Windows will ask separately before Drift can read notifications from other apps.
 
-For updates, use the same installation method. Before switching methods, back up your notes and settings, quit Drift and uninstall the previous copy. [Verify the download with SHA-256](https://github.com/Pabschmir/Drift/releases/download/v0.9.9/SHA256SUMS.txt).
+**Coming from 0.9.9 or earlier?** Install 0.9.10 manually once. Keep the same installation method and leave your existing copy installed during the upgrade. Drift downloads `Drift-update.p7m` automatically for future updates. Portable copies still need a manual download. Before switching methods, back up your notes and settings, quit Drift and uninstall the previous copy. [Verify the download with SHA-256](https://github.com/Pabschmir/Drift/releases/download/v0.9.10/SHA256SUMS.txt).
 
 ## A tour of Drift
 
@@ -71,7 +79,7 @@ Type `>` in Drift Start to browse commands. Open a widget, drag it by its header
 | `>timer 10m`, `>keepawake` | A countdown or a temporary sleep override |
 | `>everything`, `>emoji` | Search local files or find emoji and symbols |
 | `>qr`, `>speedtest` | QR tools or a network speed test |
-| `>notes` or `>notes 2` | One of eight locally saved sticky notes |
+| `>notes` or `>notes 2` | Open the searchable library or a numbered note. Use `>note` to start a new one. |
 | `>converter` or `>translate` | Unit and currency conversions or a translation window |
 | `>player`, `>calendar`, `>weather` | A standalone player, calendar or forecast |
 | `>xhair` or `>xhair setting` | Toggle the crosshair or customize its shape, position, color and image |
@@ -142,6 +150,7 @@ You can disable daily GitHub update checks in **Settings → Updates**.
 
 - Start suggestions mix recent and frequently visited Zen sites. Change or disable this in **Settings → Start & search → Start suggestions**.
 - Start with `/` for a local file search. Try `/ invoice *.pdf !draft`, `/ folder:projects`, `/ D: video:` or `/ ext:jpg;png`. Drift caches filenames in memory while searching and releases idle indexes after ten minutes. Press F5 to rebuild. Results are limited to 512. Hidden folders, system entries and network drives are excluded.
+- Translate sends text to MyMemory when you run a translation. Live mode sends edits after a short pause and starts off each time you open the window. The optional Google Translate link sends the text to Google in your browser.
 - Question-like searches and queries beginning with `?` can send text to Wikipedia for inline previews. Turn off **Web previews via Wikipedia** in **Start & search** to disable these requests. Full web searches use Google. Currency conversions use Frankfurter reference rates.
 
 - **Lyrics** can use local LRC files. Optional LRCLIB lookup sends the artist and title to the service. **Speed test** contacts Cloudflare when started.

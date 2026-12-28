@@ -32,6 +32,10 @@ int main(){
     assert(!tiles[0].labelWidth);
     Str spotify=LR"(C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.314.3042.0_x64__zpdnekdrzrea0\Spotify.exe)";
     assert(dockTarget(spotify)==spotifyTarget&&dockKey(spotifyTarget)==spotifyTarget&&dockName(spotifyTarget)==L"Spotify");
+    Str notes=LR"(C:\Program Files\WindowsApps\Microsoft.MicrosoftStickyNotes_6.1.4.0_x64__8wekyb3d8bbwe\Microsoft.Notes.exe)";
+    assert(dockTarget(notes)==stickyNotesTarget&&dockKey(stickyNotesTarget)==stickyNotesTarget);
+    assert(dockName(notes)==L"Sticky Notes"&&dockName(L"drift:notes")==L"Quick Notes");
+    assert(dockTarget(L"Microsoft.Notes.exe")==L"Microsoft.Notes.exe");
     assert(dockTarget(L"Spotify.exe")==L"Spotify.exe");
     vector<Item> whatsapp;
     Str root=LR"(C:\Program Files\WindowsApps\5319275A.WhatsAppDesktop_2.2649.103.0_x64__cv1g1gvanyjgm\WhatsApp.Root.exe)";

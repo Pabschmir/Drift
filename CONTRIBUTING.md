@@ -26,4 +26,12 @@ The offline QR tools use [quirc](https://github.com/dlbeer/quirc/tree/92ebeb5430
 
 The installer build includes both architectures and checks fresh installs and upgrades in a temporary folder. Run Drift-Setup.exe /check to repeat the offline packaging checks. Windows notification permission and real taskbar replacement need a separate interactive test.
 
+## Publish an updater-compatible release
+
+Build both executables and Setup first. Run `./installer/Build-MSIX.ps1 -Thumbprint <signing-certificate-thumbprint>` using the Drift publisher certificate. This signs the bundle, the classic installer and the update manifest with hashes of the final files. Any further changes to the installers require generating the manifest again.
+
+Set `DRIFT_CHECK_FEED=1` and `DRIFT_CHECK_NOTES=1` and run the matching Drift executable with `--test` from the repository root. Check the exit code and the reports in build. These checks exercise the signature, file digests, rejection cases and an isolated WebView2 note migration.
+
+Publish the matching tag (for example `v0.9.10`) with **Drift-Setup.exe**, **build/Drift.msixbundle**, **build/Drift-update.p7m** and **build/Drift-Friends.cer** together. Include SHA256SUMS.txt for manual verification. Installed builds pin the signing certificate digest in source/Updater.h. Plan a signed transition before the current certificate expires or changes. The private key remains on the signing machine.
+
 Keep generated binaries, settings, logs, private URLs and browser data out of commits. Run git diff --cached before submitting. Release binaries belong on GitHub Releases.

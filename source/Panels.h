@@ -35,6 +35,8 @@ int choose(const vector<Str>&,Str);
 #include "Utilities.h"
 #include "Extras.h"
 #include "Start.h"
+#include "Sticky.h"
+#include "Translate.h"
 #include "Flyouts.h"
 #include "Folders.h"
 Str lyrics::askForSong(Str text){
@@ -116,7 +118,13 @@ Button hitBar(int x){for(auto b:buttons)if(x>=b.x&&x<b.x+b.w)return b.id;return 
 void drawBar(){strip.draw(barSide()?barHeight:barWidth,barSide()?barWidth:barHeight,paintBar,barFactor());songStrip.update(false);companion::draw();check(comp->Commit());}
 int chosenDay=0,agendaScroll=0;
 vector<ui::Event> appointments;
+vector<int> appointmentNote;
 void monthClick(int x,int y,bool repaint=true){
+    if(y>=359&&y<popHeight-6){
+        int i=agendaScroll+(y-359)/26;
+        if(i>=0&&i<int(appointmentNote.size())&&appointmentNote[i]){int key=appointmentNote[i];if(repaint)hidePanel();sticky::open(key);}
+        return;
+    }
     if(y<78){openPrefs(3);return;}
     if(y<123){monthDelta=x<250?0:clamp(monthDelta+(x<296?-1:1),-1200,1200);chosenDay=agendaScroll=0;}
     else if(y>=152&&y<344&&x>=18&&x<326){
@@ -142,7 +150,7 @@ void calendar(Paint& p){
     int count=31;SYSTEMTIME last=first;
     while(count>27){last.wDay=count;if(SystemTimeToFileTime(&last,&ft))break;--count;}
     int selectedDay=chosenDay>0?min(count,chosenDay):monthDelta?1:today.wDay;
-    appointments.clear();
+    appointments.clear();appointmentNote.clear();
     for(int d=1;d<=count;d++){
         int n=(first.wDayOfWeek+6)%7+d-1;
         float x=18+44*(n%7),y=152+32*(n/7);bool on=d==selectedDay;
@@ -154,6 +162,16 @@ void calendar(Paint& p){
             p.box(x+(holiday!=holidayDates.end()?24:20),y+28,4,4,2,dim);
             if(on)for(;it!=schedule.end()&&it->start.starts_with(key);++it)appointments.push_back(*it);
         }
+        bool due=false;
+        for(auto& row:sticky::dates)if(row.when.starts_with(key)){
+            due=true;
+            if(on){
+                appointmentNote.resize(appointments.size());
+                appointmentNote.push_back(row.id);
+                appointments.push_back({row.when,L"✎ "+row.label});
+            }
+        }
+        if(due)p.box(x+29,y+28,4,4,2,0x8bd8ad);
         bool special=holiday!=holidayDates.end();
         if(on)p.box(x+8,y,28,28,14,accent);
         if(special)p.box(x+17,y+28,5,4,2,0xFFAC74);
@@ -309,7 +327,7 @@ void position(int x,int y,int width,int height){
 void renderPanel(bool commit){
     if(panel==NONE)return;
     int width=panel==START_APPS?launcher::width():panel==PREFS?prefsWidth():popWidth;
-    int h=panel==PLAYER?mini::playerHeight(false):panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&!opt.holidays)?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):65+78*max(1,((int)folderApps().size()+3)/4);
+    int h=panel==PLAYER?mini::playerHeight(false):panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&!opt.holidays&&!sticky::hasDates())?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):65+78*max(1,((int)folderApps().size()+3)/4);
     if(h!=popHeight){
         popHeight=h;
         int x=screenW-px(popWidth+8),y=top+barHeightPx()+px(6);

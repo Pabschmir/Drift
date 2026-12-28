@@ -17,7 +17,7 @@ Str readShortcutKey(const Str& path){
 using IconKey=pair<Str,HWND>;
 map<IconKey,Art> iconCache;
 IconKey appIconKey(const Item& app){
-    return {app.path,(app.path==whatsAppTarget||app.path==spotifyTarget)?nullptr:app.hwnd};
+    return {app.path,packageTarget(app.path)?nullptr:app.hwnd};
 }
 IconKey folderIconKey(const Str& path){
     if(auto app=runningIconSource(items,path))return appIconKey(*app);
@@ -37,6 +37,16 @@ Art readStartArt(const Str& file){
 }
 bool iconBusy=false;
 void icon(Paint& p,const Str& path,float x,float y,float s,HWND hwnd=nullptr){
+    if(path==L"drift:translate"){
+        p.box(x+s*.07f,y+s*.07f,s*.86f,s*.86f,s*.17f,0xA9C7FA,1.f);
+        p.glyph(0xE775,x+s*.5f,y+s*.5f,s*.55f,0x203451);
+        return;
+    }
+    if(path==L"drift:notes"){
+        p.box(x+s*.07f,y+s*.07f,s*.86f,s*.86f,s*.17f,0xF2CE84,1.f);
+        for(int i=0;i<3;i++)p.box(x+s*.24f,y+s*(.32f+i*.16f),s*(i==2?.31f:.52f),s*.058f,s*.028f,0x69492F,.94f);
+        return;
+    }
     if(int i=widgetIndex(path);i>=0){
         auto& w=widgetPins[i];
         p.box(x,y,s,s,s*.26f,0x242424,.97f);
@@ -81,7 +91,7 @@ Art shellAppIcon(const Str& item){
     return art;
 }
 Art resolveIcon(const Str& path,HWND hwnd){
-    if(path==whatsAppTarget||path==spotifyTarget){
+    if(packageTarget(path)){
         if(auto image=shellAppIcon(path))return image;
         auto id=path.substr(path.find_last_of(L'\\')+1);
         auto app=winrt::Windows::ApplicationModel::AppInfo::GetFromAppUserModelId(id);
@@ -128,7 +138,7 @@ void scanAppIcons(bool poll,bool folderOpen){
     vector<IconKey> missing;
     auto add=[&](const Str& path,HWND h){
         pair<Str,HWND> key{path,h};
-        if(!path.empty()&&path!=startTarget&&widgetIndex(path)<0&&find(missing.begin(),missing.end(),key)==missing.end())missing.push_back(key);
+        if(!path.empty()&&path!=startTarget&&path!=L"drift:notes"&&path!=L"drift:translate"&&widgetIndex(path)<0&&find(missing.begin(),missing.end(),key)==missing.end())missing.push_back(key);
     };
     vector<Str> links;
     for(auto& pin:pins)if(dockKey(pin).ends_with(L".lnk")&&(files||!shortcutKeys.contains(pin)))links.push_back(pin);

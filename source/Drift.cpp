@@ -239,6 +239,8 @@ Str label(Str path){
 #include "ShellArt.h"
 #include "Motion.h"
 #include "Mixer.h"
+namespace translation {void open(Str value={});}
+namespace sticky {void open(int id=0,Str query={});void create(Str initial);void load();void tick();void shutdown();}
 #include "Dock.h"
 #include "Services.h"
 #include "Edge.h"

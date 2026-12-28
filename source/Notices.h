@@ -48,7 +48,8 @@ bool toastInput(UINT msg,int x,int y){
             persist();drawPanel();SetTimer(bar,42,2200,nullptr);
         }else{
             auto source=currentToast.source;nextToast();markApp(source);
-            if(source==L"drift.demo")openSource(source);else if(!openSource(source))PostMessage(bar,WM_APP+56,0,0);
+            if(source.starts_with(L"drift.note."))sticky::open(_wtoi(source.c_str()+11));
+            else if(source==L"drift.demo")openSource(source);else if(!openSource(source))PostMessage(bar,WM_APP+56,0,0);
         }
     }else if(msg==WM_CAPTURECHANGED&&toastMove.captured){
         toastMove.captured=false;SetTimer(bar,42,1800,nullptr);

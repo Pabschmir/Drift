@@ -26,7 +26,7 @@ int settingsRowAt(int x,int y){
     return index<pageRows()?index:-1;
 }
 const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"Codex usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates",L"Appearance",L"Keybinds",L"Advanced"};
-const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.9   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it.",L"Diagnostics, performance and recovery for this PC."};
+const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.10   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it.",L"Diagnostics, performance and recovery for this PC."};
 constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895,0xE790,0xE765,0xE90F};
 constexpr int navOrder[]={0,5,8,14,17,15,1,2,10,13,11,16,12,4,3,6,7,9};
 struct NavGroup{int first;const wchar_t* label;};
@@ -53,6 +53,7 @@ Str pcStatus(){return L"CPU "+percentText(stats.cpu)+L"   RAM "+percentText(stat
 Str sessionName(Str s){
     if(s.empty())return L"Automatic";
     auto app=shelfui::mediaToken(s);
+    if(app==L"amazonmusic")return L"Amazon Music";
     if(app==L"zen")return L"Zen Browser";
     if(app==L"msedge")return L"Microsoft Edge";
     if(app==L"chrome")return L"Google Chrome";
@@ -83,7 +84,7 @@ void buildRows(){
     };
     namespace a=appearance;
     if(page==17){
-        row(0,L"Version",L"0.9.9");
+        row(0,L"Version",L"0.9.10");
         row(0,L"Displays",to_wstring(GetSystemMetrics(SM_CMONITORS)));
         row(0,L"System scaling",sizeVal(int(lround(dpi*100))));
         row(0,L"Notification sync",notifyEnabled?L"Connected":noticeStatus);
@@ -170,9 +171,10 @@ void buildRows(){
         row(91,L"Import layout preset",L"Choose…");
     }else if(page==14){
         toggle(96,L"Check for updates daily",plusui::updates);
-        row(80,L"Updates & changelog",plusui::lastUpdate.empty()?L"Check now":plusui::lastUpdate);
+        row(390,L"Release notes",L"GitHub");
+        row(80,L"Check for updates",plusui::lastUpdate.empty()?L"Check now":plusui::lastUpdate);
         row(97,L"Roll back Drift",L"Previous version");
-        row(11,L"Check for app updates",L"WinGet");
+        row(11,L"Other app updates",L"WinGet");
     }else if(page==2){
         row(a::DockDisplay,L"Dock display",dockScreen::label());
         row(60,L"Dock position",edgeLabels[opt.dockEdge]);
@@ -821,6 +823,7 @@ void settingsClick(int x,int y){
             if(key==ui::Monitor||key==ui::Privacy)samplePC();
         }
     }else switch(id){
+    case 390:run(L"https://github.com/Pabschmir/Drift/releases/latest");return;
     case 300:floating::open(FOCUSVIEW);return;
     case 301:floating::open(GAMEVIEW);return;
     case 302:floating::open(VISUALVIEW);return;

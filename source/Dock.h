@@ -8,7 +8,7 @@ BOOL CALLBACK frameChild(HWND child,LPARAM data){
     DWORD pid=0;GetWindowThreadProcessId(child,&pid);
     if(!pid||pid==q.frame)return TRUE;
     wchar_t clsName[128]{};GetClassNameW(child,clsName,128);
-    if(!_wcsicmp(clsName,L"Windows.UI.Core.CoreWindow")){q.child=pid;return FALSE;}
+    if(!_wcsicmp(clsName,L"Windows.UI.Core.CoreWindow")||!_wcsicmp(clsName,L"Windows.UI.Core.AppWindow")){q.child=pid;return FALSE;}
     return TRUE;
 }
 DWORD dockProcess(HWND w,DWORD pid){
@@ -33,13 +33,20 @@ Str packageId(HWND w){
 bool matchesDockWindow(const Item& app,HWND window){
     if(!IsWindow(window)||!app.owns(window))return false;
     DWORD pid=0;GetWindowThreadProcessId(window,&pid);
+    if(app.path==L"drift:notes"||app.path==L"drift:translate"){
+        wchar_t cls[64]{};GetClassNameW(window,cls,64);
+        return pid==GetCurrentProcessId()&&!wcscmp(cls,app.path==L"drift:notes"?L"Drift.Sticky":L"Drift.Translate");
+    }
     return pid&&dockKey(windowExe(window))==app.key;
 }
 HWND preferredWindow(const Item& item){
     return shelfui::primary(item,recentWindows,[&](HWND w){return matchesDockWindow(item,w);});
 }
 void focusDockWindow(HWND window){
-    if(IsIconic(window))ShowWindowAsync(window,SW_RESTORE);
+    if(IsIconic(window)){
+        if(GetWindowThreadProcessId(window,nullptr)==GetCurrentThreadId())ShowWindow(window,SW_RESTORE);
+        else ShowWindowAsync(window,SW_RESTORE);
+    }
     SetForegroundWindow(window);
 }
 vector<Str> pins,trayPins;
@@ -163,7 +170,12 @@ BOOL CALLBACK collect(HWND w,LPARAM data){
     DWORD cloaked=0,pid=0;DwmGetWindowAttribute(w,DWMWA_CLOAKED,&cloaked,sizeof cloaked);
     if(cloaked)return TRUE;
     GetWindowThreadProcessId(w,&pid);
-    if(pid==GetCurrentProcessId())return TRUE;
+    if(pid==GetCurrentProcessId()){
+        wchar_t cls[64]{};GetClassNameW(w,cls,64);
+        if(!wcscmp(cls,L"Drift.Translate"))addDockApp(*reinterpret_cast<vector<Item>*>(data),L"drift:translate",L"drift:translate",w);
+        if(!wcscmp(cls,L"Drift.Sticky"))addDockApp(*reinterpret_cast<vector<Item>*>(data),L"drift:notes",L"drift:notes",w);
+        return TRUE;
+    }
     auto& list=*reinterpret_cast<vector<Item>*>(data);
     Str path=processPath(dockProcess(w,pid));if(path.empty())return TRUE;
     auto key=dockKey(path);
@@ -528,13 +540,15 @@ void openWidget(int index);
 void showStart();
 void run(const Str& path){
     if(test)return;
+    if(path==L"drift:translate"){translation::open();return;}
+    if(path==L"drift:notes"){sticky::open();return;}
     if(int i=widgetIndex(path);i>=0){openWidget(i);return;}
     if(path==startTarget){showStart();return;}
-    if(dockKey(path)==spotifyTarget){
+    if(auto target=dockKey(path);target==spotifyTarget||target==stickyNotesTarget){
         Ptr<IApplicationActivationManager> manager;DWORD pid=0;
         if(SUCCEEDED(CoCreateInstance(CLSID_ApplicationActivationManager,nullptr,CLSCTX_LOCAL_SERVER,IID_PPV_ARGS(&manager)))&&
-            SUCCEEDED(manager->ActivateApplication(wcsrchr(spotifyTarget,L'\\')+1,nullptr,AO_NONE,&pid)))return;
-        if((INT_PTR)ShellExecuteW(nullptr,L"open",L"explorer.exe",spotifyTarget,nullptr,SW_SHOWNORMAL)>32)return;
+            SUCCEEDED(manager->ActivateApplication(wcsrchr(target.c_str(),L'\\')+1,nullptr,AO_NONE,&pid)))return;
+        if((INT_PTR)ShellExecuteW(nullptr,L"open",L"explorer.exe",target.c_str(),nullptr,SW_SHOWNORMAL)>32)return;
     }
     if((INT_PTR)ShellExecuteW(nullptr,L"open",path.c_str(),nullptr,nullptr,SW_SHOWNORMAL)<=32)
         MessageBoxW(nullptr,L"Windows could not open this item.",L"Drift",MB_OK|MB_ICONINFORMATION);

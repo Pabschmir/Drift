@@ -17,7 +17,7 @@ void scheduleFiles(){
     looking=true;SetTimer(pop,88,localIntent()?65:170,nullptr);
 }
 bool previewable(const Str& path){
-    static const set<Str> types={L".jpg",L".jpeg",L".png",L".bmp",L".gif",L".webp",L".avif",L".heic",L".tiff",L".tif",L".mp4",L".m4v",L".mov",L".wmv",L".avi",L".mpg",L".mkv",L".webm"};
+    static const set<Str> types={L".jpg",L".jpeg",L".png",L".bmp",L".gif",L".webp",L".avif",L".heic",L".tiff",L".tif",L".mp4",L".m4v",L".mov",L".wmv",L".avi",L".mpg",L".mpeg",L".ogv",L".mkv",L".webm"};
     return types.contains(lower(PathFindExtensionW(path.c_str())));
 }
 Art thumbnail(const Str& path,int size=96){

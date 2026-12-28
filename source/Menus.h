@@ -7,6 +7,8 @@ void option(int id,Str name,bool selected=false,wchar_t glyph=0,Art image={}){
 }
 void separator(){option(0,L"");}
 void newInstance(const Item& item){
+    if(!test&&item.path==L"drift:translate"){translation::open();return;}
+    if(!test&&item.path==L"drift:notes"){sticky::create({});return;}
     if(test||item.kind!=APP||item.path.empty())return;
     auto actual=item.hwnd?windowExe(item.hwnd):item.path;
     auto exe=dockKey(actual);
@@ -75,6 +77,16 @@ void menu(int index,int tool){
     GetCursorPos(&menuPoint);
     if(index>=int(items.size()))return;
     if(index>=0)menuItem=items[index];
+    if(index>=0&&menuItem.path==L"drift:translate"){
+        option(13,L"Open Translate");
+        if(menuItem.pinned||pins.size()<shelfui::maxPins)option(11,menuItem.pinned?L"Unpin from Drift":L"Pin to Drift");
+        finishCommands();showPanel(COMMANDS);return;
+    }
+    if(index>=0&&menuItem.path==L"drift:notes"){
+        option(13,L"Quick Notes library");option(98,L"New note");
+        if(menuItem.pinned||pins.size()<shelfui::maxPins)option(11,menuItem.pinned?L"Unpin from Drift":L"Pin to Drift");
+        finishCommands();showPanel(COMMANDS);return;
+    }
     if(index!=-2&&tool<0)offerStart();
     if(index<0&&tool<0){
         if(!plusui::undo.empty())option(71,L"Undo removal");

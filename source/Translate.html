@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-driftTranslate'; base-uri 'none'; form-action 'none'">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#edf0f5;--muted:#a7aeb9;--blue:#abcaff;--card:#303339;--line:#494d54}
+body{margin:0;height:100vh;display:flex;flex-direction:column;gap:12px;padding:17px 20px 11px;background:#22252a;color:var(--ink);font:14px 'Segoe UI',sans-serif}
+button,select,textarea{font:inherit;border:0;color:inherit;background:transparent}
+button,select,label{cursor:pointer}
+button{padding:7px 11px;border-radius:8px;white-space:nowrap;transition:background .15s}
+button:hover:not(:disabled),button[aria-pressed=true]{background:#ffffff12;color:var(--blue)}
+button:disabled{opacity:.38;cursor:default}
+:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+header,main{display:grid;grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr)}
+select{border:1px solid #606670;height:41px;color:var(--blue);border-radius:9px;padding:0 12px;min-width:0}
+option{background:#282b31;color:var(--ink)}
+#swap{font-size:19px;color:var(--blue);margin:0 2px;padding:0}
+main{flex:1;min-height:0}
+article{display:flex;flex-direction:column;border-radius:13px;min-height:0;min-width:0;border:1px solid transparent}
+article:focus-within{border-color:#555e6b}
+article:last-child{grid-column:3;background:var(--card)}
+textarea{resize:none;flex:1;min-height:0;width:100%;outline:none!important;padding:12px 15px;font-size:clamp(18px,3.4vw,26px);line-height:1.36;scrollbar-width:thin}
+textarea.long{font-size:17px}textarea::placeholder{color:#989faa}#output::placeholder{color:#b1b6bf}
+nav,footer,.actions,label{display:flex;align-items:center;gap:6px}
+nav,footer{font-size:12px;color:var(--muted)}
+nav{padding:4px 7px;min-height:37px}
+nav span{padding-left:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.push{margin-left:auto}
+footer{border-top:1px solid var(--line);padding-top:9px;flex-wrap:wrap}
+label{padding:5px}input{accent-color:var(--blue);margin:0}
+#go{background:var(--blue);color:#172944;font-size:14px;font-weight:600;padding:8px 17px;border-radius:18px}
+#go:hover:not(:disabled){background:#c6daff;color:#14243f}
+#web,#copy,#pin{color:var(--blue)}
+#status{flex:1;min-width:80px;line-height:1.35}
+#error{color:#ffc3ac}
+@media(max-width:600px){
+ body{padding:10px;gap:7px}
+ main{grid-template-columns:1fr;grid-template-rows:1fr 1fr;gap:6px}
+ article:last-child{grid-column:1}
+ select{height:35px;padding:0 5px;font-size:13px}
+ textarea{padding:6px 10px}
+ footer{gap:2px;padding-top:5px}
+ #status{flex-basis:100%;padding:0 5px}nav{padding:0 5px;min-height:27px}
+ button{padding:5px 7px}#go{padding:6px 10px}
+}
+</style></head><body>
+<header>
+<select id="from" aria-label="Source language"></select>
+<button id="swap" title="Swap languages and text · Ctrl+Shift+S" disabled>⇄</button>
+<select id="to" aria-label="Translation language"></select>
+</header>
+<main>
+<article>
+<textarea id="input" aria-label="Text to translate" placeholder="Enter text" dir="auto" maxlength="2000" spellcheck="false" autofocus></textarea>
+<nav><span id="count">0 / 2,000</span><button class="push" id="clear" disabled>Clear</button></nav>
+</article>
+<article>
+<textarea id="output" aria-label="Translation" placeholder="Translation" dir="auto" readonly></textarea>
+<nav><span id="detected"></span><button id="copy" class="push" title="Copy translation · Ctrl+Shift+C" disabled>Copy</button></nav>
+</article>
+</main>
+<footer>
+<span id="status" role="status">Translation sends text to MyMemory.</span>
+<div class="actions push">
+<button id="web" title="Open in Google Translate" disabled>Google Translate ↗</button>
+<button id="pin" aria-pressed="false" title="Keep above other windows">Pin</button>
+<label title="Automatically send edits to MyMemory after a pause"><input id="live" type="checkbox">Live</label>
+<button id="go" title="Translate · Ctrl+Enter" disabled>Translate</button>
+</div>
+</footer>
+<script nonce="driftTranslate">
+'use strict'
+const $=id=>document.getElementById(id), bridge=window.chrome.webview
+const send=(op,fields={})=>bridge.postMessage({op,...fields})
+const input=$('input'),output=$('output'),from=$('from'),to=$('to'),live=$('live')
+const names=new Intl.DisplayNames(['en'],{type:'language'})
+const codes='af sq am ar hy az eu be bn bs bg ca ceb zh-CN zh-TW hr cs da nl en eo et fi fr gl ka de el gu ht ha he hi hu is id ga it ja kn kk km ko lo lv lt mk ms ml mt mr mn my ne no fa pl pt pa ro ru sr si sk sl so es sw sv tl ta te th tr uk ur uz vi cy zu'.split(' ')
+const name=c=>({'zh-CN':'Chinese (Simplified)','zh-TW':'Chinese (Traditional)',tl:'Filipino'}[c]||names.of(c))
+codes.sort((a,b)=>name(a).localeCompare(name(b)))
+from.add(new Option('Detect language','auto'))
+for(const c of codes)for(const el of [from,to])el.add(new Option(name(c),c))
+to.value='en'
+const cache=new Map()
+const key=()=>JSON.stringify([input.value,from.value,to.value])
+let serial=0,timer,detected='',pinned=false,busy=false
+function info(text){$('status').textContent=text}
+function buttons(){
+ const empty=!input.value.trim()||input.value.length>2000
+ $('go').disabled=busy||empty
+ $('web').disabled=empty
+ $('clear').disabled=!input.value
+ $('copy').disabled=!output.value
+ $('swap').disabled=from.value==='auto'&&!detected
+ $('count').textContent=input.value.length+' / 2,000'
+ for(const el of [input,output])el.classList.toggle('long',el.value.length>125)
+}
+function reset(){
+ clearTimeout(timer);serial++;busy=false;send('cancel')
+ output.value='';detected='';$('detected').textContent=''
+ info(live.checked?'Live · Sends text to MyMemory':'Translation sends text to MyMemory.')
+ buttons()
+}
+function edit(){
+ reset()
+ if(input.value.length>2000){info("Shorten to 2,000 characters.");return}
+ if(live.checked&&input.value.trim())timer=setTimeout(translate,650)
+}
+function payload(){return {value:input.value,from:from.value,to:to.value,serial}}
+function translate(){
+ clearTimeout(timer)
+ if(!input.value.trim()||busy||input.value.length>2000)return
+ if(cache.has(key())){display(cache.get(key()));return}
+ busy=true;info('Translating with MyMemory…');buttons()
+ send('translate',payload())
+}
+function languages(){send('languages',{from:from.value,to:to.value})}
+function pin(on){
+ pinned=on;$('pin').textContent=on?'Unpin':'Pin';$('pin').setAttribute('aria-pressed',String(on))
+}
+$('pin').onclick=()=>{pin(!pinned);send('pin',{on:pinned})}
+$('copy').onclick=()=>send('copy',{value:output.value})
+$('clear').onclick=()=>{input.value='';reset();input.focus()}
+$('go').onclick=translate
+$('web').onclick=()=>send('web',payload())
+$('swap').onclick=()=>{
+ const source=from.value==='auto'?detected:from.value
+ if(!source)return
+ const prior=input.value,translated=output.value
+ from.value=to.value;to.value=source
+ if(translated&&translated.length<=2000)input.value=translated
+ reset();languages()
+ if(translated&&input.value===translated){output.value=prior;buttons();info('Languages swapped')}
+ else if(live.checked)edit()
+}
+input.oninput=e=>{if(e.isComposing)reset();else edit()}
+input.oncompositionend=edit
+live.onchange=()=>{
+ if(live.checked)edit()
+ else{clearTimeout(timer);if(busy){busy=false;serial++;buttons()}send('cancel');info('Translation sends text to MyMemory.')}
+}
+from.onchange=to.onchange=()=>{languages();edit()}
+document.onkeydown=e=>{
+ if(e.isComposing)return
+ if(e.key==='Escape')send('close')
+ if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();translate()}
+ if(e.ctrlKey&&e.shiftKey&&e.code==='KeyC'){e.preventDefault();$('copy').click()}
+ if(e.ctrlKey&&e.shiftKey&&e.code==='KeyS'){e.preventDefault();$('swap').click()}
+}
+function display(d){
+   busy=false
+   output.value=d.translated
+   const code=d.language==='iw'?'he':d.language==='zh'?'zh-CN':d.language
+   detected=codes.includes(code)?code:''
+   $('detected').textContent=detected&&from.value==='auto'?name(detected)+' detected':''
+   info(output.value?(live.checked?'Live · Sends text to MyMemory':'MyMemory · Ctrl+Enter to translate'):'Unavailable. Retry or open Google Translate.')
+   buttons()
+}
+bridge.addEventListener('message',({data:d})=>{
+ if(d.info){info(d.info);return}
+ if(d.serial!==undefined){
+   if(d.serial!==serial)return
+   if(d.translated){
+     if(cache.size>=20)cache.delete(cache.keys().next().value)
+     cache.set(key(),d)
+   }
+   display(d);return
+ }
+ if(codes.includes(d.to))to.value=d.to
+ from.value=codes.includes(d.from)?d.from:'auto';pin(d.pin)
+ let value=d.initial||''
+ if(value){
+   from.value='auto'
+   const m=value.match(/^([\s\S]+) to ([^]+)$/i)
+   if(m){
+     const target=m[2].trim().toLowerCase()
+     const code=target==='chinese'?'zh-CN':codes.find(c=>[c,name(c)].some(n=>n.toLowerCase()===target))
+     if(code){to.value=code;value=m[1]}
+   }
+   input.value=value
+ }
+ reset();input.focus()
+ if(value&&value.length<=2000)translate()
+ else if(value){info('Shorten to 2,000 characters.');$('go').disabled=$('web').disabled=true}
+})
+send('ready')
+</script></body></html>

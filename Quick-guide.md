@@ -1,4 +1,4 @@
-# Drift 0.9.9 quick guide
+# Drift 0.9.10 quick guide
 
 ## Search shortcuts
 
@@ -66,9 +66,10 @@ Open Start and type **>** for commands. Select an example to edit it, then press
 | #ff5733 | Copy RGB or HSL values. |
 | 10pm London | Show local time for today in London. Also supports Tokyo, New York, Los Angeles, Jakarta, Paris, Singapore and Sydney. |
 | weather Tokyo | Request current conditions from Open-Meteo. |
-| translate hello to Japanese | Open Google Translate in your browser. |
-| >notes, >notes 2 | Open a sticky note. Choose another from Notes or use a number from 1 to 8. Edits save locally. |
-| >converter, >translate, >ocr | Convert values, prepare text for Google Translate or select a screen region for OCR. |
+| >translate hello to Japanese | Translate directly in Drift. The command sends the phrase to MyMemory when you run it. |
+| >notes, >notes budget | Open or search the Quick Notes library. Use >notes 2 for an original numbered note. |
+| >note, >note Buy milk | Create a new note, optionally with starting text. |
+| >converter, >translate, >ocr | Convert values, open the translation widget or select a screen region for OCR. |
 | >calendar, >player, >weather | Open a standalone widget. Weather needs a location in Settings. |
 | >crosshair, >xhair | Toggle the overlay. Add **setting** or **settings** to open the editor. |
 | >screenshot | Start your chosen screenshot tool. |
@@ -102,7 +103,9 @@ Choose **Currency** in Converter or type `100 SEK to EUR` or `100 Swedish kronor
 
 ## Widgets and appearance
 
-Drag a widget by its header. **Pin** keeps it above other apps. **Unpin** restores normal stacking. Each window remembers its position and pin state. The first note uses the existing Drift-notes.txt file.
+**Translate** shows two matte text panes and stacks them in narrow windows. Select languages or use automatic detection. Press Ctrl+Enter to translate, Ctrl+Shift+C to copy the result and Ctrl+Shift+S to swap languages. Live mode sends text to MyMemory when you pause typing. It starts off each time you reopen the widget. Only language preferences, pin state and window placement are saved by the widget. If the online endpoint is unavailable, use the Google Translate link.
+
+Drag a widget by its header. **Pin** keeps it above other apps. **Unpin** restores normal stacking. Each window remembers its position and pin state. Quick Notes imports the original text files once and leaves them intact. New edits save in the Quick Notes folder beside Drift.ini. Use the bottom toolbar for formatting, or type #, 1., - or [] followed by Space. Right-click a checklist row for its deadline. Due dates appear in Drift’s calendar. Banners require Drift to be running with banners enabled and catch up when quiet mode ends. Dates without times use 9 AM local time. Use the colour wheel to set a matte background, accent strip or new-note default. Use the top-right menu or right-click a note in the list to delete it. Right-click in Trash to restore it. More formatting options are in the bottom toolbar.
 
 - **Start & search → Search position** offers the default placement, the center and each screen edge.
 - **Weather → Show weather in dock** adds a live weather tile. Click it for the forecast.
@@ -114,7 +117,7 @@ Drag a widget by its header. **Pin** keeps it above other apps. **Unpin** restor
 
 - In Settings, use Ctrl+F to find a control. Use the arrow keys and Enter to jump to it. Esc clears search.
 - Under Desktop bar, switch a widget on to show its placement options. Switch it off to hide the options. Drift remembers placement separately for each bar.
-- Use the arrows to select a file in Start, then press Space for a thumbnail, text preview or muted video playback. WebView2 handles video formats supported on your PC. Use the controls to seek or unmute. Esc stops playback and goes back. Quick Look is optional under Start & search.
+- Use the arrows to select a file in Start, then press Space for a thumbnail, text preview or muted video playback. WebView2 handles video formats supported on your PC. Use the controls to seek or unmute. Backspace or Esc stops playback and returns to your results without editing the search text. Quick Look is optional under Start & search.
 - Left-click a dock app to return to its window. Clicking the sole active window minimizes it. Middle-click to request a new instance, including a fresh This PC window for File Explorer. Some apps reuse their existing window.
 - Drop a supported document onto a dock app to open it. Scroll over an app icon or its label to adjust its audio by 4 percentage points per wheel notch. Shift+scroll cycles grouped windows. Turn off **Dock & taskbar → Scroll to adjust app volume** to restore plain scrolling for window switching. Ctrl+scroll still controls volume. An app needs a Windows audio session.
 - In **Dock & taskbar**, turn on **Show labels for open apps** to display names next to running apps. Closed pins stay compact. Labels shorten or collapse to icons when space runs out.
@@ -130,4 +133,4 @@ Drag a widget by its header. **Pin** keeps it above other apps. **Unpin** restor
 - Layouts & profiles lets you import and export presets. Presets contain local shortcut paths. Only import trusted files.
 - In Wireless devices, choose **Battery source → Built-in only** to use Windows battery readings, supported XInput controllers and the 8K mouse receiver (373B:1278). A sleeping mouse can show its last known reading until it wakes. Optional sources remain available for other devices.
 - Quick tools has shortcuts for clipboard history, file stash, screenshot pinning, crosshair settings and the volume mixer.
-- Drift checks GitHub at startup up to once per day when enabled. Open Updates & changelog for release notes. Rollback needs a previous installer saved during an installed upgrade. The local preview uses a separate backup.
+- Drift checks GitHub at startup up to once per day when enabled. Select **Settings → Updates → Check for updates** to install a newer signed GitHub release and restart Drift. Install the first updater-enabled version manually. Portable builds use the release page. Keep your existing installation type to retain settings and notes. Rollback needs a previous installer saved during an installed upgrade. The local preview uses a separate backup.

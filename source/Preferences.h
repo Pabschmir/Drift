@@ -24,7 +24,7 @@ struct Options {
     Str aimImage;
     bool winStart=false,zenSites=false,windowsRecent=false;
     Str startImage;
-    Str player=L"Spotify",location,calendar,batteryTool;
+    Str player=L"Automatic",location,calendar,batteryTool;
     Str zone[3]={L"Singapore Standard Time",L"GMT Standard Time",L"Eastern Standard Time"};
     Str city[3]={L"Bali",L"Edinburgh",L"New York"};
     void profile(bool write){

@@ -167,7 +167,8 @@ void refreshPreviewPlayback();
 template<class T> Art mediaCover(const T& thumb,Track& now){
     if(!thumb)return {};
     namespace streams=winrt::Windows::Storage::Streams;
-    auto file=thumb.OpenReadAsync().get();auto bytes=file.Size();if(!bytes||bytes>5*1024*1024)return {};
+    auto stream=thumb.OpenReadAsync().get();auto bytes=stream.Size();if(!bytes||bytes>16*1024*1024)return {};
+    auto file=stream.GetInputStreamAt(0);
     auto data=file.ReadAsync(streams::Buffer((UINT)bytes),(UINT)bytes,streams::InputStreamOptions::None).get();
     Ptr<IStream> mem;mem.Attach(SHCreateMemStream(data.data(),data.Length()));
     Ptr<IWICImagingFactory> f;Ptr<IWICBitmapDecoder> d;Ptr<IWICBitmapFrameDecode> frame;Ptr<IWICBitmapScaler> scaler;
@@ -279,14 +280,18 @@ void syncTrack(int command=0,double fraction=0){
         try{
             if(!m)m=Sessions::RequestAsync().get();
             Session current=m.GetCurrentSession();
-            if(wanted==L"Spotify"||wanted==L"Automatic")target=current;
-            bool matched=false;
+            Str active=current?current.SourceAppUserModelId().c_str():L"";
+            bool automatic=wanted==L"Spotify"||wanted==L"Automatic";
+            int best=-1;
             for(auto s:m.GetSessions()){
                 Str id=s.SourceAppUserModelId().c_str();
                 if(find(available.begin(),available.end(),id)==available.end())available.push_back(id);
-                try{if(s.GetPlaybackInfo().PlaybackStatus()==Playback::Playing)playback[id]=true;else playback.try_emplace(id,false);}catch(...){}
-                bool choose=(wanted==L"Spotify"&&lower(id).find(L"spotify")!=Str::npos)||wanted==id;
-                if(choose&&(!matched||s.GetPlaybackInfo().PlaybackStatus()==Playback::Playing)){target=s;matched=true;}
+                bool playing=false;
+                try{playing=s.GetPlaybackInfo().PlaybackStatus()==Playback::Playing;}catch(...){}
+                playback[id]|=playing;
+                if(job&&!request.source.empty()?id!=request.source:!automatic&&wanted!=id)continue;
+                int score=8*playing+4*(id==active)+2*(wanted==L"Spotify"&&shelfui::mediaToken(id)==L"spotify")+(s==current);
+                if(score>best){target=s;best=score;}
             }
             if(target){
                 next.source=target.SourceAppUserModelId().c_str();
@@ -343,7 +348,20 @@ void syncTrack(int command=0,double fraction=0){
                 timeline(next,target);
                 auto meta=target.TryGetMediaPropertiesAsync().get();
                 next.title=meta.Title().c_str();next.artist=meta.Artist().c_str();
-                if(art)next.cover=mediaCover(meta.Thumbnail(),next);
+                bool amazon=shelfui::mediaToken(next.source)==L"amazonmusic";
+                if(amazon){
+                    next.sourceName=L"Amazon Music";
+                    if(next.artist.empty())next.artist=meta.AlbumArtist().c_str();
+                    for(Str suffix:{L" - Amazon Music",L" | Amazon Music"})if(next.title.ends_with(suffix))next.title.resize(next.title.size()-suffix.size());
+                }
+                if(art)for(int attempt=0;attempt<(amazon?2:1)&&!next.cover;attempt++)try{
+                    if(attempt){
+                        Sleep(160);auto retry=target.TryGetMediaPropertiesAsync().get();
+                        if(retry.Title()!=meta.Title())break;
+                        meta=retry;
+                    }
+                    next.cover=mediaCover(meta.Thumbnail(),next);
+                }catch(...){}
             }
         }catch(...){}
         HWND fallback=nullptr;
@@ -371,7 +389,11 @@ void syncTrack(int command=0,double fraction=0){
                     if(selected){changedSong=selected.MediaPropertiesChanged(invalidate);changedPlay=selected.PlaybackInfoChanged(invalidate);}
                 }
             }catch(...){}
-            players=available;playbackById=playback;auto fresh=next;reconcile(fresh,track);track=fresh;track.youtube=youtubeCaption(track);refreshDockMusic();mini::updateMeter();refreshPreviewPlayback();
+            players=available;playbackById=playback;auto fresh=next;
+            if(!fresh.cover&&art&&fresh.title==track.title&&fresh.artist==track.artist&&fresh.source==track.source){
+                fresh.cover=track.cover;fresh.album=track.album;fresh.tint=track.tint;
+            }
+            reconcile(fresh,track);track=fresh;track.youtube=youtubeCaption(track);refreshDockMusic();mini::updateMeter();refreshPreviewPlayback();
             if(track.title.empty()&&track.playing)track.title=track.artist.empty()?L"Playing":track.artist;
             if(job&&!sent){
                 if(job<=3&&request.source.empty()&&!target&&(wanted==L"Automatic"||wanted==L"Spotify"))sendKey(job==1?VK_MEDIA_PREV_TRACK:job==2?VK_MEDIA_PLAY_PAUSE:VK_MEDIA_NEXT_TRACK,false);

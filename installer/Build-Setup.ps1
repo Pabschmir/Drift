@@ -20,7 +20,7 @@ foreach($size in 44,50,150){
 $zip=[IO.Compression.ZipFile]::Open((Join-Path (Get-Location) $archive),'Create')
 try{foreach($cpu in 'x64','arm64'){
  $exe=if($cpu -eq 'x64'){$X64}else{$Arm64}
- if((Get-Item $exe).VersionInfo.ProductVersion -ne '0.9.9'){throw "Wrong Drift build for $cpu"}
+ if((Get-Item $exe).VersionInfo.ProductVersion -ne '0.9.10'){throw "Wrong Drift build for $cpu"}
  $manifest=(Get-Content installer/AppxManifest.xml -Raw).Replace('ARCHITECTURE',$cpu)
  [IO.File]::WriteAllText((Join-Path (Get-Location) 'build/setup/AppxManifest.xml'),$manifest)
  foreach($file in 'AppxManifest.xml','44.png','50.png','150.png'){

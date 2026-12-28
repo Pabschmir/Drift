@@ -654,7 +654,7 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
     }else if(ctrl&&vk==VK_RETURN)webSearch();return;}
     if(ctrl&&vk=='Z'){plusui::undoLast();filter();drawPanel();return;}
     if(!historyOpen&&hub::active){
-        if(vk==VK_ESCAPE&&hub::previewing){filter();drawPanel();return;}
+        if(vk==VK_ESCAPE&&hub::previewing){hub::endPreview();return;}
         if(vk==VK_TAB&&!hub::rows.empty()&&hub::rows[selected].title.starts_with(L">")){hub::set(hub::rows[selected].title);return;}
         if(vk==VK_RETURN){hub::execute(selected);return;}
         if(vk==VK_UP||vk==VK_DOWN){hub::move((vk==VK_UP?-1:1)*(hub::grid?hub::columns():1));return;}
@@ -711,12 +711,22 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
     drawPanel();
 }
 void character(wchar_t c){
+    // Backspace arrives as WM_CHAR. Consume it here so it cannot delete the query too.
+    if(c==8&&resultsView::active&&!resultsView::movie.empty()){
+        resultsView::hide();drawPanel();return;
+    }
     if(resultsView::active)return;
+    if(c==8&&hub::previewing){hub::endPreview();return;}
     if(c==L' '&&plusui::quick&&keyboardFocus&&hub::active&&selected>=0&&selected<int(hub::rows.size())&&!hub::rows[selected].file.empty()){
         hub::preview(hub::rows[selected].file);return;
     }
     if(c==L' '&&plusui::quick&&keyboardFocus&&searching()&&!historyOpen&&!hub::active){
-        int k=selected-firstApps()-int(picks.size());
+        int pick=selected-firstApps();
+        if(pick>=0&&pick<int(picks.size())){
+            auto& suggestion=suggestions[picks[pick]];
+            if(suggestion.kind==2){hub::preview(suggestion.path);return;}
+        }
+        int k=pick-int(picks.size());
         if(k>=0&&k<int(files.size())){hub::preview(files[k].path);return;}
     }
     caret=true;

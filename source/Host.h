@@ -27,10 +27,16 @@ void position();
 #include "Menus.h"
 #include "DockDrop.h"
 #include "DesktopTools.h"
+#include "Updater.h"
 #include "ExperienceSettings.h"
 #include "DesktopProfiles.h"
 void dispatch(int id){
     Item item=menuItem;int tool=menuTool;++menuSerial;hidePanel();
+    if(item.path==L"drift:translate"&&id==13){translation::open();return;}
+    if(item.path==L"drift:notes"&&id!=11){
+        if(id==98)sticky::create({});else if(id==13)sticky::open();
+        return;
+    }
     if(id==71){plusui::undoLast();return;}
     if(id==72){floating::open(SHELFVIEW);return;}
     if(id==73){utility::scan::begin(true);return;}
@@ -88,7 +94,7 @@ void dispatch(int id){
     if(id>=20&&id<=24){
         if(id==23){newInstance(item);return;}
         if(id==24){
-            auto args=(item.path==whatsAppTarget||item.path==spotifyTarget)?Str(L"shell:AppsFolder"):L"/select,\""+item.path+L"\"";
+            auto args=packageTarget(item.path)?Str(L"shell:AppsFolder"):L"/select,\""+item.path+L"\"";
             ShellExecuteW(nullptr,L"open",L"explorer.exe",args.c_str(),nullptr,SW_SHOWNORMAL);
         }
         if(!matchesDockWindow(item,item.hwnd))return;
@@ -339,7 +345,7 @@ void stop(){
     popupClip.reset();popupFrost.destroy();glass::rounded.reset();dockFrost.destroy();barFrost.destroy();
     if(closing)return;closing=true;
     ++trayRequest;trayPopup={};unhookDrops();restoreOverflow();hidePreview();closeToast();if(preview)DestroyWindow(preview);if(toast)DestroyWindow(toast);
-    if(!test)utility::pad::save();
+    if(!test){utility::pad::save();sticky::shutdown();}
     hidePanel();if(binWatch)SHChangeNotifyDeregister(binWatch);if(tip)DestroyWindow(tip);stopServices();companion::detach();if(companion::window)DestroyWindow(companion::window);restoreShell();removeBar();if(sideA)DestroyWindow(sideA);if(sideB)DestroyWindow(sideB);if(edge)DestroyWindow(edge);bindOutput(true);UnregisterHotKey(bar,1);
     DestroyWindow(pop);DestroyWindow(dock);DestroyWindow(bar);PostQuitMessage(0);
 }
@@ -644,7 +650,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(w==pop&&panel==TRAY){trayScroll=clamp(trayScroll-step,0,(int)tray.size()-trayRows());drawPanel();}
         if(w==pop&&panel==PREFS){pageScroll-=step*2;settingsHover=-1;drawPanel();}
         if(w==pop&&panel==CALENDAR){
-            if(pt.y>=350*(companion::opened?companion::popupScale:dpi)&&(!opt.calendar.empty()||opt.holidays))agendaScroll-=step;
+            if(pt.y>=350*(companion::opened?companion::popupScale:dpi)&&(!opt.calendar.empty()||opt.holidays||sticky::hasDates()))agendaScroll-=step;
             else{monthDelta=clamp(monthDelta-step,-1200,1200);chosenDay=agendaScroll=0;}
             drawPanel();
         }
@@ -719,6 +725,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             }))localData(true);
             lastPoint=pt;
         }
+        if(w==bar&&wp==54)sticky::tick();
         if(w==bar&&wp==118){progressFrame();return 0;}
         if(w==bar&&wp==117){studio::finishFocus();return 0;}
         if(w==bar&&wp==104){plusui::alarm();return 0;}
@@ -873,6 +880,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         }
         strip.attach(bar);shelf.attach(dock);fly.attach(pop);
         tip=make(false);tooltip.attach(tip);
+        if(!test)sticky::load();
         powerInfo();bindOutput();position();
         if(test){selfCheck();stop();}
         else{
@@ -883,7 +891,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             RegisterHotKey(bar,1,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,'D');
             ShowWindow(bar,SW_SHOWNOACTIVATE);ShowWindow(dock,SW_SHOWNOACTIVATE);
             clockTimer();watchBin();refreshBin();syncTrack();scanTray();connectNotices(hasIdentity()&&!askedBefore&&!notifyPaused);
-            loadTaskbarPreference();
+            loadTaskbarPreference();sticky::reopen();
             SetTimer(bar,102,2500,nullptr);SetTimer(bar,103,18000,nullptr);SetTimer(bar,105,180,nullptr);
             plusui::snapHook=SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART,EVENT_SYSTEM_MOVESIZEEND,nullptr,plusui::dragWindow,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             reloadSchedule();syncHolidays();getWeather();if(opt.visible(ui::WifiButton)||opt.visible(ui::BluetoothButton))radios();localData();samplePC();

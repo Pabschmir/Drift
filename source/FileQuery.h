@@ -21,7 +21,7 @@ struct FileQuery {
             }
             if(s==L"pic:"||s==L"video:"||s==L"audio:"||s==L"doc:"){
                 extension=s==L"pic:"?L"jpg;jpeg;png;gif;bmp;webp;heic;avif;tiff;svg":
-                    s==L"video:"?L"mp4;mov;mkv;webm;avi;wmv;m4v":
+                    s==L"video:"?L"mp4;mov;mkv;webm;avi;wmv;m4v;mpg;mpeg;ogv":
                     s==L"audio:"?L"mp3;wav;flac;ogg;m4a;aac;opus":L"doc;docx;pdf;xls;xlsx;txt;md;ppt;pptx;csv";
                 filtered=true;return;
             }

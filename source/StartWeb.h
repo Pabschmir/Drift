@@ -4,6 +4,26 @@ Ptr<ICoreWebView2Controller> controller;
 Ptr<ICoreWebView2> view;
 bool active=false,creating=false,failed=false,ready=false;
 Str address,movie,mediaUrl;
+Str playerUrl(){return mediaUrl+L"/player";}
+constexpr char playerHtml[]=R"html(<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+html,body{margin:0;width:100%;height:100%;background:#141518;color:#e4e6ed;font:15px 'Segoe UI',sans-serif;overflow:hidden}
+video{width:100%;height:100%;object-fit:contain}
+p{text-align:center;margin:0;position:absolute;inset:45% 15% auto;line-height:1.6}
+</style>
+<video controls autoplay muted playsinline preload="auto" controlslist="nodownload nofullscreen" disablepictureinpicture></video>
+<p hidden></p>
+<script>
+const v=document.querySelector('video'),hint=document.querySelector('p')
+v.onerror=()=>{
+ v.hidden=true;hint.hidden=false
+ hint.textContent='This video could not be played here. Choose Open in app to use your video player.'
+}
+v.src=location.pathname.slice(0,-7)
+v.addEventListener('loadeddata',()=>{v.play().catch(()=>{})},{once:true})
+</script>)html";
 Ptr<ICoreWebView2Environment> environment;
 Str videoMime(const Str& path){
     auto ext=lower(PathFindExtensionW(path.c_str()));
@@ -12,6 +32,8 @@ Str videoMime(const Str& path){
     if(ext==L".mkv")return L"video/x-matroska";
     if(ext==L".mov")return L"video/quicktime";
     if(ext==L".ogv")return L"video/ogg";
+    if(ext==L".wmv")return L"video/x-ms-wmv";
+    if(ext==L".mpg"||ext==L".mpeg")return L"video/mpeg";
     if(ext==L".avi")return L"video/x-msvideo";
     return {};
 }
@@ -33,10 +55,22 @@ void serve(ICoreWebView2WebResourceRequestedEventArgs* args){
     if(!environment||!active||movie.empty())return;
     Ptr<ICoreWebView2WebResourceRequest> req;LPWSTR raw=nullptr;
     if(FAILED(args->get_Request(&req))||FAILED(req->get_Uri(&raw))||!raw)return;
-    bool allowed=mediaUrl==raw;CoTaskMemFree(raw);if(!allowed)return;
+    Str url=raw;CoTaskMemFree(raw);
+    auto respond=[&](IStream* body,int status,PCWSTR reason,Str headers){
+        Ptr<ICoreWebView2WebResourceResponse> response;
+        if(SUCCEEDED(environment->CreateWebResourceResponse(body,status,reason,headers.c_str(),&response)))
+            args->put_Response(response.Get());
+    };
+    if(url==playerUrl()){
+        Ptr<IStream> html;
+        html.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(playerHtml),sizeof(playerHtml)-1));
+        respond(html.Get(),200,L"OK",L"Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n");
+        return;
+    }
+    if(url!=mediaUrl){respond(nullptr,404,L"Not Found",L"");return;}
     Ptr<IStream> stream;STATSTG stat{};
     if(FAILED(SHCreateStreamOnFileEx(movie.c_str(),STGM_READ|STGM_SHARE_DENY_NONE,0,FALSE,nullptr,&stream))||
-       FAILED(stream->Stat(&stat,STATFLAG_NONAME))||!stat.cbSize.QuadPart)return;
+       FAILED(stream->Stat(&stat,STATFLAG_NONAME))||!stat.cbSize.QuadPart){respond(nullptr,404,L"Not Found",L"");return;}
     Str headers=L"Cache-Control: no-store\r\nAccept-Ranges: bytes\r\nContent-Type: "+videoMime(movie)+L"\r\n";
     Ptr<ICoreWebView2HttpRequestHeaders> requestHeaders;
     raw=nullptr;Str range;
@@ -45,7 +79,9 @@ void serve(ICoreWebView2WebResourceRequestedEventArgs* args){
     }
     ULONGLONG size=stat.cbSize.QuadPart,first=0,last=size-1;
     if(!range.empty()){
-        if(!boundsFor(range,size,first,last))return;
+        if(!boundsFor(range,size,first,last)){
+            respond(nullptr,416,L"Range Not Satisfiable",L"Content-Range: bytes */"+to_wstring(size)+L"\r\n");return;
+        }
         LARGE_INTEGER pos{};pos.QuadPart=first;
         vector<BYTE> bytes(size_t(last-first+1));ULONG got=0;
         if(FAILED(stream->Seek(pos,STREAM_SEEK_SET,nullptr))||FAILED(stream->Read(bytes.data(),ULONG(bytes.size()),&got))||got!=bytes.size())return;
@@ -53,9 +89,7 @@ void serve(ICoreWebView2WebResourceRequestedEventArgs* args){
         headers+=L"Content-Range: bytes "+to_wstring(first)+L"-"+to_wstring(last)+L"/"+to_wstring(size)+L"\r\n";
     }
     headers+=L"Content-Length: "+to_wstring(last-first+1)+L"\r\n";
-    Ptr<ICoreWebView2WebResourceResponse> response;
-    if(SUCCEEDED(environment->CreateWebResourceResponse(stream.Get(),range.empty()?200:206,range.empty()?L"OK":L"Partial Content",headers.c_str(),&response)))
-        args->put_Response(response.Get());
+    respond(stream.Get(),range.empty()?200:206,range.empty()?L"OK":L"Partial Content",headers);
 }
 template<class I,class A,class B> struct Callback final:I{
     std::atomic<ULONG> refs{1};
@@ -93,11 +127,8 @@ void show(){
     controller->put_Bounds(bounds);controller->put_IsVisible(TRUE);
     controller->put_ZoomFactor(.90);
     if(!movie.empty()){
-        Str html=LR"(<html><body style="margin:0;background:#111;color:#eee;font:15px Segoe UI;display:grid;place-items:center">
-<video style="width:100%;height:100%;max-height:100vh" controls autoplay muted playsinline controlslist="nodownload nofullscreen" disablepictureinpicture
-onerror="this.hidden=true;document.querySelector('p').hidden=false" src=")"+mediaUrl+LR"("></video>
-<p hidden>Unsupported video or missing file. Try Open in app.</p></body></html>)";
-        if(FAILED(view->NavigateToString(html.c_str()))){failed=true;controller->put_IsVisible(FALSE);}
+        // Give the player and this one file a shared local origin. No filename enters the HTML.
+        if(FAILED(view->Navigate(playerUrl().c_str()))){failed=true;controller->put_IsVisible(FALSE);}
     }
     else if(test&&GetEnvironmentVariableW(L"DRIFT_CHECK_GOOGLE",nullptr,0))view->Navigate(L"https://www.google.com/search?q=unit+conversion");
     else if(test)view->NavigateToString(L"<html><body>Drift browser test</body></html>");
@@ -110,6 +141,8 @@ void onFail(){
 void setup(ICoreWebView2Controller* c){
     if(closing||!c){onFail();return;}
     controller=c;creating=false;
+    Ptr<ICoreWebView2Controller2> surface;
+    if(SUCCEEDED(controller.As(&surface)))surface->put_DefaultBackgroundColor({255,20,21,24});
     if(FAILED(c->get_CoreWebView2(view.GetAddressOf()))||!view){onFail();return;}
     Ptr<ICoreWebView2Settings> options;
     if(SUCCEEDED(view->get_Settings(&options))){
@@ -124,10 +157,10 @@ void setup(ICoreWebView2Controller* c){
     view->add_WebResourceRequested(resource.Get(),&token);
     auto navigation=handler<ICoreWebView2NavigationStartingEventHandler,ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs*>(
         [](auto,auto args){
-            if(test)return;
+            if(test&&movie.empty())return;
             LPWSTR raw=nullptr;if(FAILED(args->get_Uri(&raw))||!raw){args->put_Cancel(TRUE);return;}
             Str url=raw;CoTaskMemFree(raw);
-            if(!movie.empty()){if(url!=L"about:blank")args->put_Cancel(TRUE);return;}
+            if(!movie.empty()){if(url!=playerUrl())args->put_Cancel(TRUE);return;}
             if(url.starts_with(L"https://www.google.com/")||url.starts_with(L"https://consent.google.com/"))return;
             args->put_Cancel(TRUE);
             BOOL initiated=FALSE;args->get_IsUserInitiated(&initiated);
@@ -146,12 +179,24 @@ void setup(ICoreWebView2Controller* c){
         [](auto,auto args){
             BOOL ok=FALSE;args->get_IsSuccess(&ok);
             if(ok)ready=true;
+            else if(active&&!movie.empty())post(bar,[file=mediaUrl]{
+                if(active&&mediaUrl==file&&!ready){
+                    failed=true;if(controller)controller->put_IsVisible(FALSE);
+                    if(!test)drawPanel();
+                }
+            });
         });
     view->add_NavigationCompleted(complete.Get(),&token);
     auto keys=handler<ICoreWebView2AcceleratorKeyPressedEventHandler,ICoreWebView2Controller*,ICoreWebView2AcceleratorKeyPressedEventArgs*>(
         [](auto,auto args){
             UINT vk=0;args->get_VirtualKey(&vk);
-            if(vk==VK_ESCAPE&&active){args->put_Handled(TRUE);post(bar,[]{if(active){hide();SetFocus(pop);drawPanel();}});}
+            COREWEBVIEW2_KEY_EVENT_KIND kind{};args->get_KeyEventKind(&kind);
+            if((vk==VK_ESCAPE||(vk==VK_BACK&&!movie.empty()))&&active){
+                args->put_Handled(TRUE);
+                if(kind==COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN)post(bar,[file=mediaUrl]{
+                    if(active&&file==mediaUrl){hide();SetFocus(pop);drawPanel();}
+                });
+            }
         });
     controller->add_AcceleratorKeyPressed(keys.Get(),&token);
     if(active)show();else hide();

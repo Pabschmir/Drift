@@ -85,11 +85,11 @@ void profiles(bool importing){
 }
 bool checking=false;
 void checkUpdate(bool manual){
-    if(test||checking)return;
+    if(test||checking||updater::busy)return;
     FILETIME ft{};GetSystemTimeAsFileTime(&ft);
     unsigned day=unsigned(((uint64_t(ft.dwHighDateTime)<<32)|ft.dwLowDateTime)/864000000000ULL);
     if(!manual&&GetPrivateProfileIntW(L"Updates",L"Day",0,settings.c_str())==day)return;
-    checking=true;
+    checking=true;if(manual){lastUpdate=L"Checking GitHub…";drawPanel();}
     background([manual,day,to=bar]{
         Str tag,body;
         try{
@@ -99,16 +99,16 @@ void checkUpdate(bool manual){
         post(to,[=]{
             checking=false;
             if(closing)return;
-            int a=0,b=0,c=0;
-            if(swscanf_s(tag.c_str(),L"v%d.%d.%d",&a,&b,&c)!=3){
-                lastUpdate=L"Check failed";if(manual)utility::tell(L"Could not check GitHub. Try again later.");return;
+            array<int,3> available{},installed{};
+            if(!updater::version(tag,available)||!updater::version(Str(L"v")+updater::release,installed)){
+                lastUpdate=L"Check failed";drawPanel();if(manual)utility::tell(L"Could not check GitHub. Try again later.");return;
             }
-            bool newer=tuple{a,b,c}>tuple{0,9,9};
+            bool newer=available>installed;
             lastUpdate=newer?L"Available • "+tag:L"Up to date";
             WritePrivateProfileStringW(L"Updates",L"Day",to_wstring(day).c_str(),settings.c_str());
-            if(manual){
-                Str prompt=L"Installed 0.9.9   ·   Latest release "+tag+L"\n\n"+body.substr(0,1500)+L"\n\nOpen the official download page?";
-                if(MessageBoxW(pop,prompt.c_str(),L"Drift • Release notes",MB_YESNO)==IDYES)run(L"https://github.com/Pabschmir/Drift/releases/latest");
+            if(manual&&newer){
+                Str prompt=L"Download Drift "+tag+L" and restart? Your notes, pins and settings will be kept.\n\n"+body.substr(0,760);
+                if(MessageBoxW(pop,prompt.c_str(),L"Drift update",MB_YESNO|MB_ICONINFORMATION)==IDYES)updater::download(tag);
             }
             drawPanel();
         });

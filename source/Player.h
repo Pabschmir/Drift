@@ -7,15 +7,29 @@ int held=0,hovered=-1;
 Str volumeSource,meterSource;
 vector<Channel> channels;
 ULONGLONG nextScan=0;
+Str amazonTrack;
+set<Str> amazonSessions;
+int amazonLevel=-2;
+void restoreAmazon(){
+    if(test||shelfui::mediaToken(track.source)!=L"amazonmusic")return;
+    if(amazonLevel==-2)amazonLevel=int(GetPrivateProfileIntW(L"Media",L"AmazonLevel",1001,settings.c_str()));
+    set<Str> active;
+    for(auto& a:channels)if(a.ctl&&a.pid&&(shelfui::mediaToken(a.name)==L"amazonmusic"||shelfui::mediaToken(a.exe)==L"amazonmusic"||a.appId==lower(track.source))){
+        if(amazonLevel>=0&&amazonLevel<=1000&&!amazonSessions.contains(a.key))a.level(amazonLevel*.001f);
+        active.insert(a.key);
+    }
+    amazonSessions=std::move(active);
+}
 void refreshChannels(){
     scanAudio(channels,true);
+    restoreAmazon();
     nextScan=GetTickCount64()+4000;
 }
 bool matches(const Channel& a){
     if(!a.pid||!a.ctl||track.source.empty())return false;
     auto token=shelfui::mediaToken(track.source);
     auto actual=shelfui::mediaToken(a.name);
-    return !token.empty()&&(actual==token||a.appId==lower(track.source)||
+    return !token.empty()&&((token==L"amazonmusic"&&shelfui::mediaToken(a.exe)==token)||actual==token||a.appId==lower(track.source)||
         (!track.sourceName.empty()&&actual==shelfui::mediaToken(track.sourceName)));
 }
 Channel* playerVolume(){
@@ -29,6 +43,10 @@ Channel* playerVolume(){
 void setVolume(float value){
     if(track.source!=volumeSource)return;
     for(auto& a:channels)if(matches(a))a.level(value);
+    if(!test&&shelfui::mediaToken(track.source)==L"amazonmusic"){
+        amazonLevel=int(round(clamp(value,0.f,1.f)*1000));
+        WritePrivateProfileStringW(L"Media",L"AmazonLevel",to_wstring(amazonLevel).c_str(),settings.c_str());
+    }
 }
 double draft=0;
 Str seekSource,seekTitle;
@@ -119,6 +137,10 @@ void tick(){
 }
 void updateMeter(){
     if(test||closing)return;
+    auto song=shelfui::mediaToken(track.source)==L"amazonmusic"?track.title+L"\n"+track.artist:Str{};
+    if(amazonTrack!=song){
+        amazonTrack=song;amazonSessions.clear();nextScan=0;
+    }
     if(track.playing||panel==PLAYER||floating::hasPlayer())SetTimer(bar,56,track.playing?(panel==PLAYER?24:45):240,nullptr);
     else KillTimer(bar,56);
 }

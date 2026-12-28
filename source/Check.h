@@ -425,6 +425,96 @@ bool checkOcr(){
     });worker.join();return ok;
 }
 void selfCheck(){
+    if(shelfui::mediaToken(L"Amazon Music.exe")!=L"amazonmusic"||shelfui::mediaToken(L"AmazonMobileLLC.AmazonMusic_abc!App")!=L"amazonmusic")throw E_FAIL;
+    if(GetEnvironmentVariableW(L"DRIFT_CHECK_FEED",nullptr,0)){
+        auto feed=localBytes(L"build/Drift-update.p7m",65536);
+        auto tag=Str(L"v")+updater::release;
+        array<int,3> v{};
+        if(!updater::version(tag,v)||updater::version(tag+L"/bad",v))throw E_FAIL;
+        for(auto kind:{updater::Classic,updater::Bundle}){
+            auto bytes=localBytes(kind==updater::Classic?L"Drift-Setup.exe":L"build/Drift.msixbundle",128*1024*1024);
+            auto hash=updater::checkFeed(feed,tag,kind);
+            if(bytes.empty()||hash!=updater::sha(bytes.data(),bytes.size()))throw E_FAIL;
+            bytes[0]^=1;if(hash==updater::sha(bytes.data(),bytes.size()))throw E_FAIL;
+        }
+        auto reject=[](string f,Str t){try{updater::checkFeed(f,t,updater::Classic);}catch(...){return;}throw E_FAIL;};
+        reject(feed,tag+L"1");feed.back()^=1;reject(feed,tag);
+        recorder::saveFile(L"build/feed-check.txt","Signed installers verified. Wrong tag, altered data and signature rejected.",true);
+    }
+    if(GetEnvironmentVariableW(L"DRIFT_CHECK_TRANSLATE",nullptr,0)){
+        Str longText(501,L'界');longText+=L" words";
+        Str joined;
+        for(auto& part:translation::segments(longText)){
+            if(winrt::to_string(part).size()>500)throw E_FAIL;
+            joined+=part;
+        }
+        if(joined!=longText)throw E_FAIL;
+        translation::open(L"Hello world to Spanish");
+        auto page=static_pointer_cast<translation::Widget>(sticky::windows.at(-1));
+        auto start=GetTickCount64(),next=start;
+        while(GetTickCount64()-start<15000&&!page->verified){
+            MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}
+            if(page->ready&&GetTickCount64()>=next){
+                next=GetTickCount64()+250;
+                page->browser->ExecuteScript(L"if(to.value==='es'&&input.value==='Hello world'&&output.value.toLowerCase().includes('hola')&&detected==='en'){$('swap').click();if(to.value==='en'&&output.value==='Hello world')send('verified')}",nullptr);
+            }
+            Sleep(10);
+        }
+        sticky::shutdown();
+        if(!page->verified)throw E_FAIL;
+        recorder::saveFile(L"build/translate-check.txt","Online Spanish result, English detection and swap passed in "+to_string(GetTickCount64()-start)+" ms",true);
+    }
+    if(GetEnvironmentVariableW(L"DRIFT_CHECK_STICKY_APP",nullptr,0)){
+        vector<Item> apps;
+        EnumWindows(collect,(LPARAM)&apps);
+        auto it=find_if(apps.begin(),apps.end(),[](auto& app){return app.key==stickyNotesTarget;});
+        if(it==apps.end()||!preferredWindow(*it)||!resolveIcon(it->path,it->hwnd))throw E_FAIL;
+        recorder::saveFile(L"build/sticky-app-check.txt","Microsoft Sticky Notes frame, window selection and package artwork passed.",true);
+    }
+    if(GetEnvironmentVariableW(L"DRIFT_CHECK_NOTES",nullptr,0)){
+        auto prior=settings;
+        auto dir=fs::temp_directory_path()/(L"Drift-notes-check-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64()));
+        fs::create_directory(dir);settings=(dir/L"Drift.ini").wstring();
+        if(!recorder::saveFile((dir/L"Drift-notes.txt").wstring(),"Legacy note",true))throw E_FAIL;
+        sticky::load();sticky::open(1);sticky::open(0);
+        auto until=GetTickCount64()+14000;bool passed=false;ULONGLONG script=0;
+        while(GetTickCount64()<until){
+            MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}
+            if(sticky::windows.contains(1)&&sticky::windows.at(1)->presented&&sticky::windows.at(0)->presented&&GetTickCount64()>script){
+                script=GetTickCount64()+500;
+                sticky::windows.at(1)->browser->ExecuteScript(L"if(initialized && ed.innerText.includes('Legacy note')){$('action').click();if($('noteMenu').hidden||!$('more').hidden||$('noteCommand').textContent!=='Delete note')throw Error();$('expand').click();if($('more').hidden||!$('noteMenu').hidden)throw Error();$('title').value='Imported';setColor('#94a68b');note.due='203101010900';save()}",nullptr);
+            }
+            if(sticky::dates.size()==1&&sticky::title(sticky::all.at(1))==L"Imported"){
+                if(!passed){sticky::flush();passed=true;}
+                else if(sticky::canUpdate())break;
+            }
+            Sleep(10);
+        }
+        if(!passed||!sticky::canUpdate())throw E_FAIL;
+        for(auto& [key,page]:sticky::windows){
+            Ptr<ICoreWebView2Controller2> surface;COREWEBVIEW2_COLOR bg{};BOOL visible=FALSE;
+            if(FAILED(page->host.As(&surface))||FAILED(surface->get_DefaultBackgroundColor(&bg))||
+               bg.A!=255||bg.R!=32||bg.G!=33||bg.B!=34||FAILED(page->host->get_IsVisible(&visible))||!visible)throw E_FAIL;
+        }
+        for(bool remove:{true,false}){
+            auto library=sticky::windows.at(0);
+            auto js=Str(L"$('filter').value='")+(remove?L"All notes":L"Trash")+
+                L"';drawList();document.querySelector('.card').dispatchEvent(new MouseEvent('contextmenu',{clientX:25,clientY:45}));if(!$('noteMenu').hidden)$('noteCommand').click()";
+            library->browser->ExecuteScript(js.c_str(),nullptr);
+            auto limit=GetTickCount64()+4000;
+            while(sticky::all.at(1).GetNamedBoolean(L"trash",false)!=remove){
+                if(GetTickCount64()>limit)throw E_FAIL;
+                MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}
+                Sleep(10);
+            }
+            if(sticky::windows.contains(1)||sticky::dates.empty()!=remove)throw E_FAIL;
+        }
+        sticky::shutdown();
+        auto saved=JObject::Parse(utf16(localBytes(sticky::path(1),65536)));
+        if(!passed||sticky::text(saved,L"color")!=L"#94a68b"||sticky::text(saved,L"plain")!=L"Legacy note")throw E_FAIL;
+        sticky::all.clear();sticky::dates.clear();sticky::loaded=false;settings=prior;
+        recorder::saveFile(L"build/notes-check.txt","Matte startup, legacy import, library, WebView editor, colour, save, deadline, menu separation, right-click delete and restore passed.",true);
+    }
     {
         namespace h=launcher::hub;
         if(h::duration(L"15m")!=900||h::duration(L"2h")!=7200||h::duration(L"30s")!=30||
@@ -500,6 +590,7 @@ void selfCheck(){
             Sleep(10);
         }
         if(auto f=_wfopen(L"browser-check.txt",L"w")){fprintf(f,"Embedded page %s",web::ready?"loaded":web::failed?"failed":"timeout");fprintf(f,", exchange rates %s",utility::pad::rates.contains(L"GBP")&&utility::pad::rates.contains(L"IDR")?"available":"unavailable");fclose(f);}
+        if(fixture[0]&&(!web::view||!web::ready))throw E_FAIL;
         if(fixture[0]&&web::view){
             auto warmup=GetTickCount64()+1500;
             while(GetTickCount64()<warmup){
@@ -516,6 +607,31 @@ void selfCheck(){
                 Sleep(10);
             }
             if(auto f=_wfopen(L"browser-check.txt",L"a")){fwprintf(f,L" Video %ls",status->c_str());fclose(f);}
+            auto metrics=sticky::json::JsonArray::Parse(*status);
+            if(metrics.GetNumberAt(0)<=0||metrics.GetNumberAt(1)<2||metrics.GetNumberAt(2)<=0||
+                metrics.GetAt(3).ValueType()!=sticky::json::JsonValueType::Null)throw E_FAIL;
+            launcher::query=L"/sample";
+            launcher::character(8);
+            if(web::active||web::view||!web::movie.empty()||launcher::query!=L"/sample")throw E_FAIL;
+            web::open(fixture);
+            auto seekLimit=GetTickCount64()+10000,nextSample=GetTickCount64();
+            *status=L"";
+            while(*status!=L"true"&&GetTickCount64()<seekLimit){
+                MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}
+                if(web::ready&&web::view&&GetTickCount64()>=nextSample){
+                    nextSample=GetTickCount64()+150;
+                    web::view->ExecuteScript(L"(()=>{const v=document.querySelector('video');if(!v||!v.duration)return false;if(!v.dataset.test){v.pause();v.dataset.test='1';v.currentTime=v.duration/2;return false}return !v.seeking&&v.readyState>=2&&Math.abs(v.currentTime-v.duration/2)<0.1})()",result.Get());
+                }
+                Sleep(10);
+            }
+            if(*status!=L"true")throw E_FAIL;
+            launcher::key(VK_ESCAPE,false);
+            if(web::active||web::view||launcher::query!=L"/sample")throw E_FAIL;
+            launcher::hub::begin();launcher::hub::add(L"One",L"");launcher::hub::add(L"Two",L"");
+            launcher::selected=1;launcher::hub::beginPreview();launcher::character(8);
+            if(launcher::hub::previewing||launcher::hub::rows.size()!=2||launcher::selected!=1||launcher::query!=L"/sample")throw E_FAIL;
+            launcher::hub::reset();launcher::query.clear();launcher::selected=0;
+            if(auto f=_wfopen(L"browser-check.txt",L"a")){fprintf(f," Playback, reopen, seek, Backspace, Escape and selection passed.");fclose(f);}
         }
         web::shutdown();
     }
@@ -1007,5 +1123,5 @@ void selfCheck(){
     PROCESS_MEMORY_COUNTERS_EX mem{sizeof(mem)};
     GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&mem,sizeof(mem));
     zoom=150;auto discovery=sessionResult;sessionResult=S_OK;contactSheet();contactSheet(true);contactSheet(false,true);contactSheet(false,true,15);contactSheet(false,true,2);contactSheet(false,true,16);contactSheet(false,true,17);contactSheet(false,true,18);contactSheet(false,true,19);contactSheet(false,true,20);contactSheet(false,true,21);contactSheet(false,true,22);sessionResult=discovery;
-    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Route round trip %s. ",roundTrip?"passed":"unverified");fprintf(f,"App routing read 0x%08x. Resize, metadata, seek, power placement and SEK passed. ",unsigned(routeResult));fprintf(f,"Zen meters %d, nonzero peak %s. ",zenSessions,zenPeak?"yes":"no");fprintf(f,"Notes, floating widgets, independent pins, converter, commands, color wheel, crosshair raster, Zen ID, launcher positions and weather dock checks passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.9.9.0. Theme and profile round trips, prefix routes, widget sizing, power confirmation targets and launcher commands passed. Double-click actions and shortcuts passed. QR round trip, game detection, title progress, LRC timing, emoji search and new windows passed. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, eighteen settings pages, compact navigation, gaming mode toggle, notification-only dock bounce, settings search, bar placement pills and Control Center geometry, folder roundtrip, tray matching, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
+    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Route round trip %s. ",roundTrip?"passed":"unverified");fprintf(f,"App routing read 0x%08x. Resize, metadata, seek, power placement and SEK passed. ",unsigned(routeResult));fprintf(f,"Zen meters %d, nonzero peak %s. ",zenSessions,zenPeak?"yes":"no");fprintf(f,"Notes, floating widgets, independent pins, converter, commands, color wheel, crosshair raster, Zen ID, launcher positions and weather dock checks passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.9.10.0. Theme and profile round trips, prefix routes, widget sizing, power confirmation targets and launcher commands passed. Double-click actions and shortcuts passed. QR round trip, game detection, title progress, LRC timing, emoji search and new windows passed. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, eighteen settings pages, compact navigation, gaming mode toggle, notification-only dock bounce, settings search, bar placement pills and Control Center geometry, folder roundtrip, tray matching, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
 }

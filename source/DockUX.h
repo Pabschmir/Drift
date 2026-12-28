@@ -145,6 +145,8 @@ inline Str mediaToken(Str s){
     for(auto& c:s)c=wchar_t(towlower(c));
     if(auto i=s.find_last_of(L"\\/");i!=Str::npos)s=s.substr(i+1);
     if(s.ends_with(L".exe"))s.resize(s.size()-4);
+    if(s.find(L"amazonmusic")!=Str::npos||s.find(L"amazon music")!=Str::npos||
+        s.find(L"amazon.music")!=Str::npos||s.find(L"amazonmp3")!=Str::npos)return L"amazonmusic";
     if(s.starts_with(L"spotifyab.spotifymusic_")||s==L"spotifyab.spotifymusic"||s.starts_with(L"spotify."))return L"spotify";
     if(s==L"microsoft.microsoftedge"||s.starts_with(L"microsoft.microsoftedge_")||s.starts_with(L"msedge."))return L"msedge";
     if(s.starts_with(L"microsoft.zunemusic_")||s.starts_with(L"microsoft.windowsmediaplayer_"))return L"music.ui";

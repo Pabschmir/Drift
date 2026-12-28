@@ -32,10 +32,17 @@ inline int widgetIndex(const Str& path){
     return -1;
 }
 inline constexpr wchar_t startTarget[]=L"drift:start";
+inline constexpr wchar_t stickyNotesTarget[]=L"shell:AppsFolder\\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App";
 inline constexpr wchar_t whatsAppTarget[]=L"shell:AppsFolder\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App";
 inline constexpr wchar_t spotifyTarget[]=L"shell:AppsFolder\\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify";
+inline bool packageTarget(const Str& path){
+    return path==whatsAppTarget||path==spotifyTarget||path==stickyNotesTarget;
+}
 Str dockKey(Str path){
     for(auto& c:path)c=c==L'/'?L'\\':wchar_t(towlower(c));
+    if(path==L"shell:appsfolder\\microsoft.microsoftstickynotes_8wekyb3d8bbwe!app"||
+       (path.find(L"\\windowsapps\\microsoft.microsoftstickynotes_")!=Str::npos&&
+        path.ends_with(L"__8wekyb3d8bbwe\\microsoft.notes.exe")))return stickyNotesTarget;
     if(path==L"shell:appsfolder\\spotifyab.spotifymusic_zpdnekdrzrea0!spotify"||
        (path.find(L"\\windowsapps\\spotifyab.spotifymusic_")!=Str::npos&&
         path.ends_with(L"__zpdnekdrzrea0\\spotify.exe")))return spotifyTarget;
@@ -64,9 +71,12 @@ Str dockKey(Str path){
 }
 Str dockTarget(const Str& path){
     auto key=dockKey(path);
-    return key==whatsAppTarget||key==spotifyTarget?key:path;
+    return packageTarget(key)?key:path;
 }
 Str dockName(const Str& path){
+    if(dockKey(path)==stickyNotesTarget)return L"Sticky Notes";
+    if(path==L"drift:translate")return L"Translate";
+    if(path==L"drift:notes")return L"Quick Notes";
     if(int i=widgetIndex(path);i>=0)return widgetPins[i].name;
     if(path==startTarget)return L"Start";
     if(dockKey(path)==spotifyTarget)return L"Spotify";

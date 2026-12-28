@@ -7,7 +7,14 @@ Art image;
 bool grid=false;
 int columns(){return width()>=630?3:2;}
 int limit(){if(grid)return max(1,(bodyHeight()-174)/44)*columns();return max(1,(bodyHeight()-148)/54);}
+struct PreviewOrigin{
+    vector<Row> entries;
+    int index,offset;
+    bool wasActive,wasGrid;
+};
+optional<PreviewOrigin> origin;
 void reset(){
+    origin.reset();
     grid=active=previewing=false;rows.clear();image.reset();
 }
 void begin(){
@@ -90,9 +97,26 @@ void paint(Paint& p){
     }
     if(image)paintThumbnail(p,image,w/2,145+(bodyHeight()-218)/2,min(w-50,bodyHeight()-218));
 }
+void beginPreview(){
+    origin.emplace(PreviewOrigin{std::move(rows),selected,scroll,active,grid});
+    ++revision;looking=false;workers=0;
+    if(!test)KillTimer(pop,88);
+    rows.clear();image.reset();active=previewing=true;grid=false;
+    historyOpen=keyboardFocus=false;scroll=selected=0;over=-1;
+}
+void endPreview(){
+    if(!origin){filter();drawPanel();return;}
+    ++revision;previewing=false;image.reset();
+    rows=std::move(origin->entries);selected=origin->index;scroll=origin->offset;
+    active=origin->wasActive;grid=origin->wasGrid;origin.reset();
+    keyboardFocus=true;over=-1;
+    for(auto& f:files)if(!f.preview)f.requested=false;
+    if(!active)loadIcons();
+    drawPanel();
+}
 void preview(Str path){
     if(!resultsView::videoMime(path).empty()){resultsView::open(path);return;}
-    begin();previewing=true;
+    beginPreview();
     add(fs::path(path).filename().wstring(),L"Loading preview…",[path]{revealPath(path);});
     drawPanel();
     background([path,id=revision.load(),to=bar]{
@@ -105,7 +129,7 @@ void preview(Str path){
         }
         post(to,[=]{
             if(!previewing||revision.load()!=id||rows.empty())return;
-            image=art;rows[0].detail=art||!lines.empty()?L"Esc to return  ·  Enter to locate":L"No Windows preview available  ·  Enter to locate";
+            image=art;rows[0].detail=art||!lines.empty()?L"Backspace or Esc to return  ·  Enter to locate":L"No Windows preview available  ·  Enter to locate";
             for(auto& line:lines)add(line,L"");drawPanel();
         });
     });
@@ -209,7 +233,7 @@ void clips(Str match){
                     int c=choose({L"Copy",pinned?L"Remove favorite":L"Add favorite",thumb?L"Preview image":L"Copy as plain text",L"Delete from Windows history"},L"");
                     if(c==0)copy();
                     if(c==1){WritePrivateProfileStringW(L"ClipFavorites",key.c_str(),pinned?nullptr:L"1",settings.c_str());set(query);}
-                    if(c==2&&thumb){begin();previewing=true;image=thumb;add(L"Image",L"Enter to copy  ·  Esc to return",copy);drawPanel();return;}
+                    if(c==2&&thumb){beginPreview();image=thumb;add(L"Image",L"Enter to copy  ·  Backspace or Esc to return",copy);drawPanel();return;}
                     if(c==2&&item.Content().Contains(transfer::StandardDataFormats::Text())){picker::copy(name);hidePanel();}
                     if(c==3){transfer::Clipboard::DeleteItemFromHistory(item);set(query);}
                 });
@@ -305,8 +329,8 @@ bool route(){
             if(!active)begin();
             add(L">"+Str(entry.example),entry.description,[s=Str(entry.example)]{set(L">"+s);});
         }
-        for(Str s:{L"prefixes",L"profile",L"everything",L"qr",L"emoji",L"keepawake",L"lyrics",L"island",L"timer 10m",L"shutdown 30m",L"cancel",L"gamemode",L"notes",L"converter",L"calendar",L"player",L"weather",L"crosshair",L"xhair",L"screenshot",L"ocr",L"translate",L"power",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
-            if(help?lower(s).find(q)==Str::npos:(!lower(s).starts_with(q)||q==lower(s)||q==L"translate"||q==L"weather"))continue;
+        for(Str s:{L"prefixes",L"profile",L"everything",L"qr",L"emoji",L"keepawake",L"lyrics",L"island",L"timer 10m",L"shutdown 30m",L"cancel",L"gamemode",L"note",L"notes",L"converter",L"calendar",L"player",L"weather",L"crosshair",L"xhair",L"screenshot",L"ocr",L"translate",L"power",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
+            if(help?lower(s).find(q)==Str::npos:(!lower(s).starts_with(q)||q==lower(s)||q==L"translate"||q==L"weather"||q==L"note"))continue;
             if(!active)begin();
             add(help?L">"+s:s,L"Edit command",[s]{set(L">"+s);});
         }
@@ -355,12 +379,17 @@ bool route(){
             hidePanel();crosshair::toggle();
         });
     }else if(cmd==L"notes"&&arg.size()==1&&arg[0]>=L'1'&&arg[0]<=L'8'){
-        begin();add(L"Note "+arg,L"Open this sticky note",[n=arg[0]-L'1']{hidePanel();utility::pad::open(tiles::Notes,{},n);});
+        begin();add(L"Note "+arg,L"Open this sticky note",[n=arg[0]-L'1']{hidePanel();sticky::open(n+1);});
     }else if(explicitCommand&&(q==L"weather"||q==L"calendar"||q==L"player")){
         begin();add(q==L"weather"?L"Weather":q==L"calendar"?L"Calendar":L"Media player",L"Open a window · Pin it to keep it on top",[q]{
             if(q==L"weather"&&opt.location.empty())openPrefs(6);
             else floating::open(q==L"weather"?FORECAST:q==L"calendar"?CALENDAR:PLAYER);
         });
+    }else if(explicitCommand&&(cmd==L"note"||cmd==L"notes")){
+        auto value=arg.empty()?Str{}:query.substr(query.size()-arg.size());
+        begin();
+        if(cmd==L"note")add(L"New note",value.empty()?L"Start writing":value,[value]{hidePanel();sticky::create(value);});
+        else add(L"Quick Notes",value.empty()?L"Open your notes library":L"Search for "+value,[value]{hidePanel();sticky::open(0,value);});
     }else if(q==L"notes"||q==L"converter"||q==L"translate"||q==L"screenshot"||q==L"ocr"){
         int id=q==L"notes"?tiles::Notes:q==L"converter"?tiles::Convert:q==L"translate"?tiles::Translate:q==L"ocr"?tiles::Ocr:tiles::Shot;
         begin();add(tiles::names[id],id==tiles::Shot?utility::shotName():id==tiles::Ocr?L"Select text on screen":L"Open a window · Pin it to keep it on top",
@@ -400,12 +429,8 @@ bool route(){
         });
     }else if(cmd==L"weather"&&!arg.empty()){begin();add(arg,L"Check weather with Open-Meteo",[=]{weather(arg);});}
     else if(cmd==L"translate"&&!arg.empty()){
-        begin();add(arg,L"Open Google Translate in your browser",[=]{
-            Str text=arg,lang;auto i=arg.rfind(L" to ");
-            if(i!=Str::npos){map<Str,Str> langs={{L"japanese",L"ja"},{L"english",L"en"},{L"indonesian",L"id"},{L"french",L"fr"},{L"spanish",L"es"},{L"german",L"de"},{L"chinese",L"zh-CN"},{L"korean",L"ko"}};
-                lang=langs[arg.substr(i+4)];if(!lang.empty())text.resize(i);}
-            hidePanel();run(L"https://translate.google.com/?sl=auto&tl="+(lang.empty()?Str(L"en"):lang)+L"&text="+encoded(text));
-        });
+        auto value=query.substr(query.size()-arg.size());
+        begin();add(value,L"Translate with MyMemory in Drift",[value]{hidePanel();translation::open(value);});
     }else if(q==L"speedtest"){begin();add(L"Network speed",L"Measure download speed and latency",[]{floating::open(SPEEDVIEW);});}
     else if(cmd==L"uninstall"){
         begin();
