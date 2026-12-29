@@ -1,4 +1,5 @@
 // Mini player. The bars visualize recent session peaks, never captured audio.
+#include "MediaCadence.h"
 namespace mini {
 constexpr int height=286;
 int playerHeight(bool detached){return height+((detached?lyrics::detached:lyrics::expanded)?246:0);}
@@ -85,14 +86,28 @@ Str timeLabel(double seconds){
     auto part=[](int n){return (n<10?L"0":L"")+to_wstring(n);};
     return (t>=3600?to_wstring(t/3600)+L":"+part(t/60%60):to_wstring(t/60))+L":"+part(t%60);
 }
+bool dockMeter(){
+    return !tucked&&!fullscreen&&IsWindowVisible(dock)&&any_of(items.begin(),items.end(),[](auto& it){return shelfui::mediaTile(it);});
+}
+UINT meterInterval=0;
+void scheduleMeter(bool popup){
+    if(test||closing)return;
+    UINT next=cadence::interval(track.playing,popup,floating::visiblePlayer(),floating::visibleLyrics(),
+        track.playing&&dockMeter(),plusui::barLyrics,plusui::conserve());
+    if(next==meterInterval)return;
+    if(next)SetTimer(bar,56,next,nullptr);else KillTimer(bar,56);
+    meterInterval=next;
+}
 void tick(){
     auto now=GetTickCount64();
     if(track.source!=meterSource){
         meterSource=track.source;outputMeter=false;nextScan=0;dynamics={};envelope=0;
         fill(begin(levels),end(levels),0.f);
     }
-    if(now>=nextScan&&held!=11)refreshChannels();
-    if(track.playing){
+    bool dockVisible=dockMeter()&&!plusui::conserve();
+    bool peaks=panel==PLAYER||floating::visiblePlayer()||dockVisible;
+    if(peaks&&now>=nextScan&&held!=11)refreshChannels();
+    if(track.playing&&peaks){
         float peak=0;bool measured=false;
         // A browser stream can resume between scans. Trust a fresh peak even if
         // Windows marked the session inactive when we enumerated it.
@@ -110,7 +125,7 @@ void tick(){
         envelope+=(next-envelope)*(next>envelope?.89f:.30f);
         levels[23]=envelope;
     }
-    if(track.playing&&IsWindowVisible(dock))refreshDockMusic();
+    if(track.playing&&dockVisible)refreshDockMusic();
     if(floating::hasPlayer())floating::updatePlayer();
     if(panel!=PLAYER&&!floating::hasPlayer()&&!plusui::barLyrics)return;
     if(!polling&&now-sampled>=((lyrics::expanded||lyrics::detached||plusui::barLyrics||floating::hasPlayer())?500:2200)){
@@ -141,15 +156,14 @@ void updateMeter(){
     if(amazonTrack!=song){
         amazonTrack=song;amazonSessions.clear();nextScan=0;
     }
-    if(track.playing||panel==PLAYER||floating::hasPlayer())SetTimer(bar,56,track.playing?(panel==PLAYER?24:45):240,nullptr);
-    else KillTimer(bar,56);
+    scheduleMeter(panel==PLAYER);
 }
 void start(){
     hovered=-1;mediaErrorUntil=0;
     refreshChannels();sampled=GetTickCount64();syncTrack();updateMeter();
 }
 void stop(){
-    held=0;hovered=-1;if(floating::hasPlayer()){updateMeter();return;}if(!track.playing)KillTimer(bar,56);else if(!test&&!closing)SetTimer(bar,56,45,nullptr);
+    held=0;hovered=-1;scheduleMeter(false);
 }
 double seekFraction(int x){return clamp((x-21)/302.,0.,1.);}
 void slide(int x){
@@ -196,10 +210,10 @@ void paint(Paint& p,bool detached=false){
     int height=playerHeight(detached);
     auto shape=D2D1::RoundedRect(D2D1::RectF(1,1,343,height-1),17,17);
     p.glass(1,1,342,height-2,17,clamp(tint(),.83f,.93f));
-    D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(color,.25f)},{.6f,D2D1::ColorF(white,.045f)},{1,D2D1::ColorF(color,.02f)}};
+    D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(color,.32f)},{.55f,D2D1::ColorF(color,.16f)},{1,D2D1::ColorF(color,.27f)}};
     Ptr<ID2D1GradientStopCollection> palette;Ptr<ID2D1LinearGradientBrush> blend;
-    if(SUCCEEDED(p.dc->CreateGradientStopCollection(stops,3,&palette))&&
-       SUCCEEDED(p.dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({14,0},{232,278}),palette.Get(),&blend)))
+    if(style13::mediaTint&&SUCCEEDED(p.dc->CreateGradientStopCollection(stops,3,&palette))&&
+       SUCCEEDED(p.dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({14,0},{320,float(height)}),palette.Get(),&blend)))
         p.dc->FillRoundedRectangle(shape,blend.Get());
 
     p.box(20,2,304,1,0,white,.22f);

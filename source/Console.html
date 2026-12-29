@@ -9,8 +9,27 @@ button:hover{background:#484e59}button:disabled{opacity:.5}#term{flex:1;min-heig
 footer{font-size:12px;color:#aeb8c6}#editor{flex:1;min-height:0;display:flex;flex-direction:column;padding:14px;gap:12px}
 textarea{resize:none;flex:1;min-height:80px;border:none;border-radius:10px;background:#242831;font:14px/1.6 Consolas;color:inherit;padding:12px}
 [hidden]{display:none!important}code{color:#b8daf6}
+body{background:linear-gradient(125deg,color-mix(in srgb,var(--accent) 7%,var(--base)),var(--base) 70%);color:#f2f3f4;padding:0 9px;overflow:hidden;--wash:#ffffff0d;--line:#ffffff1a;--sub:#b3b5ba;font-family:'Segoe UI Variable','Segoe UI'}
+body.light{color-scheme:light;color:#22262c;--wash:#0000000a;--line:#00000018;--sub:#545961}
+header,footer{padding:10px 4px;background:none;gap:6px}
+button,select{height:33px;border:1px solid transparent;background:transparent;border-radius:11px;font-size:13px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+body.motion button{transition:background .18s,transform .18s}
+body.motion button:active{transform:scale(.95)}
+button:hover,select{background:var(--wash);border-color:var(--line)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--accent)}
+#label{color:inherit;font-weight:600}#expand,#save{color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,transparent);font-weight:600}
+#close{width:33px;font-size:15px}#expand:hover,#save:hover{background:color-mix(in srgb,var(--accent) 25%,transparent)}
+#term,textarea{background:var(--paper);padding:15px 12px 12px 16px;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+textarea{overflow:auto}code{color:var(--accent)}
+.xterm-viewport::-webkit-scrollbar{width:7px}.xterm-viewport::-webkit-scrollbar-thumb{background:#8885;border-radius:9px}
+footer{color:var(--sub);min-height:41px}
+kbd{background:var(--wash);border:1px solid var(--line);border-radius:6px;font:11px 'Segoe UI';padding:1px 6px;margin-left:8px}
+svg{height:16px;width:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#brand{color:var(--accent);width:22px;height:22px;margin:0 5px}
+@media(max-width:600px){button span,#brand{display:none}button{padding:6px}body{padding:0 5px}footer{gap:3px}kbd{margin-left:2px}}
 </style>
-<header><select id="shell" aria-label="Shell"><option>PowerShell</option><option>CMD</option><option>Linux · WSL</option></select><span id="label">Terminal</span><button id="preferred">Make default</button><button id="admin">Administrator…</button><button id="expand">Expand ↗</button><button id="close" title="Close">✕</button></header>
+<header><svg id="brand" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></svg><select id="shell" aria-label="Shell"><option>PowerShell</option><option>CMD</option><option>Linux · WSL</option></select><span id="label"></span><button id="preferred" title="Make default" aria-label="Make default"><svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9Z"/></svg><span>Make default</span></button><button id="admin" title="Administrator" aria-label="Administrator"><svg viewBox="0 0 24 24"><path d="m12 3 8 3v5q0 6-8 10-8-4-8-10V6Z"/></svg><span>Administrator</span></button><button id="expand" title="Expand" aria-label="Expand"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M4 14v6h6m-6 0 7-7"/></svg><span>Expand</span></button><button id="close" title="Close">✕</button></header>
 <div id="term"></div>
 <div id="editor" hidden><strong>Aliases and workflows</strong>
 <div>One command per line. Run it with <code>:name</code>. Separate steps with <code> | </code>. Lines starting with a semicolon are examples.</div>
@@ -27,7 +46,7 @@ function resize(){
  if(!term)return
  const rect=$('term').getBoundingClientRect(),m=term._core._renderService.dimensions.css.cell
  if(!m.width||!m.height)return
- const cols=Math.max(15,Math.floor((rect.width-37)/m.width)),rows=Math.max(2,Math.floor((rect.height-20)/m.height))
+ const cols=Math.max(15,Math.floor((rect.width-39)/m.width)),rows=Math.max(2,Math.floor((rect.height-30)/m.height))
  if(term.cols!==cols||term.rows!==rows)term.resize(cols,rows)
  send('resize',{cols,rows})
 }
@@ -38,19 +57,23 @@ $('expand').onclick=()=>send('expand')
 $('close').onclick=()=>send('close')
 $('save').onclick=()=>send('save',{rules:$('rules').value})
 bridge.addEventListener('message',({data:d})=>{
+ if(d.base){
+ document.body.classList.toggle('light',d.light);document.body.classList.toggle('motion',d.motion)
+ for(const key of ['base','accent','paper'])document.body.style.setProperty('--'+key,d[key])
+ }
  if(d.bytes){term.write(Uint8Array.from(atob(d.bytes),c=>c.charCodeAt(0)));return}
  if(d.info){$('status').textContent=d.info;return}
  if(d.selected!==undefined){$('shell').selectedIndex=d.selected;term?.focus();return}
- if(d.expanded){expanded=true;$('expand').hidden=true;resize();term?.focus();return}
+ if(d.expanded){$('escape')?.remove();$('back')?.remove();expanded=true;$('expand').hidden=true;resize();term?.focus();return}
  if(d.rules!==undefined){
  for(const id of ['shell','admin','expand','term','preferred'])$(id).hidden=true
  $('editor').hidden=false;$('label').textContent='Drift commands';$('rules').value=d.rules;$('status').textContent='Saved locally · Ctrl+S to save';return
  }
  $('preferred').hidden=d.preferred
  $('expand').hidden=!d.inline;$('shell').selectedIndex=d.shell
- $('status').textContent='↑ ↓ History　 Tab Complete　 Ctrl+C Interrupt　 Esc Back'
+ $('status').innerHTML='<kbd>↑ ↓</kbd> History <kbd>Tab</kbd> Complete <kbd>Ctrl C</kbd> Interrupt'+(d.inline?'<kbd id="escape">Esc</kbd><span id="back">Back</span>':'')
  if(!term){
- term=new Terminal({cursorBlink:true,scrollback:3000,fontFamily:'Cascadia Mono,Consolas,monospace',fontSize:14,theme:{background:'#191c21',foreground:'#edf0f5',cursor:'#bdd9ff'}})
+ term=new Terminal({cursorBlink:true,scrollback:3000,fontFamily:'Cascadia Mono,Consolas,monospace',fontSize:14,lineHeight:1.16,theme:{background:d.paper,foreground:d.light?'#212429':'#eef0f1',cursor:d.accent,selectionBackground:d.accent+'55'}})
  term.open($('term'));term.onData(value=>send('input',{value}))
  new ResizeObserver(resize).observe($('term'))
  }else term.reset()

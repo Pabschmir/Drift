@@ -5,6 +5,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <fstream>
+#include <exdisp.h>
 #include "qr/quirc.h"
 #include "qr/qrcodegen.hpp"
 #include <sstream>
@@ -30,6 +31,8 @@
 #include <d2d1_1.h>
 #include <dcomp.h>
 #include <dwrite.h>
+#include <dwrite_3.h>
+#include <commdlg.h>
 #include <wincodec.h>
 #include <mmdeviceapi.h>
 #include <devicetopology.h>
@@ -93,6 +96,7 @@ Ptr<ID3D11Device> gpu;
 Ptr<ID2D1Device> d2;
 Ptr<IDCompositionDesktopDevice> comp;
 Ptr<IDWriteFactory> dw;
+#include "Style13.h"
 Ptr<IWICImagingFactory> wic;
 void initGraphics(){
     auto create=[](D3D_DRIVER_TYPE type){return D3D11CreateDevice(nullptr,type,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&gpu,nullptr,nullptr);};
@@ -106,14 +110,19 @@ void initGraphics(){
 constexpr UINT white=0xFAFAFA,dim=0xC3C3C3,accent=0xF3F3F3,slate=0x2B2B2B,night=0x161616;
 #include "Options.h"
 #include "Appearance.h"
+#include "Personal.h"
 struct Paint{
     ID2D1DeviceContext* dc;
     Ptr<ID2D1SolidColorBrush> brush;
     Paint(ID2D1DeviceContext* p):dc(p){check(dc->CreateSolidColorBrush(D2D1::ColorF(0u),&brush));}
     bool light=false,joined=false,monochrome=false;
+    int area=personal::Panels;
     float surfaceOpacity=1;
     ID2D1Brush* ink(UINT c,float alpha=1){
-        if(c==accent)c=appearance::shade(light,appearance::color);
+        if(c==accent){
+            c=appearance::shade(light,appearance::color);
+            if(personal::wallpaper&&personal::sampled)c=appearance::legible(appearance::blend(c,personal::hue,personal::intensity),light);
+        }
         else if(appearance::useText&&c==white)c=appearance::legible(appearance::foreground,light);
         else if(light&&(c==white||c==dim||c==night||c==slate||c==0x222222||c==0x191919||c==0x090909))c^=0xffffff;
         brush->SetColor(D2D1::ColorF(c,alpha));return brush.Get();}
@@ -126,29 +135,52 @@ struct Paint{
         if(joined&&x<=1&&y<=1&&w>=340)return;
         namespace a=appearance;
         r=min({a::curve(r),w*.5f,h*.5f});
-        if(a::solid)opacity=opacity>0?1:0;
-        else opacity*=a::coverage*.01f;
+        int finish=personal::finish(area);
+        bool liquid=finish==personal::Liquid;
+        if(opacity<=0)return;
+        UINT base=personal::tint(a::surface(light));
+        if(finish==personal::Solid||finish==personal::Matte){
+            if(finish==personal::Matte)base=a::blend(base,light?0xf4f4f5:0x090a0c,62);
+            box(x,y,w,h,r,base,finish==personal::Solid?1.f:.99f);
+            if(r&&finish==personal::Matte)box(x,y,w,h,r,0xffffff,a::edge*.005f,true);
+            return;
+        }
+        if(finish==personal::Clear)opacity*=.36f;
+        else if(finish==personal::Frost)opacity*=.86f;
+        else if(liquid){
+            bool small=area==personal::Dock||area==personal::Bar;
+            opacity=clamp(opacity*a::coverage*.009f,small?.32f:.60f,small?.62f:.76f);
+            base=a::blend(base,light?0xe9eff6:0x10151e,26);
+        }else opacity*=a::coverage*.01f;
         opacity*=surfaceOpacity;
-        auto base=a::blend(light?0xeef0f3:0x202226,a::base,a::strength);
         if(r&&a::shadow)box(x,y+1,w,h,r,0,a::shadow*.003f*opacity);
         D2D1_GRADIENT_STOP stops[]={
-            {0,D2D1::ColorF(a::blend(base,0xffffff,a::solid?0:light?22:9),opacity)},
-            {.54f,D2D1::ColorF(base,opacity)},
-            {1,D2D1::ColorF(a::blend(base,0,a::solid?0:light?6:18),opacity)}};
+            {0,D2D1::ColorF(a::blend(base,0xffffff,liquid?13:light?22:9),opacity)},
+            {liquid?.32f:.54f,D2D1::ColorF(base,opacity)},
+            {1,D2D1::ColorF(a::blend(base,0,light?6:14),opacity)}};
         Ptr<ID2D1GradientStopCollection> colors;Ptr<ID2D1LinearGradientBrush> fade;
         check(dc->CreateGradientStopCollection(stops,3,&colors));
         check(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({x+w*.42f,y},{x+w*.58f,y+h}),colors.Get(),&fade));
-        dc->FillRoundedRectangle(D2D1::RoundedRect({x,y,x+w,y+h},r,r),fade.Get());
-        if(r>0)box(x,y,w,h,r,0xffffff,a::edge*.01f*opacity,true);
+        auto shape=D2D1::RoundedRect({x,y,x+w,y+h},r,r);
+        dc->FillRoundedRectangle(shape,fade.Get());
+        if(liquid&&a::edge){
+            float a1=min(1.f,a::edge*.039f);
+            D2D1_GRADIENT_STOP rim[]={{0,D2D1::ColorF(0xffffff,a1)},{.33f,D2D1::ColorF(0xffffff,a1*.27f)},
+                {.72f,D2D1::ColorF(0xb4d2ea,a1*.13f)},{1,D2D1::ColorF(0xffffff,a1*.65f)}};
+            Ptr<ID2D1GradientStopCollection> edges;Ptr<ID2D1LinearGradientBrush> line;
+            check(dc->CreateGradientStopCollection(rim,4,&edges));
+            check(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({x,y},{x+w*.65f,y+h}),edges.Get(),&line));
+            dc->DrawRoundedRectangle(shape,line.Get(),1.f);
+        }else if(r>0)box(x,y,w,h,r,0xffffff,a::edge*.01f*opacity,true);
     }
     void text(const Str& str,float x,float y,float w,float h,float size=13,UINT col=white,bool mid=false,bool bold=false,bool icon=false,bool right=false){
         if(str.empty()||w<=0||h<=0)return;
-        using Key=tuple<float,bool,bool,bool,bool>;
+        using Key=tuple<float,bool,bool,bool,bool,Str>;
         static map<Key,Ptr<IDWriteTextFormat>> formats;
         if(formats.size()>192)formats.clear();
-        auto& f=formats[{size,mid,bold,icon,right}];
+        auto& f=formats[{size,mid,bold,icon,right,style13::family}];
         if(!f){
-            check(dw->CreateTextFormat(icon?L"Segoe Fluent Icons":L"Segoe UI",nullptr,bold?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"en-US",&f));
+            check(dw->CreateTextFormat(icon?L"Segoe Fluent Icons":style13::face(),icon?nullptr:style13::fonts(),bold?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"en-US",&f));
             f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             if(right)f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -156,7 +188,7 @@ struct Paint{
         }
         using LayoutKey=tuple<Key,float,float,Str>;
         static map<LayoutKey,Ptr<IDWriteTextLayout>> layouts;
-        LayoutKey key{{size,mid,bold,icon,right},w,h,str};
+        LayoutKey key{{size,mid,bold,icon,right,style13::family},w,h,str};
         static deque<decltype(layouts)::iterator> insertionOrder;
         auto it=layouts.find(key);
         if(it==layouts.end()){

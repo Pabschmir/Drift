@@ -173,7 +173,7 @@ void paint(Paint& p){
 }
 void click(int x,int y){
     if(y<50){
-        if(x<65){if(searching){searching=false;status.clear();scroll=0;drawPanel();}else showPanel(CENTER);return;}
+        if(x<65){if(searching){searching=false;status.clear();scroll=0;drawPanel();}else navigatePanel(CENTER);return;}
         if(x>=266&&(busy||radioBusy||!pendingId.empty()))return;
         if(x>=266&&(bluetooth==0||bluetooth==1)){status.clear();searching=false;toggleRadio(2);return;}
         if(x>=207&&x<266){if(searching)discover();else refresh();radios();return;}

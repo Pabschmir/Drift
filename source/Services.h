@@ -33,13 +33,27 @@ void background(Action action){
 void downloads::poll(){
     static ULONGLONG next=0;
     if(pending||GetTickCount64()<next)return;
-    pending=true;next=GetTickCount64()+2500;
-    background([to=bar]{
+    // Skip directory scans and worker creation when Downloads has not changed.
+    // Still sample growing files because a browser can hold the same handle open.
+    static HANDLE watch=INVALID_HANDLE_VALUE;
+    static ULONGLONG renew=0;
+    auto now=GetTickCount64();
+    next=now+2500;
+    if(watch!=INVALID_HANDLE_VALUE){
+        DWORD state=WaitForSingleObject(watch,0);
+        if(now>=renew||state==WAIT_FAILED||(state==WAIT_OBJECT_0&&!FindNextChangeNotification(watch))){
+            FindCloseChangeNotification(watch);watch=INVALID_HANDLE_VALUE;
+        }else if(state==WAIT_TIMEOUT&&!prior[0].count&&!prior[1].count)return;
+    }
+    pending=true;
+    background([to=bar,subscribe=watch==INVALID_HANDLE_VALUE]{
+        HANDLE listener=INVALID_HANDLE_VALUE;
         array<Sample,2> sample{};
         PWSTR raw=nullptr;
         if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads,KF_FLAG_DONT_VERIFY,nullptr,&raw))){
             Str dir=raw;CoTaskMemFree(raw);
             if(!PathIsUNCW(dir.c_str())&&dir.size()>3&&GetDriveTypeW(dir.substr(0,3).c_str())==DRIVE_FIXED){
+                if(subscribe)listener=FindFirstChangeNotificationW(dir.c_str(),FALSE,FILE_NOTIFY_CHANGE_FILE_NAME|FILE_NOTIFY_CHANGE_SIZE);
                 for(int i=0;i<2;i++){
                     WIN32_FIND_DATAW data{};
                     auto query=dir+(i?L"\\*.crdownload":L"\\*.part");
@@ -53,7 +67,8 @@ void downloads::poll(){
                 }
             }
         }
-        post(to,[sample]{
+        post(to,[sample,listener]{
+            if(listener!=INVALID_HANDLE_VALUE){watch=listener;renew=GetTickCount64()+60000;}
             for(int i=0;i<2;i++){
                 if(!sample[i].count)until[i]=0;
                 else if(prior[i].count&&sample[i].bytes>prior[i].bytes)until[i]=GetTickCount64()+6000;
@@ -621,7 +636,7 @@ void readAlerts(){
                 retryNotificationSync();drawPanel();return;
             }
             bool wasLoaded=noticesLoaded&&!syncFailures;noticesLoaded=true;syncFailures=0;
-            alerts=out;noticeStatus=status;
+            inbox::archive(out);alerts=out;noticeStatus=status;
             if(noticeOpen)markSeen();else syncDockBadges(wasLoaded?previousArrival:-1);
             if(status.empty()&&!wasLoaded)WritePrivateProfileStringW(L"Layout",L"SyncStatus",L"Connected",settings.c_str());
             drawBar();drawPanel();
@@ -671,7 +686,8 @@ void connectNotices(bool prompt){
     drawPanel();
 }
 void removeDismissed(const set<UINT>& ids){
-    erase_if(alerts,[&](const Alert& a){return ids.contains(a.id);});
+    auto remaining=alerts;erase_if(remaining,[&](const Alert& a){return ids.contains(a.id);});
+    inbox::archive(remaining);alerts=std::move(remaining);
     erase_if(bannerQueue,[&](const Alert& a){return ids.contains(a.id);});
     if(ids.contains(currentToast.id)&&!currentToast.source.empty())nextToast();
     scrollNotices=0;syncDockBadges();
@@ -699,7 +715,7 @@ void dismissAll(){
 void dismiss(UINT id){
     if(test)return;
     try{
-        if(id&&listener)listener.RemoveNotification(id);erase_if(alerts,[&](auto& a){return a.id==id;});syncDockBadges();
+        if(id&&listener)listener.RemoveNotification(id);removeDismissed({id});
         drawPanel();drawBar();
     }catch(...){noticeStatus=L"Could not dismiss";drawPanel();}
 }

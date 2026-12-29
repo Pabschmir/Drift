@@ -32,9 +32,9 @@ set "candidate=%cache%\Drift-test-%cpu%.exe"
 set "stage=creating a writable build folder"
 if not exist "%cache%\." mkdir "%cache%"
 if not exist "%cache%\." goto failed
->build.log echo Drift 0.9.11 - Windows %cpu% - host %host%
+>build.log echo Drift 0.9.14 - Windows %cpu% - host %host%
 if not exist build.log goto failed
-echo Drift 0.9.11  /  Windows %cpu%
+echo Drift 0.9.14  /  Windows %cpu%
 echo Rebuilding from source. You can keep using your PC while it builds.
 echo Build tools stay in Drift-build. No administrator access or PATH edits.
 set "stage=checking Windows tools"

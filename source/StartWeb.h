@@ -15,8 +15,46 @@ p{text-align:center;margin:0;position:absolute;inset:45% 15% auto;line-height:1.
 </style>
 <video controls autoplay muted playsinline preload="auto" controlslist="nodownload nofullscreen" disablepictureinpicture></video>
 <p hidden></p>
+<output hidden style="position:absolute;top:6%;left:50%;transform:translateX(-50%);background:#141518dc;padding:7px 14px;border-radius:20px;pointer-events:none"></output>
 <script>
 const v=document.querySelector('video'),hint=document.querySelector('p')
+const badge=document.querySelector('output')
+let hideBadge
+window.previewKey=(key,repeat=false)=>{
+ if(v.error)return false
+ let label
+ switch(key){
+ case 'KeyM':
+   if(repeat)return true
+   v.muted=!v.muted
+   break
+ case 'ArrowLeft':case 'ArrowRight':
+   if(!Number.isFinite(v.duration))return true
+   const before=v.currentTime
+   v.currentTime=Math.max(0,Math.min(v.duration,before+(key==='ArrowRight'?5:-5)))
+   label=Math.floor(v.currentTime/60)+':'+String(Math.floor(v.currentTime%60)).padStart(2,'0')
+   break
+ case 'ArrowUp':case 'ArrowDown':
+   v.volume=Math.max(0,Math.min(100,Math.round(v.volume*100)+(key==='ArrowUp'?5:-5)))/100
+   if(key==='ArrowUp')v.muted=false
+   break
+ case 'Space':
+   if(!repeat){if(v.paused)v.play().catch(()=>{});else v.pause()}
+   return true
+ default:return false
+ }
+ badge.textContent=label||((v.muted?'Muted · ':'Volume ')+Math.round(v.volume*100)+'%')
+ badge.hidden=false
+ clearTimeout(hideBadge)
+ hideBadge=setTimeout(()=>badge.hidden=true,750)
+ return true
+}
+window.addEventListener('keydown',e=>{
+ if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&window.previewKey(e.code,e.repeat)){
+   e.preventDefault()
+   e.stopImmediatePropagation()
+ }
+},true)
 v.onerror=()=>{
  v.hidden=true;hint.hidden=false
  hint.textContent='This video could not be played here. Choose Open in app to use your video player.'
@@ -24,6 +62,21 @@ v.onerror=()=>{
 v.src=location.pathname.slice(0,-7)
 v.addEventListener('loadeddata',()=>{v.play().catch(()=>{})},{once:true})
 </script>)html";
+// When the launcher owns focus, forward only media keys to the same player handler.
+void videoKey(WORD vk){
+    if(!active||movie.empty()||!view)return;
+    const wchar_t* code=nullptr;
+    switch(vk){
+        case 'M':code=L"KeyM";break;
+        case VK_SPACE:code=L"Space";break;
+        case VK_LEFT:code=L"ArrowLeft";break;
+        case VK_RIGHT:code=L"ArrowRight";break;
+        case VK_UP:code=L"ArrowUp";break;
+        case VK_DOWN:code=L"ArrowDown";break;
+        default:return;
+    }
+    view->ExecuteScript((Str(L"window.previewKey?.('")+code+L"')").c_str(),nullptr);
+}
 Ptr<ICoreWebView2Environment> environment;
 Str videoMime(const Str& path){
     auto ext=lower(PathFindExtensionW(path.c_str()));

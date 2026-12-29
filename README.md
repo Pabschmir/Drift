@@ -20,7 +20,17 @@
 
 <p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Preview builds &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
-## New in 0.9.11
+## In the source build · 0.9.14
+
+![Drift Focus and activity panels in matte, frosted and liquid glass finishes](docs/images/materials.png)
+
+**Personalisation.** Mix materials on six surfaces, load a local icon pack and tint Drift with your wallpaper. Tune the spring bounce or turn motion off. New users get a three-step setup guide.
+
+**Desktop experience.** Try the minimal island, drop files on the bar, arrange desktop widgets, browse dock stacks, snooze notifications and save workspace sessions.
+
+**Everyday tools.** Create reminders, work with images and PDFs, manage transfers and access file actions from the launcher. See the [quick guide](Quick-guide.md) for commands and limitations.
+
+## In the published build · 0.9.11
 
 - **Terminal in the launcher.** Type `>terminal` or `> ipconfig`. Choose PowerShell, CMD or Linux in **Settings → Start & search → Default shell**. Linux uses your existing WSL distribution. Expand the terminal to keep the session when you switch apps.
 - **Search and workflows.** Try `@ Steam`, `# Bluetooth`, `:theme Sage` or `:widgets`. Press Tab on a file for actions. Build your own shortcuts in **Commands & workflows**.

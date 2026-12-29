@@ -26,7 +26,7 @@ int settingsRowAt(int x,int y){
     return index<pageRows()?index:-1;
 }
 const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"AI usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates",L"Appearance",L"Keybinds",L"Advanced"};
-const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Account limits · Codex or a linked local usage feed.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.11   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it.",L"Diagnostics, performance and recovery for this PC."};
+const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Account limits · Codex or a linked local usage feed.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.14   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it.",L"Diagnostics, performance and recovery for this PC."};
 constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895,0xE790,0xE765,0xE90F};
 constexpr int navOrder[]={0,5,8,14,17,15,1,2,10,13,11,16,12,4,3,6,7,9};
 struct NavGroup{int first;const wchar_t* label;};
@@ -84,7 +84,7 @@ void buildRows(){
     };
     namespace a=appearance;
     if(page==17){
-        row(0,L"Version",L"0.9.11");
+        row(0,L"Version",L"0.9.14");
         row(0,L"Displays",to_wstring(GetSystemMetrics(SM_CMONITORS)));
         row(0,L"System scaling",sizeVal(int(lround(dpi*100))));
         row(0,L"Notification sync",notifyEnabled?L"Connected":noticeStatus);
@@ -99,6 +99,7 @@ void buildRows(){
         for(int i=0;i<int(bindings::actions.size());i++)row(bindings::first+i,bindings::actions[i],bindings::label(i));
         row(0,L"Quit Drift",L"Ctrl + Alt + Shift + D");
     }else if(page==0){
+        row(560,L"Set up Drift",L"Open guide");
         toggle(7,L"Launch at sign-in",atLogin);
         toggle(AutoGaming,L"Detect games automatically",plusui::autoGame);
         if(plusui::autoGame&&plusui::playingGame)row(0,L"Gaming mode",L"Game detected");
@@ -109,9 +110,16 @@ void buildRows(){
         row(13,L"Exit Drift",L"Ctrl + Alt + Shift + D");
     }else if(page==15){
         row(IslandMode,L"Bar style",plusui::barStyles[plusui::island]);
-        row(ThemeChoice,L"Glass theme",appearance::themes[appearance::theme]);
+        row(540,L"Interface font",style13::family);
+        toggle(541,L"Filled settings icons",style13::filled);
+        row(ThemeChoice,L"Themes",appearance::themes[appearance::theme]);
         row(AccentChoice,L"Accent color",appearance::names[appearance::color]);
-        row(a::Finish,L"Surface finish",a::solid?L"Matte":L"Glass");
+        row(561,L"Icon pack",personal::pack.empty()?L"System":compact(PathFindFileNameW(personal::pack.c_str()),16)+L" · "+to_wstring(packs::images.size()));
+        toggle(562,L"Wallpaper colours",personal::wallpaper);
+        if(personal::wallpaper)row(563,L"Wallpaper intensity",sizeVal(personal::intensity));
+        row(a::Finish,L"Default finish",a::solid?L"Matte":a::theme==a::Liquid?L"Liquid glass":L"Glass");
+        for(int i=0;i<personal::Count;i++)
+            row(570+i,Str(personal::areas[i])+L" material",personal::names[personal::material[i]]);
         row(a::Background,L"Background tint",L"Choose color");
         row(a::Tint,L"Tint strength",sizeVal(a::strength));
         row(a::Opacity,L"Glass opacity",sizeVal(a::coverage));
@@ -128,8 +136,13 @@ void buildRows(){
         toggle(86,L"Reduce motion",plusui::reduced);
         row(515,L"Motion style",studioPrefs::effects[studioPrefs::effect]);
         row(87,L"Animation speed",sizeVal(plusui::speed));
+        toggle(564,L"Morph from icons",personal::morph);
+        row(565,L"Spring bounce",sizeVal(personal::spring));
         row(ResetStyle,L"Restore appearance",L"Reset");
     }else if(page==11){
+        toggle(542,L"Show suggestions",style13::suggested&&opt.startSource!=3);
+        toggle(543,L"Show applications",style13::applications);
+        row(544,L"Launcher header",style13::headers[style13::headerMode]);
         row(513,L"Default shell",studioPrefs::shells[studioPrefs::shell]);
         row(518,L"Open terminal",L"Run…");
         row(514,L"Commands & workflows",L"Edit…");
@@ -172,6 +185,9 @@ void buildRows(){
         if(!a::linkedApp.empty())row(a::AppTarget,L"When app opens",a::profileNames[a::target]);
         toggle(88,L"Shift + drag to snap",plusui::snap);
         row(89,L"Screen layouts",L"Edit presets");
+        row(531,L"Workspace sessions",L"Manage");
+        row(532,L"Desktop widgets",L"Arrange");
+        toggle(533,L"Island event expansions",islandEvents::enabled);
         row(90,L"Export layout preset",L"Save…");
         row(91,L"Import layout preset",L"Choose…");
     }else if(page==14){
@@ -211,6 +227,7 @@ void buildRows(){
         toggle(56,L"Left-click opens tray menus",opt.trayClickMenu);
         row(58,L"Tray apps",L"Manage pins");
     }else if(page==1){
+        toggle(545,L"Minimal top edge",style13::minimal);
         row(a::ResetBar,L"Restore bar sizes",L"Reset");
         toggle(64,L"Second monitor bar",opt.secondBar);
         if(opt.secondBar)row(66,L"Editing display",editingSecond?L"Second monitor":L"Main monitor");
@@ -234,6 +251,10 @@ void buildRows(){
     }else if(page==4){
         toggle(33,L"Show player on bar",widgets.zone[ui::Music]!=0);
         toggle(34,L"Show artwork",opt.cover);
+        toggle(546,L"Compact artwork on bar",style13::compactMusic);
+        toggle(547,L"Preview player on hover",style13::musicHover);
+        toggle(548,L"Album colours across player",style13::mediaTint);
+        toggle(566,L"Song change popups on island",personal::songPopups);
         toggle(BarLyrics,L"Lyrics on music widget",plusui::barLyrics);
         toggle(OnlineLyrics,L"Look up lyrics on LRCLIB",plusui::onlineLyrics);
         row(35,L"Preferred player",sessionName(opt.player));
@@ -246,8 +267,10 @@ void buildRows(){
         row(0,L"Sync status",notifyEnabled?L"Connected":noticeStatus);
         toggle(41,L"Show unread app icons",widgets.zone[ui::Badges]!=0);
         toggle(39,L"Display Drift banners",opt.banners);
-        row(516,L"Notification sound",studioPrefs::tones[studioPrefs::tone]);
+
         row(a::SoundLevel,L"Drift chime volume",a::alertVolume?sizeVal(a::alertVolume):L"Off");
+        for(int i=0;i<4;i++)row(520+i,studioPrefs::soundLabels[i],studioPrefs::tones[studioPrefs::voices[i]]);
+        row(524,L"App sound overrides",L"Choose app…");
         toggle(81,L"Hide matching Windows banners",opt.hideNative);
         toggle(40,L"Quiet Drift banners",opt.quiet);
         const wchar_t* anchors[]={L"Top left",L"Top center",L"Top right",L"Custom"};
@@ -350,6 +373,11 @@ bool isBarWidget(int id){return id>=100&&id<100+ui::WidgetCount;}
 wchar_t settingSymbol(int id){
     if(isBarWidget(id))return widgetSymbols[id-100];
     switch(id){
+        case 540:return 0xE8D2;case 541:return 0xECA5;
+        case 560:return 0xE71D;case 561:return 0xECAA;case 562:return 0xE91B;
+        case 563:return 0xE790;case 564:return 0xE8A7;case 565:return 0xE916;
+        case 570:return 0xE7F4;case 571:return 0xE8A9;case 572:return 0xE721;
+        case 573:return 0xE81E;case 574:return 0xE713;case 575:return 0xECAA;
         case 7:return 0xE7E8;case 13:return 0xE8BB;case 84:return 0xE7FC;
         case IslandMode:case appearance::DockDisplay:return 0xE7F4;
         case appearance::Background:return 0xE91B;
@@ -411,6 +439,8 @@ struct SliderSpec{
 };
 SliderSpec sliderFor(int id){
     switch(id){
+    case 563:return {&personal::intensity,0,100};
+    case 565:return {&personal::spring,0,100};
     case appearance::SoundLevel:return {&appearance::alertVolume,0,100};
     case appearance::Blur:return {&appearance::blur,0,100};
     case appearance::Size:return {&appearance::launcherSize,75,130};
@@ -437,6 +467,7 @@ SliderSpec sliderFor(int id){
 int activeSlider=0,sliderStart=0;
 int defaultSlider(int id){
     switch(id){
+    case 563:return 42;case 565:return 20;
     case appearance::SoundLevel:case appearance::Spacing:case appearance::Tint:return 0;
     case appearance::Padding:return 22;
     case appearance::Delay:return 235;
@@ -483,7 +514,9 @@ UINT categoryInk(bool light,int id){
     constexpr UINT hues[]={0x88baff,0x77d8da,0xc1a4ff,0x8de5ba,0xfba4c2,0xffbe80,0xffd174,0xa2c5ff,0x66d8c5,0xc5b0ff,0x9daff6,0x81c8fa,0x95deb4,0xedac86,0x86c6ff,0xe9a2ec,0xb7bbfb};
     return appearance::colorful?appearance::legible(hues[id%size(hues)],light):dim;
 }
+#include "Welcome.h"
 void settingsUI(Paint& p){
+    if(personal::wizard>=0){personal::welcome(p);return;}
     settingsRows();int h=prefsHeight(),step=tabStep();
     p.glass(1,1,prefsWidth()-2,h-2,20,clamp(tint(),.84f,.93f));
     p.glyph(0xE784,prefsWidth()-17,h-17,11,dim);
@@ -513,7 +546,12 @@ void settingsUI(Paint& p){
             p.box(10,y,161,step-2,10,white,.09f,true);
 
         }
-        p.glyph(pageIcon[id],29,y+step/2-1,14,categoryInk(p.light,id));
+        auto hue=categoryInk(p.light,id);
+        if(style13::filled){
+            p.box(18,y+step/2-12,22,22,7,hue,.93f);
+            p.box(19,y+step/2-11,20,9,6,0xffffff,.16f);
+        }
+        p.glyph(pageIcon[id],29,y+step/2-1,14,style13::filled?(appearance::luma(hue)>145?0x11171f:0xfafcff):hue);
         p.text(pages[id],45,y,125,step-2,13,selected?white:dim,false,selected);
     }
     p.text(finding?L"Search results":pages[page],204,15,385,38,22,white,false,true);p.glyph(0xE711,prefsWidth()-30,31,14);
@@ -535,7 +573,9 @@ void settingsUI(Paint& p){
         y+=(rowHeight-41)/2;
         if(marked)p.box(201,y+13,3,15,1.5,accent);
         auto slider=sliderFor(r.id);
-        p.glyph(finding?pageIcon[matches[at].target]:settingSymbol(r.id),221,y+20,15,categoryInk(p.light,finding?matches[at].target:page));
+        auto rowColor=categoryInk(p.light,finding?matches[at].target:page);
+        if(style13::filled)p.box(209,y+8,24,24,7,rowColor,.2f);
+        p.glyph(finding?pageIcon[matches[at].target]:settingSymbol(r.id),221,y+20,15,rowColor);
         int labelWidth=r.id==AccentChoice?127:r.toggle?334:isBarWidget(r.id)?152:slider.field?160:finding?224:184;
         labelWidth=(r.id==IslandMode?88:labelWidth)+prefsExtra();
         Str label=r.title;
@@ -627,7 +667,7 @@ void openPrefs(int target){
         drawPanel();
     }else showPanel(PREFS);
 }
-void repaintStats(){if((panel==PREFS&&page==7)||panel==CENTER)drawPanel();}
+void repaintStats(){if((panel==START_APPS&&style13::headerMode==4)||(panel==PREFS&&page==7)||panel==CENTER)drawPanel();}
 int choose(const vector<Str>& values,Str current){return launcher::choose(values,current);}
 void removeBar();
 bool bindStartKey(bool);
@@ -645,7 +685,8 @@ void finishPreference(){
     if(slider.field&&*slider.field!=sliderStart)
         for(const auto& r:rows)if(r.id==id){rememberChange(id,r.title);break;}
     if(!test){
-        if(id==87||id>=appearance::Background)plusui::settingsIO(true);
+        if(id==563||id==565)personal::io(true);
+        else if(id==87||id>=appearance::Background)plusui::settingsIO(true);
         else if(id==5)WritePrivateProfileStringW(L"Layout",L"Zoom",to_wstring(zoom).c_str(),settings.c_str());
         else opt.profile(true);
     }
@@ -662,6 +703,7 @@ void jumpSetting(int n){
     highlightRow=match.index;pageScroll=max(0,match.index-pageRows()/2);drawPanel();
 }
 bool prefKey(WPARAM key){
+    if(personal::wizard>=0){personal::key(key);return true;}
     if(key=='F'&&(GetKeyState(VK_CONTROL)&0x8000)){prefFocus=true;drawPanel();return true;}
     if(!prefFocus)return false;
     if(key==VK_ESCAPE){prefFocus=false;prefQuery.clear();findSettings();drawPanel();return true;}
@@ -680,6 +722,7 @@ void prefCharacter(wchar_t c){
     findSettings();drawPanel();
 }
 void settingsClick(int x,int y){
+    if(personal::wizard>=0){personal::click(x,y);return;}
     if(x>=10&&x<171&&y>=46&&y<78){
         prefFocus=true;
         if(x>=145&&!prefQuery.empty()){prefQuery.clear();findSettings();}
@@ -702,6 +745,76 @@ void settingsClick(int x,int y){
         else if(x>=392){activeSlider=id;SetCapture(pop);slidePreference(x);motion::request();}
         return;
     }
+    if(id==566){personal::songPopups=!personal::songPopups;personal::io(true);drawPanel();return;}
+    if(id==560){personal::begin();return;}
+    if(id==561){
+        int n=choose({L"Choose local icon folder…",L"Reload icon pack",L"Use system icons"},L"");
+        if(n<0)return;
+        if(n==2){packs::load({},true);return;}
+        if(n==1&&!personal::pack.empty()){packs::load(personal::pack,true);return;}
+        BROWSEINFOW b{};b.hwndOwner=pop;b.lpszTitle=L"PNG or ICO files named after apps, e.g. explorer.png";b.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE;
+        inMenu=true;auto pid=SHBrowseForFolderW(&b);inMenu=false;
+        if(pid){wchar_t dir[MAX_PATH]{};bool ok=SHGetPathFromIDListW(pid,dir);CoTaskMemFree(pid);
+            if(ok&&!PathIsUNCW(dir))packs::load(dir,true);}
+        return;
+    }
+    if(id==562||id==564||(id>=570&&id<570+personal::Count)){
+        if(id==562){personal::wallpaper=!personal::wallpaper;if(personal::wallpaper)plusui::sampleGlass();}
+        else if(id==564)personal::morph=!personal::morph;
+        else{
+            auto& v=personal::material[id-570];
+            int n=choose(personal::names,personal::names[v]);if(n<0)return;v=n;
+        }
+        personal::io(true);syncGlass();rebuild(true);floating::refreshTheme();drawBar();drawPanel();return;
+    }
+    if(id>=540&&id<=548){
+        using namespace style13;
+        if(id==540){
+            vector<Str> list{L"Segoe UI",L"Inter",L"DM Sans",L"Segoe UI Variable",L"Choose installed font…"};
+            int pick=choose(list,family);if(pick<0)return;
+            if(pick==4){
+                LOGFONTW lf{};lf.lfHeight=-16;wcsncpy_s(lf.lfFaceName,family.c_str(),_TRUNCATE);
+                CHOOSEFONTW dlg{sizeof(dlg)};dlg.hwndOwner=pop;dlg.lpLogFont=&lf;
+                dlg.Flags=CF_SCREENFONTS|CF_INITTOLOGFONTSTRUCT|CF_FORCEFONTEXIST|CF_NOVERTFONTS;
+                inMenu=true;bool ok=ChooseFontW(&dlg);inMenu=false;if(!ok)return;family=lf.lfFaceName;
+            }else family=list[pick];
+        }
+        if(id==541)filled=!filled;
+        if(id==542){suggested=!suggested||opt.startSource==3;if(suggested&&opt.startSource==3){opt.startSource=1;opt.profile(true);}}
+        if(id==543)applications=!applications;
+        if(id==544){int n=choose(headers,headers[headerMode]);if(n>=0)headerMode=n;}
+        if(id==545){minimal=!minimal;style13::expanded=false;if(minimal){if(opt.barEdge!=ABE_TOP)removeBar();opt.barEdge=ABE_TOP;opt.profile(true);}}
+        if(id==546)compactMusic=!compactMusic;
+        if(id==547)musicHover=!musicHover;
+        if(id==548)mediaTint=!mediaTint;
+        style13::io(true);if(id==545)position();drawBar();drawPanel();floating::refreshTheme();return;
+    }
+    if(id==531){workspace::manage();return;}
+    if(id==532){floating::manage();return;}
+    if(id==533){
+        islandEvents::enabled=!islandEvents::enabled;
+        WritePrivateProfileStringW(L"Experience",L"IslandEvents",islandEvents::enabled?L"1":L"0",settings.c_str());
+        drawPanel();return;
+    }
+    if(id>=520&&id<=524){
+        using namespace studioPrefs;
+        if(id==524){
+            vector<Str> labels,ids;
+            for(auto& a:alerts)if(!a.source.empty()&&!a.source.starts_with(L"drift.")&&find(ids.begin(),ids.end(),a.source)==ids.end()){
+                ids.push_back(a.source);labels.push_back(a.app+L" · "+tones[appSound(a.source)]);
+            }
+            if(ids.empty()){utility::tell(L"Apps appear here after you receive a Windows notification from them.");return;}
+            int a=choose(labels,L"");if(a<0)return;
+            auto choices=tones;choices.push_back(L"Use Other apps");
+            int choice=choose(choices,tones[appSound(ids[a])]);if(choice<0)return;
+            WritePrivateProfileStringW(L"Chimes",appKey(ids[a]).c_str(),choice>silent?nullptr:to_wstring(choice).c_str(),settings.c_str());
+            appearance::chime(appSound(ids[a]),true);
+        }else{
+            auto& sound=voices[id-520];int i=choose(tones,tones[sound]);if(i<0)return;
+            sound=i;io(true);appearance::chime(i,true);
+        }
+        drawPanel();return;
+    }
     if(id>=510&&id<=519){
         using namespace studioPrefs;
         auto pick=[&](int& current,const vector<Str>& labels){int i=choose(labels,labels[current]);if(i>=0)current=i;};
@@ -720,7 +833,6 @@ void settingsClick(int x,int y){
         if(id==513)pick(shell,shells);
         if(id==514){desk::manage();return;}
         if(id==515){pick(effect,effects);motion::preferences();}
-        if(id==516){pick(tone,tones);appearance::chime();}
         if(id==517){altTab=!altTab;if(!bindStartKey(opt.winStart))altTab=0;}
         if(id==518){desk::terminal();return;}
         if(id==519&&!test){
@@ -832,6 +944,8 @@ void settingsClick(int x,int y){
         }else{
             if(MessageBoxW(pop,L"Reset theme, color, opacity and motion settings?",L"Restore appearance",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
             appearance::preset(0);appearance::color=0;
+            for(auto& v:personal::material)v=0;
+            personal::wallpaper=false;personal::intensity=42;personal::spring=20;personal::morph=true;personal::io(true);
             a::edge=15;a::radius=100;a::shadow=16;a::blur=100;a::colorful=1;
             opt.opacity=defaultSlider(4);plusui::speed=defaultSlider(87);plusui::reduced=false;
             motion::preferences();opt.profile(true);syncGlass();
@@ -928,7 +1042,7 @@ void settingsClick(int x,int y){
     case 203:showPanel(CENTER);return;
     case 77:{
         int j=choose(launcher::sources,launcher::sources[opt.startSource]);
-        if(j>=0)opt.startSource=j;
+        if(j>=0){opt.startSource=j;style13::suggested=j!=3;style13::io(true);}
         break;
     }
     case 82:opt.webPreview=!opt.webPreview;break;
@@ -969,7 +1083,7 @@ void settingsClick(int x,int y){
         auto& edge=id==60?opt.dockEdge:editingSecond?opt.secondEdge:opt.barEdge;
         int pick=choose({L"Left",L"Top",L"Right",L"Bottom"},edgeLabels[edge]);
         if(pick>=0&&pick!=edge){
-            if(id==61&&!editingSecond)removeBar();
+            if(id==61&&!editingSecond){removeBar();style13::minimal=style13::expanded=false;style13::io(true);}
             edge=pick;resize=true;hidePreview();hideTip();
         }
         break;

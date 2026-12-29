@@ -1,26 +1,53 @@
 namespace motion {
-float scaledDuration(float duration){return duration*(studioPrefs::effect==1?1.45f:studioPrefs::effect==3?1.3f:1.f)*100.f/plusui::speed;}
+float scaledDuration(float duration){return duration*(studioPrefs::effect==1?1.6f:studioPrefs::effect==3?1.4f:1.22f)*100.f/plusui::speed;}
 bool enabled=true,barFrame=false,panelFrame=false;
 void preferences(){
     BOOL on=TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&on,0);
     enabled=on&&!test&&!plusui::reduced&&studioPrefs::effect!=5;
 }
+double nowMs(){return chrono::duration<double,milli>(chrono::steady_clock::now().time_since_epoch()).count();}
+// Wait off the UI thread and coalesce all animation requests for the next display refresh.
+struct Frames {
+    mutex lock;condition_variable changed;bool pending=false,quit=false;
+    thread worker;
+    void schedule(HWND target){
+        lock_guard guard(lock);if(quit)return;
+        if(!worker.joinable())worker=thread([this,target]{
+            unique_lock guard(lock);
+            for(;;){
+                changed.wait(guard,[this]{return pending||quit;});
+                if(quit)return;
+                pending=false;guard.unlock();
+                double start=nowMs();
+                if(FAILED(DwmFlush())||nowMs()-start<.5)Sleep(6);
+                PostMessageW(target,WM_APP+195,0,0);
+                guard.lock();
+            }
+        });
+        pending=true;changed.notify_one();
+    }
+    void stop(){
+        {lock_guard guard(lock);quit=true;changed.notify_one();}
+        if(worker.joinable())worker.join();
+    }
+    ~Frames(){stop();}
+} frames;
 void request(bool strip=false){
     auto& pending=strip?barFrame:panelFrame;
     if(!test&&!pending){
-        if(!barFrame&&!panelFrame)SetTimer(bar,60,15,nullptr);
+        if(!barFrame&&!panelFrame)frames.schedule(bar);
         pending=true;
     }
 }
 struct Value {
-    float from=0,target=0;ULONGLONG stamp=0;
+    float from=0,target=0;double stamp=0;
     float display(float next,bool strip=false,float duration=145){
         if(test||!enabled){from=target=next;stamp=0;return next;}
         duration=scaledDuration(duration);
-        auto now=GetTickCount64();
+        auto now=nowMs();
         if(!stamp){stamp=now;from=target=next;}
-        float t=max(0.f,1-(now-stamp)/duration);
+        float t=max(0.f,1-float(now-stamp)/duration);
         float current=target+(from-target)*t*t*(studioPrefs::effect==1?3-2*t:t);
         if(target!=next){from=current;target=next;stamp=now;}
         if(abs(current-target)>.001f){request(strip);return current;}
@@ -36,14 +63,14 @@ float hover(int i,int x,int y,int w,int h){
 }
 map<Str,Value> volumes;
 int touchX=0,touchY=0;
-ULONGLONG touched=0;
+double touched=0;
 void touch(int x,int y){
     if(test||!enabled)return;
-    touchX=x;touchY=y;touched=GetTickCount64();request();
+    touchX=x;touchY=y;touched=nowMs();request();
 }
 void ripple(Paint& p){
     if(!enabled||!touched)return;
-    float t=(GetTickCount64()-touched)/scaledDuration(235.f);
+    float t=(nowMs()-touched)/scaledDuration(235.f);
     if(t>=1){touched=0;return;}
     float r=6+16*(1-(1-t)*(1-t));
     p.box(touchX-r,touchY-r,2*r,2*r,r,white,.15f*(1-t));request();

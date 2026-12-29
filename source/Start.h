@@ -91,7 +91,7 @@ float textWidth(const Str& s,float fontSize=19){
     auto key=make_pair(s,fontSize);if(auto it=widths.find(key);it!=widths.end())return it->second;
     if(widths.size()>=384)widths.clear();
     Ptr<IDWriteTextFormat> fmt;Ptr<IDWriteTextLayout> line;DWRITE_TEXT_METRICS m{};
-    if(FAILED(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,fontSize,L"en-US",&fmt))||
+    if(FAILED(dw->CreateTextFormat(style13::face(),style13::fonts(),DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,fontSize,L"en-US",&fmt))||
        FAILED(dw->CreateTextLayout(s.c_str(),UINT(s.size()),fmt.Get(),4096,30,&line))||FAILED(line->GetMetrics(&m)))return 0;
     return widths[key]=m.widthIncludingTrailingWhitespace;
 }
@@ -118,7 +118,17 @@ int originalTop(){
     int oldHeight=px(clamp(available-86,356,628)*appearance::launcherSize/100);
     return clamp((screenH-oldHeight)/2+px(52),0,max(0,bottomLimit()-oldHeight));
 }
+bool home();
+extern bool historyOpen;
+namespace hub {extern bool active;}
+namespace resultsView {extern bool active;}
+bool miniHome(){return !style13::applications&&home()&&!historyOpen&&!hub::active&&!resultsView::active;}
+bool bare(){return miniHome()&&(!style13::suggested||opt.startSource==3);}
+int header=39;
+constexpr int footer=52;
 int height(){
+    if(bare())return header+81;
+    if(miniHome())return min(header+footer+275,max(1,int((bottomLimit()-originalTop())/dpi)));
     return max(1,min(828*appearance::launcherSize/100,int(floor((bottomLimit()-originalTop())/dpi))));
 }
 const vector<Str> placements={L"Default",L"Center",L"Top",L"Bottom",L"Left",L"Right"};
@@ -135,9 +145,11 @@ int originX(int w){
     return opt.startPosition==4?start:opt.startPosition==5?end:(start+end)/2;
 }
 bool home(){return query.empty()&&!allApps&&!browseFolders&&location.empty()&&pinFolder.empty();}
-constexpr int header=39,footer=52;
-int bodyHeight(){return height()-header-footer;}
-int homeRows(){return opt.startSource==3?0:clamp((bodyHeight()-(width()<700?352:316))/31,0,4);}
+
+int bodyHeight(){return height()-header-(bare()?0:footer);}
+int homeRows(){if(!style13::suggested||opt.startSource==3)return 0;
+    if(miniHome())return clamp((bodyHeight()-142)/31,0,4);
+    return clamp((bodyHeight()-(width()<700?352:316))/31,0,4);}
 int gridY(){return home()?((homeRows()?141+homeRows()*31:106)+(width()<700?106:74)):132;}
 int gridRows(){return max(1,(bodyHeight()-gridY()-5)/rowHeight);}
 bool keyboardFocus=false;
@@ -204,7 +216,7 @@ void matchHistory(){
     for(int i=0;i<int(suggestions.size());i++){
         auto& s=suggestions[i];
         if(!searching()){
-            if(s.kind!=tab)continue;
+            if(s.kind!=tab&&!(tab==1&&s.kind==2))continue;
         }else{
             if(s.kind==5||picks.size()>=3||needle.empty()||(filesOnly()&&s.kind!=2))continue;
             auto visible=s.path.substr(0,s.path.find_first_of(L"?#"));
@@ -374,6 +386,7 @@ void filter(){
     if(answer.empty())answer=Calculation{query}.result();copied=false;caret=true;
     scheduleFiles();previewSearch();Str key=lower(term());results.clear();vector<int> other;
     if(showingPins()){
+        if(home()&&!style13::applications){keyboardFocus=false;over=-1;selected=scroll=0;matchHistory();return;}
         for(int i=0;i<int(pinned.size());i++)if(pinned[i].parent==currentParent())results.push_back(i);
     }else if(!localIntent()&&!online()&&destination.empty()&&answer.empty())for(int i=0;i<int(apps.size());i++){
         if(key.empty()&&!allApps&&apps[i].parent!=location)continue;
@@ -388,6 +401,7 @@ void filter(){
     keyboardFocus=false;over=-1;selected=scroll=0;matchHistory();loadIcons();
 }
 void start(){
+    header=style13::headerMode?39:0;desk::resetIndex();
     static bool ranked=false;
     if(!test&&!ranked){
         vector<wchar_t> data(32768);
@@ -476,7 +490,7 @@ void paintContent(Paint& p){
             if(i==(over<0?selected:over))p.box(15,y,w-30,48,10,white,.095f);
             int app=appIndex(i),k=i-firstApps();Str name,detail,kind;Art art;wchar_t symbol=0xE8A5;
             if(app>=0){
-                auto& a=apps[results[app]];art=a.image;name=a.name;detail=a.parent;
+                auto& a=apps[results[app]];art=a.folder?a.image:packs::lookup(a.target,a.name,a.image);name=a.name;detail=a.parent;
                 kind=a.folder?L"Folder":L"App";symbol=a.folder?0xE8B7:0xECAA;
             }else if(k<int(picks.size())){
                 auto& s=suggestions[picks[k]];art=s.image;name=s.name;detail=s.path.substr(0,s.path.find_first_of(L"?#"));
@@ -493,6 +507,7 @@ void paintContent(Paint& p){
             }
             p.text(compact(name,(w-188)/8),70,y+(detail.empty()?0:2),w-191,detail.empty()?48:25,14,white,false,true);
             if(!detail.empty())p.text(compact(detail,(w-180)/6),70,y+24,w-187,20,12,dim);
+            if(selected==i&&app<0&&(k>=int(picks.size())||suggestions[picks[k]].kind==2))kind=L"Tab · Actions";
             if(over==i)p.glyph(0xE712,w-39,y+24,17,white);else p.text(kind,w-122,y,87,48,12,dim,false,false,false,true);
         }
         w=originalWidth;
@@ -502,6 +517,7 @@ void paintContent(Paint& p){
         p.text(L"Google results  ›",w/2,h-51,w/2-27,45,13,dim,false,true,false,true);
         return;
     }
+    if(bare())return;
     if(home()){
         const wchar_t* badges[]={L">",L"/",L"?",L"=",L"↗"};
         const wchar_t* labels[]={L"Commands",L"Find files",L"Search web",L"Calculate",L"All prefixes"};
@@ -531,6 +547,7 @@ void paintContent(Paint& p){
             if(over==-2-i)p.glyph(0xE712,w-39,y+15,17,white);
         }
     }
+    if(miniHome())return;
     int top=gridY()-(home()?(width()<700?105:73):39);
     if(home())for(int i=0;i<int(categories.size());i++){
         int cell=categoryWidth(i),left=18+(width()<700?i%5:i)*cell,row=categoryTop()+(width()<700?i/5:0)*32;
@@ -626,14 +643,15 @@ void click(int x,int y){
         }
         if(y>=bodyHeight()-53){if(x<width()/2)searchPC();else resultsView::open();return;}
     }else{
+        if(bare())return;
         if(home()&&y>=77&&y<=102&&x>=22){
             int action=(x-22)/((width()-44)/(width()>=600?5:4));
             query=action==0?L">help":action==1?L"/":action==2?L"?":action==3?L"=":L">prefixes";
             filter();drawPanel();
             return;
         }
-        if(int page=categoryAt(x,y);page>=0){selectPage(page);return;}
-        if(y>=gridY()-(home()?(width()<700?105:73):39)&&y<gridY()){
+        if(!miniHome())if(int page=categoryAt(x,y);page>=0){selectPage(page);return;}
+        if(!miniHome()&&y>=gridY()-(home()?(width()<700?105:73):39)&&y<gridY()){
             if(showingPins()&&x>=width()-225&&x<width()-141){addMenu();return;}
             if(x>=width()-141){pinFolder.clear();browseFolders=allApps;allApps=!allApps;location.clear();filter();}
             else if(!home()&&x<55)back();
@@ -652,16 +670,16 @@ void wheel(int step){
 }
 void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
     if(resultsView::active){if(vk==VK_ESCAPE){resultsView::hide();drawPanel();}else if(!resultsView::movie.empty()){
-        if(vk==VK_SPACE&&resultsView::view)resultsView::view->ExecuteScript(L"(()=>{const v=document.querySelector('video');v.paused?v.play():v.pause()})()",nullptr);
+        if(!ctrl)resultsView::videoKey(vk);
     }else if(ctrl&&vk==VK_RETURN)webSearch();return;}
     if(vk==VK_TAB&&!historyOpen){
         if(hub::active&&selected>=0&&selected<int(hub::rows.size())){
             auto path=hub::rows[selected].file;
             if(!path.empty()){desk::fileMenu(path);return;}
-            if(query.starts_with(L"@")){desk::switcher(GetKeyState(VK_SHIFT)<0);return;}
+            if(query.starts_with(L"@")){int n=int(hub::rows.size());hub::move((selected+(GetKeyState(VK_SHIFT)<0?n-1:1))%n-selected);return;}
         }else if(!hub::active&&searching()){
             int pick=selected-firstApps();
-            if(pick>=0&&pick<int(picks.size())&&suggestions[picks[pick]].kind==2){desk::fileMenu(suggestions[picks[pick]].path);return;}
+            if(pick>=0&&pick<int(picks.size())&&suggestions[picks[pick]].kind==2){desk::fileMenu(suggestions[picks[pick]].path,true);return;}
             int k=pick-int(picks.size());
             if(k>=0&&k<int(files.size())){desk::fileMenu(files[k].path);return;}
         }
@@ -671,8 +689,8 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
         if(vk==VK_ESCAPE&&hub::previewing){hub::endPreview();return;}
         if(vk==VK_TAB&&!hub::rows.empty()&&hub::rows[selected].title.starts_with(L">")){hub::set(hub::rows[selected].title);return;}
         if(vk==VK_RETURN){hub::execute(selected);return;}
-        if(vk==VK_UP||vk==VK_DOWN){hub::move((vk==VK_UP?-1:1)*((hub::grid||hub::tiles)?hub::columns():1));return;}
-        if((hub::grid||hub::tiles)&&(vk==VK_LEFT||vk==VK_RIGHT||vk==VK_NEXT||vk==VK_PRIOR)){
+        if(vk==VK_UP||vk==VK_DOWN){hub::move((vk==VK_UP?-1:1)*(hub::grid?hub::columns():1));return;}
+        if(hub::grid&&(vk==VK_LEFT||vk==VK_RIGHT||vk==VK_NEXT||vk==VK_PRIOR)){
             hub::move(vk==VK_LEFT?-1:vk==VK_RIGHT?1:vk==VK_NEXT?hub::limit():-hub::limit());return;
         }
     }
@@ -733,7 +751,6 @@ void character(wchar_t c){
         resultsView::hide();drawPanel();return;
     }
     if(resultsView::active)return;
-    if(hub::tiles&&query==L"@"&&c>=L'1'&&c<=L'9'&&c-L'1'<int(hub::rows.size())){hub::execute(c-L'1');return;}
     if(c==8&&hub::previewing){hub::endPreview();return;}
     if(c==L' '&&plusui::quick&&keyboardFocus&&hub::active&&selected>=0&&selected<int(hub::rows.size())&&!hub::rows[selected].file.empty()){
         hub::preview(hub::rows[selected].file);return;

@@ -11,6 +11,8 @@ int island=0;
 const vector<Str> barStyles={L"Bar",L"Pill",L"Notch",L"Multi-notch"};
 Str gamePath;
 bool gaming(){return (game&&fullscreen)||(autoGame&&playingGame);}
+bool reticlePriority=false;
+bool conserve(){return gaming()||reticlePriority;}
 ULONGLONG timerLength=0;
 bool focusing=false;
 bool quiet(){return opt.quiet||focusing;}
@@ -45,7 +47,7 @@ void settingsIO(bool write){
     revealAlerts=val(L"RevealAlerts",revealAlerts);
     reduced=val(L"ReduceMotion",reduced);speed=clamp(val(L"Speed",speed),50,200);
     int legacy=val(L"Adaptive",adaptive);
-    appearance::theme=clamp(val(L"Theme",write?appearance::theme:(legacy?0:1)),0,int(appearance::Custom));
+    appearance::theme=clamp(val(L"Theme",write?appearance::theme:(legacy?0:1)),0,int(appearance::Liquid));
     appearance::fields(val);appearance::layoutFields(val);
     appearance::color=clamp(val(L"Accent",write?appearance::color:0),0,int(size(appearance::onDark)));
     appearance::custom=clamp(val(L"CustomAccent",appearance::custom),0,0xffffff);

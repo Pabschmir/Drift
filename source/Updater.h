@@ -1,7 +1,7 @@
 #pragma once
 #include <wincrypt.h>
 namespace updater {
-constexpr PCWSTR release=L"0.9.11";
+constexpr PCWSTR release=L"0.9.14";
 constexpr PCWSTR publisher=L"b2a72fd52cb9eff16c5c3d4fc34b2c2a1625f942aa35251750e559d960ecf8e0";
 enum Method {Portable,Classic,Bundle,Preview};
 Method method(){

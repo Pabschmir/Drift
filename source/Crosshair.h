@@ -1,4 +1,5 @@
 #pragma once
+#include "ReticleBounds.h"
 namespace chrome {
 void slider(Paint& p,float x,float y,float width,float ratio,bool held=false){
     float fill=width*clamp(ratio,0.f,1.f);
@@ -85,36 +86,105 @@ Art raster(){
     }
     return cache;
 }
+Panel gpu;
+bool composed=false;
+Art shown;
+int opacity=-1;
+void destroy(){
+    gpu={};shown.reset();opacity=-1;plusui::reticlePriority=false;
+    if(overlay)DestroyWindow(exchange(overlay,nullptr));
+}
+LRESULT CALLBACK overlayProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+    if(msg==WM_NCHITTEST)return HTTRANSPARENT;
+    if(msg==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
+    if(msg==WM_CLOSE)return 0;
+    return DefWindowProcW(w,msg,wp,lp);
+}
+bool createOverlay(bool useGPU){
+    if(overlay&&composed==useGPU)return true;
+    destroy();
+    WNDCLASSW wc{};wc.hInstance=GetModuleHandleW(nullptr);wc.lpfnWndProc=overlayProc;
+    wc.lpszClassName=L"Drift.Reticle";RegisterClassW(&wc);
+    DWORD flags=WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|
+                (useGPU?WS_EX_NOREDIRECTIONBITMAP:WS_EX_LAYERED);
+    overlay=CreateWindowExW(flags,wc.lpszClassName,L"Drift crosshair",WS_POPUP|WS_DISABLED,
+        0,0,1,1,nullptr,nullptr,wc.hInstance,nullptr);
+    composed=useGPU;
+    if(!overlay)return false;
+    if(useGPU)gpu.attach(overlay);
+    return true;
+}
+bool upload(Art art,reticle::Bounds box,POINT dest,bool useGPU)try{
+    if(!createOverlay(useGPU))return false;
+    int w=box.w,h=box.h;
+    if(shown!=art||opacity!=value(3)){
+        if(useGPU){
+            bool drawn=false;
+            // Device pixels, one commit per visual change. Moving only changes the HWND.
+            gpu.draw(w-.01f,h-.01f,[&](Paint& p){
+                if(auto bmp=iconBitmap(p,art)){
+                    p.dc->DrawBitmap(bmp,D2D1::RectF(0,0,w,h),value(3)*.01f,
+                        D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                        D2D1::RectF(box.x,box.y,box.x+w,box.y+h));
+                    drawn=true;
+                }
+            },1.f/dpi);
+            if(!drawn||FAILED(comp->Commit()))return false;
+        }else{
+            POINT src{};SIZE sz{w,h};BITMAPINFO bi{};
+            bi.bmiHeader={sizeof(BITMAPINFOHEADER),w,-h,1,32,BI_RGB};
+            void* bits=nullptr;HDC dc=CreateCompatibleDC(nullptr);
+            HBITMAP bitmap=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,nullptr,0);
+            bool ok=false;
+            if(bitmap&&dc){
+                for(int row=0;row<h;row++)memcpy((BYTE*)bits+row*w*4,art->data.data()+((box.y+row)*art->w+box.x)*4,w*4);
+                auto old=SelectObject(dc,bitmap);
+                BLENDFUNCTION blend{AC_SRC_OVER,0,BYTE(value(3)*255/100),AC_SRC_ALPHA};
+                ok=UpdateLayeredWindow(overlay,nullptr,&dest,&sz,dc,&src,0,&blend,ULW_ALPHA);
+                SelectObject(dc,old);
+            }
+            if(bitmap)DeleteObject(bitmap);if(dc)DeleteDC(dc);
+            if(!ok)return false;
+        }
+        shown=art;opacity=value(3);
+    }
+    return SetWindowPos(overlay,HWND_TOPMOST,dest.x,dest.y,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+}catch(...){destroy();return false;}
+// Include borderless and secondary-monitor games without changing the user's gaming profile.
+bool foregroundGame(){
+    if(!active||!overlay)return false;
+    HWND fg=GetForegroundWindow();
+    if(!fg||fg==GetShellWindow()||fg==GetDesktopWindow()||MonitorFromWindow(fg,MONITOR_DEFAULTTONEAREST)!=display)return false;
+    DWORD pid=0;GetWindowThreadProcessId(fg,&pid);
+    if(pid==GetCurrentProcessId())return false;
+    wchar_t name[64]{};GetClassNameW(fg,name,64);
+    if(!wcscmp(name,L"Progman")||!wcscmp(name,L"WorkerW"))return false;
+    RECT rect{};MONITORINFO info{sizeof(info)};
+    if(GetClientRect(fg,&rect)&&GetMonitorInfoW(display,&info)){
+        auto r=info.rcMonitor;
+        if(rect.right>=r.right-r.left-2&&rect.bottom>=r.bottom-r.top-2)return true;
+    }
+    static HWND last=nullptr;static DWORD lastPid=0;static Str path;
+    if(fg!=last||lastPid!=pid){last=fg;lastPid=pid;path=processPath(pid);}
+    return gameApp(path);
+}
 void sync(){
     if(test)return;
-    if(!active){if(overlay)ShowWindow(overlay,SW_HIDE);return;}
+    if(!active){destroy();return;}
     load();
-    if(opt.aimStyle==6&&!image){active=false;if(overlay)ShowWindow(overlay,SW_HIDE);return;}
-    if(!overlay)overlay=CreateWindowExW(WS_EX_LAYERED|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT,
-        L"STATIC",L"Drift crosshair",WS_POPUP,0,0,1,1,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+    if(opt.aimStyle==6&&!image){active=false;destroy();return;}
     MONITORINFO info{sizeof(info)};
     if(!GetMonitorInfoW(display,&info)){
         display=MonitorFromWindow(bar,MONITOR_DEFAULTTOPRIMARY);GetMonitorInfoW(display,&info);
     }
     auto r=info.rcMonitor;
     auto art=raster();int n=int(art->w);
-    POINT dest{(r.right+r.left)/2-n/2+(r.right-r.left-n)*value(4)/200,
-               (r.top+r.bottom)/2-n/2+(r.bottom-r.top-n)*value(5)/200},src{};
-    SIZE sz{n,n};BITMAPINFO bi{};
-    bi.bmiHeader={sizeof(BITMAPINFOHEADER),n,-n,1,32,BI_RGB};
-    void* bits=nullptr;HDC dc=CreateCompatibleDC(nullptr);
-    HBITMAP bitmap=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,nullptr,0);
-    bool ok=false;
-    if(bitmap&&dc&&overlay){
-        memcpy(bits,art->data.data(),art->data.size());
-        auto old=SelectObject(dc,bitmap);
-        BLENDFUNCTION blend{AC_SRC_OVER,0,BYTE(value(3)*255/100),AC_SRC_ALPHA};
-        ok=UpdateLayeredWindow(overlay,nullptr,&dest,&sz,dc,&src,0,&blend,ULW_ALPHA);
-        SelectObject(dc,old);
-    }
-    if(bitmap)DeleteObject(bitmap);if(dc)DeleteDC(dc);
-    if(!ok){active=false;if(overlay)ShowWindow(overlay,SW_HIDE);return;}
-    SetWindowPos(overlay,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+    auto box=reticle::bounds(art->data.data(),n,n);
+    if(!box.w){destroy();return;}
+    POINT dest{(r.right+r.left)/2-n/2+(r.right-r.left-n)*value(4)/200+box.x,
+               (r.top+r.bottom)/2-n/2+(r.bottom-r.top-n)*value(5)/200+box.y};
+    if(studioPrefs::gpuReticle&&upload(art,box,dest,true))return;
+    if(!upload(art,box,dest,false)){active=false;destroy();}
 }
 void toggle(){
     if(test)return;
@@ -126,6 +196,9 @@ bool usable(int n){return n!=1?!(n==2&&(opt.aimStyle==1||opt.aimStyle==6)&&!opt.
 void paint(Paint& p){
     p.glass(1,1,342,height-2,17,clamp(tint(),.88f,.97f));
     p.text(L"Crosshair",18,6,180,38,17,white,false,true);
+    p.box(125,10,113,30,10,white,.08f);
+    p.text(studioPrefs::gpuReticle?(active&&!composed?L"Fallback":L"GPU"):L"Standard",131,10,80,30,12,white,true,true);
+    p.glyph(0xE70D,223,25,11,dim);
     chrome::toggle(p,249,14,active,901);p.glyph(0xE711,315,25,13,dim);
     p.box(16,49,312,80,11,0x10151C,.94f);
     for(int k=-2;k<=2;k++)p.box(172+48*k,49,1,80,0,0xffffff,.06f);
@@ -176,6 +249,11 @@ bool pickImage(){
 }
 void click(int x,int y){
     if(y<46&&x>=296){hidePanel();return;}
+    if(y<46&&x>=125&&x<239){
+        const vector<Str> modes={L"Standard · Layered",L"GPU · DirectComposition"};
+        int mode=choose(modes,modes[studioPrefs::gpuReticle]);if(mode<0)return;
+        studioPrefs::gpuReticle=mode;studioPrefs::io(true);sync();drawPanel();return;
+    }
     if((y<46&&x>=239)||(y>=445&&x>=156)){
         if(!active||y>=445)display=MonitorFromWindow(pop,MONITOR_DEFAULTTONEAREST);
         active=y>=445||!active;

@@ -6,13 +6,21 @@ void paint(Paint& p){
     SYSTEMTIME st{};GetLocalTime(&st);wchar_t clock[64]{};
     GetDateFormatW(MAKELCID(MAKELANGID(LANG_ENGLISH,SUBLANG_ENGLISH_UK),SORT_DEFAULT),0,&st,L"ddd d MMM",clock,64);
     wchar_t time[12]{};swprintf_s(time,L"  %02d:%02d",st.wHour,st.wMinute);wcscat_s(clock,time);
-    p.text(clock,14,9,w-28,36,19,white,true,true);
+    if(header){
+        Str info=clock;
+        if(style13::headerMode==2)info=(degrees.empty()?Str(L"Weather unavailable"):degrees+L"  "+conditions)+L"   ·  "+time;
+        if(style13::headerMode==3)info=track.title.empty()?L"No media playing":track.title+L"   ·   "+track.artist;
+        if(style13::headerMode==4)info=L"CPU  "+to_wstring(stats.cpu)+L"%      Memory  "+to_wstring(stats.ram)+L"%";
+        p.text(compact(info,(w-44)/10),14,8,w-28,36,style13::headerMode==1?18:15,white,true,true);
+    }
+    if(!bare()){
     p.box(20,h-footer,w-40,1,0,white,.095f);
     p.box(23,h-41,30,30,15,white,.10f);
     p.glyph(0xE77B,38,h-26,15,white);
     p.text(test?L"Windows account":account,64,h-footer,210,footer,13,white,false,true);
     p.glyph(0xE713,w-83,h-26,16,dim);
     p.glyph(0xE7E8,w-39,h-26,17,white);
+    }
     D2D1::Matrix3x2F original;p.dc->GetTransform(&original);
     p.dc->SetTransform(D2D1::Matrix3x2F::Translation(0,header)*original);
     if(resultsView::active)resultsView::paint(p);else paintContent(p);
@@ -91,19 +99,11 @@ void context(int x,int y){
     Suggestion s=suggestion?suggestions[picks[k]]:Suggestion{};
     Str path=suggestion?s.path:files[k-picks.size()].path;
     if(suggestion&&s.kind==5){desk::openSuggestion(s.path);return;}
-    bool web=suggestion&&s.kind!=2;
-    vector<Str> choices={web?L"Open in browser":L"Show in Explorer",web?L"Copy link":L"Copy path"};
-    if(suggestion)choices.push_back(L"Remove from suggestions");
-    if(!web){
-        choices.push_back(find(plusui::stash.begin(),plusui::stash.end(),path)==plusui::stash.end()?L"Add to stash":L"Remove from stash");
-        if(plusui::quick)choices.push_back(L"Quick Look");
-    }
-    int choice=choose(choices,L"");
-    if(choice==0){if(web)useSuggestion(s);else revealPath(path);}
+    if(!suggestion||s.kind==2){desk::fileMenu(path,suggestion);return;}
+    int choice=choose({L"Open in browser",L"Copy link",L"Remove from suggestions"},L"");
+    if(choice==0)useSuggestion(s);
     if(choice==1)picker::copy(path);
-    if(choice==2&&suggestion)dismiss(path);
-    if(!web&&choice==2+int(suggestion))plusui::toggleStash(path);
-    if(!web&&choice==3+int(suggestion))hub::preview(path);
+    if(choice==2)dismiss(path);
 }
 void down(int x,int y){
     if(!resultsView::active&&hub::active&&!historyOpen&&y>=70&&y<bodyHeight()-54){hub::click(x,y);return;}

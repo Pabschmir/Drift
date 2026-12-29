@@ -126,6 +126,12 @@ struct Console final:sticky::Page{
     }
     void render()override{
         JObject o;
+        bool light=plusui::isLight(false);
+        auto hex=[](UINT color){wchar_t buf[10]{};swprintf_s(buf,L"#%06X",color&0xffffff);return Str(buf);};
+        o.SetNamedValue(L"light",Val::CreateBooleanValue(light));o.SetNamedValue(L"motion",Val::CreateBooleanValue(motion::enabled));
+        auto base=appearance::surface(light);
+        put(o,L"base",hex(base));put(o,L"accent",hex(appearance::shade(light,appearance::color)));
+        put(o,L"paper",hex(appearance::blend(base,light?0xffffff:0x0b0c0e,55)));
         if(editing){put(o,L"rules",readRules());send(o);return;}
         o.SetNamedValue(L"inline",Val::CreateBooleanValue(embedded));
         o.SetNamedValue(L"shell",Val::CreateNumberValue(shell));o.SetNamedValue(L"preferred",Val::CreateBooleanValue(shell==studioPrefs::shell));send(o);
@@ -152,6 +158,7 @@ struct Console final:sticky::Page{
             if(op==L"save"){
                 auto rules=text(data,L"rules");
                 if(rules.size()>32000||!validateRules(rules)){info(L"Check the names and steps. Each command needs a unique name and valid steps.");return;}
+                resetIndex();
                 if(!test)info(recorder::saveFile((fs::path(settings).parent_path()/L"Commands.txt").wstring(),winrt::to_string(rules),true)?L"Saved · Type : in Start":L"Save failed");
             }
             return;

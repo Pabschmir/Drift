@@ -217,7 +217,7 @@ void paint(Paint& p){
     p.box(86,218,12,12,6,0xDB3446);p.text(L"Start recording",109,202,180,44,14,night,false,true);
 }
 void click(int x,int y){
-    if(y<49){if(x<62)showPanel(CENTER);else if(x>=289)hidePanel();return;}
+    if(y<49){if(x<62)navigatePanel(CENTER);else if(x>=289)hidePanel();return;}
     if(x<15||x>=329)return;
     if(active){if(y>=202&&y<246)requestStop();return;}
     if(y>=202&&y<246){start();return;}

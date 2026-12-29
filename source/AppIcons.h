@@ -35,8 +35,27 @@ Art readStartArt(const Str& file){
     if(FAILED(f->CreateBitmapScaler(&scaler))||FAILED(scaler->Initialize(frame.Get(),max(1u,w*128/max(w,h)),max(1u,h*128/max(w,h)),WICBitmapInterpolationModeFant)))return {};
     return fromWic(scaler.Get());
 }
+namespace packs {
+map<Str,Art> images;
+unsigned revision=0;
+Str key(Str name){
+    name=PathFindFileNameW(name.c_str());
+    for(auto& ch:name)ch=towlower(ch);
+    if(name.starts_with(L"drift:"))name.erase(0,6);
+    for(auto ext:{L".png",L".ico",L".lnk",L".exe",L".url"})if(name.ends_with(ext))name.resize(name.size()-wcslen(ext));
+    return name;
+}
+Art lookup(const Str& path,const Str& name,const Art& fallback={}){
+    if(!images.empty())for(auto s:{&path,&name}){
+        auto it=images.find(key(*s));if(it!=images.end())return it->second;
+    }
+    return fallback;
+}
+void load(Str path,bool save=false);
+}
 bool iconBusy=false;
 void icon(Paint& p,const Str& path,float x,float y,float s,HWND hwnd=nullptr){
+    if(!packs::images.empty()&&paintLogo(p,packs::lookup(path,L""),x,y,s))return;
     if(path==L"drift:translate"){
         p.box(x+s*.07f,y+s*.07f,s*.86f,s*.86f,s*.17f,0xA9C7FA,1.f);
         p.glyph(0xE775,x+s*.5f,y+s*.5f,s*.55f,0x203451);

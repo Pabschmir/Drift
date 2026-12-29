@@ -163,7 +163,7 @@ int rows(Paint* p,float top,int w,int h,int hit=-1){
         auto& row=cache[{w,s}];
         if(!row.first){
             Ptr<IDWriteTextFormat> f;
-            check(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_BOLD,DWRITE_FONT_STYLE_NORMAL,
+            check(dw->CreateTextFormat(style13::face(),style13::fonts(),DWRITE_FONT_WEIGHT_BOLD,DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,size,L"en-US",&f));
             check(dw->CreateTextLayout(s.c_str(),UINT32(s.size()),f.Get(),w-58,4096,&row.first));
             DWRITE_TEXT_METRICS m{};row.first->GetMetrics(&m);row.second=m.height+15;

@@ -66,7 +66,7 @@ int titleWidth(){
     if(last==foregroundTitle)return width;
     Ptr<IDWriteTextFormat> format;Ptr<IDWriteTextLayout> text;
     DWRITE_TEXT_METRICS m{};
-    if(FAILED(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_SEMI_BOLD,DWRITE_FONT_STYLE_NORMAL,
+    if(FAILED(dw->CreateTextFormat(style13::face(),style13::fonts(),DWRITE_FONT_WEIGHT_SEMI_BOLD,DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL,12,L"en-US",&format))||
        FAILED(dw->CreateTextLayout(foregroundTitle.c_str(),UINT(foregroundTitle.size()),format.Get(),4096,30,&text))||
        FAILED(text->GetMetrics(&m)))return 152;
@@ -136,7 +136,7 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
         case ui::Music:
             if(h<115){add(SONGTEXT,y,h-58,0xE8D6);add(PLAY,y+h-58,29,track.playing?0xE769:0xE768);add(NEXT,y+h-29,29,0xE893);break;}
             add(SONGTEXT,y,h-87);
-            if(!paintLogo(p,track.album,4,y+(h-87-22)/2,22))p.glyph(0xE8D6,15,y+(h-87)/2,15);
+            if(!opt.cover||!paintLogo(p,track.album,4,y+(h-87-22)/2,22))p.glyph(0xE8D6,15,y+(h-87)/2,15);
             add(PREVIOUS,y+h-87,29,0xE892);add(PLAY,y+h-58,29,track.playing?0xE769:0xE768);add(NEXT,y+h-29,29,0xE893);break;
         case ui::Badges:
             for(int j=0;j<min(int(badgeApps.size()),h/29);j++){
@@ -165,7 +165,8 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
     }
     glide::pinTarget(p,second,true);
 }
-bool islandActive(){return plusui::island&&!barSide()&&barWidth>=550;}
+bool minimalBar(){return !test&&style13::minimal&&opt.barEdge==ABE_TOP&&barWidth>=550;}
+bool islandActive(){return (plusui::island||minimalBar())&&!barSide()&&barWidth>=550;}
 int islandWidth(){return min(plusui::island==3?838:744,barWidth-18);}
 vector<pair<int,int>> islandParts(){
     int span=islandWidth(),left=(barWidth-span)/2;
@@ -176,11 +177,27 @@ void islandShape(Paint& p,int left,int span,int style,bool bottom){
     float alpha=clamp(tint(),.78f,.96f);
     if(style==1){p.glass(left,1,span,28,14,alpha);return;}
     p.dc->PushAxisAlignedClip({float(left),0,float(left+span),30},D2D1_ANTIALIAS_MODE_ALIASED);
-    p.glass(left,bottom?0:-13,span,43,12,alpha);
+    p.glass(left,bottom?0:-17,span,47,17,alpha);
     p.dc->PopAxisAlignedClip();
-    p.box(left+12,bottom?0:29,span-24,1,0,white,.12f);
+    if(personal::finish(p.area)==personal::Default)p.box(left+12,bottom?0:29,span-24,1,0,white,.09f);
+}
+void morphPlay(Paint& p,float x,bool second){
+    static motion::Value state[2];
+    float k=state[second].display(track.playing?1.f:0.f,true,235);
+    if(k==1){for(float off:{-4.f,1.f})p.box(x+off,9.5f,3,11,1,white);return;}
+    Ptr<ID2D1Factory> f;p.dc->GetFactory(&f);
+    for(int i=0;i<2;++i){
+        float a=x-4+i*5,b=a+5-k*2;
+        float left=5.5f-i*2.75f*(1-k),right=left-2.75f*(1-k);
+        Ptr<ID2D1PathGeometry> path;Ptr<ID2D1GeometrySink> pen;
+        check(f->CreatePathGeometry(&path));check(path->Open(&pen));
+        pen->BeginFigure({a,15-left},D2D1_FIGURE_BEGIN_FILLED);pen->AddLine({b,15-right});
+        pen->AddLine({b,15+right});pen->AddLine({a,15+left});
+        pen->EndFigure(D2D1_FIGURE_END_CLOSED);check(pen->Close());p.dc->FillGeometry(path.Get(),p.ink(white));
+    }
 }
 void renderBar(Paint& p,bool second){
+    p.area=personal::Bar;
     p.light=plusui::isLight(second);
     auto& buttons=second?companion::hits : ::buttons;
     auto& slots=second?companion::icons : ::slots;
@@ -203,6 +220,11 @@ void renderBar(Paint& p,bool second){
         if(auto a=glide::glow(second,id,hot==id))p.box(x+1,2,width-2,26,6,white,a*(id==FRONTAPP?.075f:.105f));
         return x+width/2;
     };
+    if(!second&&minimalBar()&&!style13::expanded){
+        widgetBoxes.clear();
+        p.box(barWidth/2-57,0,114,4,2,night,.78f);p.box(barWidth/2-55,1,110,2,1,accent,.72f);
+        return;
+    }
     if(!second&&islandActive()){
         int span=islandWidth(),left=(barWidth-span)/2,x=left+9;
         widgetBoxes.clear();
@@ -222,8 +244,16 @@ void renderBar(Paint& p,bool second){
         if(plusui::barLyrics&&!track.title.empty()){
             buttons.back().w=29;add(LYRICBUTTON,start+29,music-29);
         }
-        if(!paintLogo(p,track.album,start+5,6,18))p.glyph(0xE8D6,start+14,15,14,accent);
-        if(!plusui::barLyrics||track.title.empty())p.text(compact(track.title.empty()?L"Music":track.title,(music-31)/7),start+29,0,music-32,30,12,white);
+        if(!opt.cover||!paintLogo(p,track.album,start+5,6,18))p.glyph(0xE8D6,start+14,15,14,accent);
+        if(!plusui::barLyrics||track.title.empty()){
+            if(music>=172&&!track.title.empty()){
+                buttons.back().w-=72;
+                songStrip.start=start+29;songStrip.width=music-105;
+                p.glyph(0xE892,add(PREVIOUS,x-72,24),15,11,dim);
+                morphPlay(p,add(PLAY,x-48,24),second);
+                p.glyph(0xE893,add(NEXT,x-24,24),15,11,dim);
+            }else p.text(compact(track.title.empty()?L"Music":track.title,(music-31)/7),start+29,0,music-32,30,12,white);
+        }
         p.glyph(0xE720,add(LYRICBUTTON,x,24),15,13,plusui::barLyrics?accent:dim);x+=24;
         if(plusui::barLyrics&&!track.title.empty()){
 
@@ -288,30 +318,30 @@ void renderBar(Paint& p,bool second){
             p.text(w>=titleWidth()&&w<168?foregroundTitle:compact(foregroundTitle,max(3,(w-14)/7)),x+8,0,w-14,30,12,white,false,true);
             break;}
         case ui::Music:{
-            if(second){
+            if(second||(style13::compactMusic&&!plusui::barLyrics)){
                 int controls=x+w-78;
                 p.box(x+1,2,w-2,26,10,white,.08f);
                 p.box(x+1,2,w-2,26,10,track.tint,.115f);
                 if(w>=113){
                     add(SONGTEXT,x,controls-x);
-                    if(!paintLogo(p,track.album,x+5,5,20))p.glyph(0xE8D6,x+15,15,13,dim);
+                    if(!opt.cover||!paintLogo(p,track.album,x+5,5,20))p.glyph(0xE8D6,x+15,15,13,dim);
                     if(w>=140){
-                        secondSong.start=x+31;secondSong.width=controls-x-34;
-                        if(test)p.text(compact(track.title,12),x+31,0,secondSong.width,30,12);
+                        auto& scrolling=second?secondSong:songStrip;scrolling.start=x+31;scrolling.width=controls-x-34;
+                        if(test)p.text(compact(track.title,12),x+31,0,scrolling.width,30,12);
                     }
                 }else controls=x+(w-78)/2;
                 p.glyph(0xE892,add(PREVIOUS,controls,25),15,11,dim);
-                p.glyph(track.playing?0xE769:0xE768,add(PLAY,controls+25,26),15,13,white);
+                morphPlay(p,add(PLAY,controls+25,26),second);
                 p.glyph(0xE893,add(NEXT,controls+51,25),15,11,dim);
                 break;
             }
             p.glyph(0xE892,add(PREVIOUS,x,29),15,13*iconSize);
-            p.glyph(track.playing?0xE769:0xE768,add(PLAY,x+29,29),15,14*iconSize);
+            morphPlay(p,add(PLAY,x+29,29),second);
             p.glyph(0xE893,add(NEXT,x+58,29),15,13*iconSize);
             if(w>110){
                 if(plusui::barLyrics&&w>=145){
                     add(SONGTEXT,x+87,26);
-                    if(!paintLogo(p,track.album,x+91,6,18))p.glyph(0xE8D6,x+100,15,13,accent);
+                    if(!opt.cover||!paintLogo(p,track.album,x+91,6,18))p.glyph(0xE8D6,x+100,15,13,accent);
                     add(LYRICBUTTON,x+113,w-113);
                     p.text(compact(lyrics::line(),max(1,(w-120)/7)),x+114,0,w-115,30,12,accent);
                     break;

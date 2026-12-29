@@ -50,7 +50,7 @@ void focusDockWindow(HWND window){
     SetForegroundWindow(window);
 }
 vector<Str> pins,trayPins;
-struct Group {Str name;vector<Str> apps;map<Str,Str> aliases;};
+struct Group {Str name;vector<Str> apps;map<Str,Str> aliases;int view=0;Str linked;};
 vector<Group> folders{{L"Tools",{}}};
 int activeFolder=0;
 bool validGroup(int i){return i>=0&&i<(int)folders.size();}
@@ -104,7 +104,7 @@ void saveLayout(){
         auto& v=k==-2?pins:k==-1?trayPins:folders[k].apps;
         Str block;
         auto entry=[&](Str name,Str value){block+=name+L"="+value;block.push_back(0);};
-        if(k>=0)entry(L"Title",folders[k].name);
+        if(k>=0){entry(L"Title",folders[k].name);entry(L"View",to_wstring(folders[k].view));entry(L"Directory",folders[k].linked);}
         entry(L"Count",to_wstring(v.size()));
         for(int i=0;i<int(v.size());i++){
             entry(to_wstring(i),v[i]);
@@ -134,6 +134,7 @@ void loadLayout(Str fileOverride={}){
         auto data=std::filesystem::path(local)/L"Drift";CoTaskMemFree(local);
         std::filesystem::create_directories(data);settings=(data/L"Drift.ini").wstring();
     }
+    personal::fresh=!test&&!PathFileExistsW(settings.c_str());
     auto opt=[](const wchar_t* key,int val){return GetPrivateProfileInt(L"Layout",key,val,settings.c_str());};
     zoom=clamp((int)opt(L"Zoom",150),100,170);centerClock=opt(L"CenteredClock",0);lowDock=opt(L"LowDock",0);autoDock=opt(L"Hide",1);notifyEnabled=opt(L"Notify",0);
     sideGesture=opt(L"DockSides",1);notifyPaused=opt(L"NotifyPaused",0);askedBefore=opt(L"Asked",0);
@@ -147,7 +148,9 @@ void loadLayout(Str fileOverride={}){
         auto section=key.c_str();
         auto v=k==-2?&pins:k==-1?&trayPins:&folders[k].apps;
         if(k>=0){
-            folders[k].aliases.clear();wchar_t title[64]{};
+            folders[k].aliases.clear();wchar_t title[64]{},root[2048]{};
+            folders[k].view=clamp(int(GetPrivateProfileInt(section,L"View",0,settings.c_str())),0,2);
+            GetPrivateProfileStringW(section,L"Directory",L"",root,2048,settings.c_str());folders[k].linked=root;
             GetPrivateProfileString(section,L"Title",section,title,64,settings.c_str());folders[k].name=title;
         }
         int n=GetPrivateProfileInt(section,L"Count",-1,settings.c_str());
@@ -213,11 +216,14 @@ struct Sprite:Layer{
     float markStart=0,markEnd=0;
     Ptr<IDCompositionScaleTransform> scale;
     float start=1,goal=1,x0=0,x1=0;
-    ULONGLONG tick=0;
+    double tick=0;
 };
 vector<Sprite> sprites;
-float ease(float a,float b,float k){return a+(b-a)*(1-powf(1-clamp(k,0.f,1.f),3));}
-constexpr float dockTweenMs=98.f;
+float ease(float a,float b,float k){
+    k=clamp(k,0.f,1.f);
+    return a+(b-a)*(studioPrefs::effect==1?k*k*(3-2*k):1-(1-k)*(1-k)*(1-k));
+}
+constexpr float dockTweenMs=128.f;
 Ptr<IDCompositionAnimation> tween(float a,float b,float duration=dockTweenMs/1000.f){
     Ptr<IDCompositionAnimation> anim;check(comp->CreateAnimation(&anim));
     if(!motion::enabled){a=b;duration=.001f;}else duration=motion::scaledDuration(duration);
@@ -229,10 +235,11 @@ Ptr<IDCompositionAnimation> tween(float a,float b,float duration=dockTweenMs/100
 // Two segments meet at zero velocity for a small, single overshoot.
 Ptr<IDCompositionAnimation> settle(float start){
     if(!motion::enabled)return tween(1,1);
-    if(studioPrefs::effect==1)return tween(start,1,.20f);
+    if(!personal::spring)return tween(start,1,.24f);
     Ptr<IDCompositionAnimation> animation;check(comp->CreateAnimation(&animation));
-    float crest=1+(1-start)*.09f;
-    float up=motion::scaledDuration(.145f),down=motion::scaledDuration(.075f);
+    float bounce=personal::spring*.01f;
+    float crest=1+min(.087f,(1-start)*bounce*(studioPrefs::effect==1?.18f:.45f));
+    float up=motion::scaledDuration(.145f),down=motion::scaledDuration(.06f+.09f*bounce);
     float speed=(crest-start)/up;
     check(animation->AddCubic(0,start,3*speed,-3*speed/up,speed/(up*up)));
     float k=(1-crest)/(down*down);
@@ -251,7 +258,7 @@ void magnify(int idx,bool instant=false){
         all+=extra[i];
     }
     float shift=-all*.5f;
-    auto now=GetTickCount64();
+    auto now=motion::nowMs();
     for(int i=0;i<(int)sprites.size();i++){
         auto& s=sprites[i];float k=(now-s.tick)/motion::scaledDuration(dockTweenMs);
         s.start=ease(s.start,s.goal,k);s.x0=ease(s.x0,s.x1,k);
@@ -284,6 +291,7 @@ int dockIndex(float x){
     return idx;
 }
 void shelfBackground(Paint& p){
+    p.area=personal::Dock;
     p.light=plusui::isLight(false);
     p.glass(1,28,shelfWidth-2,49,14,tint());
 
@@ -455,11 +463,11 @@ void updateActivity(){
         return it.kind==APP&&!it.windows.empty()&&gameApp(it.path);
     });
 
-    if(fullscreen||test||sprites.size()!=items.size())return;
+    if(fullscreen||test||plusui::reticlePriority||sprites.size()!=items.size())return;
     bool changed=false;
     array<int,2> browsers{};
     for(auto& it:items){int f=downloads::family(it);if(f>=0)browsers[f]++;}
-    if((browsers[0]==1||browsers[1]==1)&&!plusui::gaming())downloads::poll();
+    if(appearance::progress&&(browsers[0]==1||browsers[1]==1)&&!plusui::conserve())downloads::poll();
     for(size_t i=0;i<items.size();i++){
         auto& s=sprites[i];auto& it=items[i];
         int status=0;

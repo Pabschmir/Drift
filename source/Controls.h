@@ -20,7 +20,75 @@ bool shortScreen(){
     return companion::opened?(companion::monitor.bottom-companion::monitor.top)/companion::popupScale<535:
         (desktopArea.bottom-desktopArea.top)/dpi<445;
 }
-int header(){return editing?93:54;}
+bool draggingVolume=false;
+motion::Value audioLevel;
+bool compactHeader(){return shortScreen()||(!companion::opened&&(desktopArea.bottom-desktopArea.top)/dpi<540);}
+int header(){return editing?93:compactHeader()?100:177;}
+float level=0;BOOL muted=FALSE;bool ready=false;
+void readVolume(){
+    ready=master&&SUCCEEDED(master->GetMasterVolumeLevelScalar(&level))&&SUCCEEDED(master->GetMute(&muted));
+}
+void volumeAt(int x){
+    if(!master)return;
+    float v=clamp((x-59)/208.f,0.f,1.f);
+    if(SUCCEEDED(master->SetMasterVolumeLevelScalar(v,nullptr)))level=v;
+    BOOL off=FALSE;if(v>0&&SUCCEEDED(master->GetMute(&off))&&off)master->SetMute(FALSE,nullptr);
+    motion::request();
+}
+void soundStrip(Paint& p){
+    if(test)readVolume();
+    float value=level;BOOL off=muted;bool available=ready;
+    p.box(16,51,312,38,12,white,.076f);
+    p.glyph(off?0xE74F:0xE767,37,70,16,available&&!off?white:dim);
+    float fill=audioLevel.display(value,false,85);
+    p.box(59,68,208,4,2,white,.15f);
+    if(available){
+        if(draggingVolume)fill=value;
+        if(fill>.01f)p.box(59,68,208*fill,4,2,off?dim:accent);
+        p.box(53+208*fill,64,12,12,6,white);
+    }
+    p.text(available?to_wstring(lround(value*100))+L"%":L"—",272,51,50,38,12,dim,true);
+    if(compactHeader())return;
+    for(int i=0;i<2;i++){
+        int x=16+i*160;
+        p.box(x,97,152,32,10,white,.066f);
+        p.glyph(i?0xE720:0xE7F5,x+16,113,13,dim);
+        p.text(compact(portName(i),16),x+30,97,100,32,11);
+        p.glyph(0xE70D,x+137,113,10,dim);
+    }
+    const Str labels[]={utility::muted?L"Mic off":L"Mic on",L"Mixer",L"Focus",L"Gaming"};
+    for(int i=0;i<4;i++){
+        bool on=i==0?utility::muted:i==2?plusui::focusing:i==3&&plusui::game;
+        int x=16+i*80;p.box(x,137,72,31,10,on?accent:white,on?.2f:.065f);
+        p.text(labels[i],x,137,72,31,12,on?accent:white,true,true);
+    }
+}
+void soundClick(int x,int y){
+    if(x<16||x>=328)return;
+    if(y>=51&&y<89){
+        if(x<53&&master){BOOL off=FALSE;if(SUCCEEDED(master->GetMute(&off)))master->SetMute(!off,nullptr);}
+        else if(x>=53&&x<=273&&master){draggingVolume=true;SetCapture(pop);volumeAt(x);}
+        else showPanel(MIX);
+    }else if(!compactHeader()&&y>=97&&y<129){
+        int flow=x>=176;enumeratePorts();auto list=ports[flow];vector<Str> names;
+        for(auto& entry:list)names.push_back(entry.name);
+        if(names.empty()){utility::tell(L"No connected audio devices.");return;}
+        int choice=choose(names,portName(flow));
+        if(choice>=0){
+            if(!setDefaultPort(flow,list[choice].id))utility::tell(L"Windows couldn’t switch audio devices.");
+            if(!flow)bindOutput();
+            enumeratePorts();utility::microphone(false);drawBar();
+        }
+    }else if(!compactHeader()&&y>=137&&y<168){
+        switch((x-16)/80){
+            case 0:utility::microphone(true);break;
+            case 1:showPanel(MIX);return;
+            case 2:hidePanel();floating::open(FOCUSVIEW);return;
+            case 3:plusui::toggleGame();break;
+        }
+    }
+    drawPanel();
+}
 Grid grid(){return Grid(opt.center,shortScreen(),!editing,gallery);}
 int height(){
     int available=companion::opened?int((companion::monitor.bottom-companion::monitor.top)/companion::popupScale)-92:
@@ -64,6 +132,7 @@ void tipText(){
     check(comp->Commit());SetWindowPos(tip,HWND_TOPMOST,x,y,px(w),px(32),SWP_NOACTIVATE|SWP_SHOWWINDOW);
 }
 void reset(){
+    draggingVolume=false;audioLevel={};
     hover(-1);KillTimer(pop,96);addedId=-1;KillTimer(pop,63);held=target=-1;editing=moved=gallery=false;scroll=0;
     for(int i=0;i<Count;i++)dx[i]=dy[i]=widths[i]={};
 }
@@ -224,6 +293,7 @@ void paint(Paint& p){
         p.text(L"Reset",275,49,53,32,12,dim,true);
     }else{p.glyph(0xE70F,230,27,15,dim);p.glyph(0xE713,273,27,16,dim);}
     p.glyph(0xE711,315,27,13,dim);
+    if(!editing)soundStrip(p);
     auto cfg=opt.center;
     if(moved&&!outside()&&target>=0)cfg.move(held,target);
     if(cfg.order.empty())p.text(editing?L"Choose Add to browse widgets":L"Click the pencil to add widgets",16,header()+10,312,48,14,dim,true);
@@ -359,9 +429,10 @@ void centerClick(int x,int y){
         else if(x>=206&&x<251){center::editing=true;center::scroll=0;drawPanel();}
         return;
     }
+    if(y<center::header()){center::soundClick(x,y);return;}
     switch(id){
         case Picker:picker::start();break;
-        case Record:showPanel(RECORDING);break;
+        case Record:navigatePanel(RECORDING);break;
         case Eject:
             if(ejectItem.eject){auto item=ejectItem;hidePanel();activateTray(item);}
             else{controlHint=L"No removable devices found";powerStatus.clear();scanTray();drawPanel();}
@@ -375,8 +446,8 @@ void centerClick(int x,int y){
             if(light>=0&&!lightBusy&&x>=52&&x<280){SetCapture(pop);lightAt(x);}
             else if(light<0&&!lightBusy){hidePanel();run(L"ms-settings:display");}
             break;
-        case Net:if(wired){hidePanel();run(L"ms-settings:network-ethernet");}else showPanel(WIFI_LIST);break;
-        case Blue:showPanel(BT_LIST);break;
+        case Net:if(wired){hidePanel();run(L"ms-settings:network-ethernet");}else navigatePanel(WIFI_LIST);break;
+        case Blue:navigatePanel(BT_LIST);break;
         case Night:case Quiet:systemSwitch(id==Quiet);break;
         default:if(id>=Cpu)utility::perform(id);
     }

@@ -1,9 +1,13 @@
 #pragma once
 // One transient compositor surface for choices. Keep the parent panel alive.
-int choose(const vector<Str>& options,Str current){
+int choose(const vector<Str>& options,Str current,bool fileActions=false){
     if(inMenu||test||options.empty())return -1;
     auto values=options;
     POINT pt{};GetCursorPos(&pt);
+    if(fileActions){
+        RECT bounds{};GetWindowRect(pop,&bounds);
+        if(!PtInRect(&bounds,pt))pt={(bounds.left+bounds.right)/2,(bounds.top+bounds.bottom)/2};
+    }
     auto monitor=MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(monitor,&mi);
     auto area=mi.rcWork;
@@ -20,7 +24,7 @@ int choose(const vector<Str>& options,Str current){
         Panel surface;surface.attach(win);
         int first=clamp(int(find(values.begin(),values.end(),current)-values.begin())-shown/2,0,count-shown);
         if(find(values.begin(),values.end(),current)==values.end())first=0;
-        int hot=-1;
+        int hot=fileActions?0:-1;
         auto paint=[&]{
             surface.draw(w,h,[&](Paint& p){
                 p.light=plusui::isLight(!(mi.dwFlags&MONITORINFOF_PRIMARY));
@@ -35,6 +39,12 @@ int choose(const vector<Str>& options,Str current){
                         s.starts_with(L"Copy")?0xE8C8:s.starts_with(L"Pin")?0xE718:s.starts_with(L"Unpin")?0xE77A:
                         s.starts_with(L"Rename")?0xE70F:s.starts_with(L"New")?0xE710:s.starts_with(L"Open in")?0xE774:
                         s.find(L"folder")!=Str::npos?0xE8B7:0;
+                    if(fileActions){
+                        constexpr wchar_t icons[]={0xE8E5,0xE8B7,0xE890,0xE70F,0xE8DE,0xE8C8,0xE71B,0xE756,0xE72D,0xE718,0xE711};
+                        if(s.starts_with(L"Split or")||s.starts_with(L"Resize,"))mark=0xE91B;
+                        else if(i<int(size(icons)))mark=i==9&&s.starts_with(L"Unpin")?0xE77A:icons[i];
+                        if(hot==i)color=accent;
+                    }
                     if(hot==i)p.box(7,y,w-14,31,9,color,.12f);
                     if(mark)p.glyph(mark,25,y+16,14,color);
                     int x=mark?44:19;

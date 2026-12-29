@@ -1,13 +1,13 @@
 #pragma once
 namespace appearance {
-enum Theme {Automatic, Dark, Light,Obsidian,Frost,Graphite,Midnight,Sage,Rose,Lavender,Amber,Crystal,Custom};
+enum Theme {Automatic, Dark, Light,Obsidian,Frost,Graphite,Midnight,Sage,Rose,Lavender,Amber,Crystal,Custom,Liquid};
 struct Palette {int base,highlight,strength,coverage,solid;};
 constexpr Palette palettes[]={
     {0x21252b,0x72cfff,0,86,0},{0x17191c,0x72cfff,28,98,0},{0xf3f6fa,0x72cfff,30,98,0},
     {0x15171b,0xbcd4e8,90,91,0},{0xe9f5ff,0x529de1,78,88,0},{0x2c2e32,0xc8ced8,100,100,1},
     {0x10182a,0x88b8ff,94,93,0},{0xd4e4ce,0x42634a,82,94,0},{0xffdbe2,0x9d3857,82,94,0},
     {0xe8dffd,0x62469a,84,94,0},{0x39271e,0xffc987,86,94,0},{0x1c2430,0x9edaff,15,74,0},
-    {0x283743,0x72cfff,80,92,0}};
+    {0x283743,0x72cfff,80,92,0},{0x24313b,0xaddafb,36,74,0}};
 int base=0x21252b,strength=0,coverage=86,solid=0,edge=15,radius=100,shadow=16,blur=100;
 int foreground=0xeeeeee,icons=0xd3eaff,useText=0,useIcons=0,colorful=1;
 enum Option {Background=320,Tint,Opacity,Border,Radius,Shadow,Finish,Blur,TextColor,IconColor,Colored,SaveTheme,LoadTheme,
@@ -31,11 +31,11 @@ UINT legible(UINT c,bool light){
 }
 int theme=Automatic, color=0;
 int custom=0x72cfff;
-const vector<Str> themes={L"Adaptive glass",L"Dark",L"Light",L"Obsidian",L"Frost",L"Graphite",L"Midnight",L"Sage",L"Rose",L"Lavender",L"Amber",L"Crystal",L"Custom"};
+const vector<Str> themes={L"Adaptive glass",L"Dark",L"Light",L"Obsidian",L"Frost",L"Graphite",L"Midnight",L"Sage",L"Rose",L"Lavender",L"Amber",L"Crystal",L"Custom",L"Liquid glass"};
 const vector<Str> names={L"Neutral",L"Sky",L"Mint",L"Lilac",L"Rose",L"Amber",L"Custom"};
 constexpr UINT onDark[]={0xF3F3F3,0x88CBFF,0x80E4C1,0xC7AEFF,0xFFA6C3,0xFFCB77};
 constexpr UINT onLight[]={0x171717,0x005FA8,0x006B50,0x673AB2,0xA52056,0x844900};
-static_assert(size(onDark)==size(onLight)&&size(palettes)==Custom+1);
+static_assert(size(onDark)==size(onLight)&&size(palettes)==Liquid+1);
 void preset(int i){
     theme=i;auto v=palettes[i];
     base=v.base;strength=v.strength;coverage=v.coverage;solid=v.solid;
@@ -56,17 +56,18 @@ int current=0,autoProfile=0,target=1;
 Str linkedApp;
 void switchProfile(int,bool automatic=false);
 void restoreClicks();
-void chime(){
-    if(!alertVolume)return;
+void chime(int mode=studioPrefs::voices[studioPrefs::Reminder],bool preview=false){
+    if(test||mode<0||mode>=studioPrefs::silent||(!preview&&!alertVolume))return;
     // A short synthesized cue. Gain affects this waveform only.
     static auto library=LoadLibraryExW(L"winmm.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
     using Play=BOOL(WINAPI*)(LPCWSTR,HMODULE,DWORD);
     static auto play=library?reinterpret_cast<Play>(GetProcAddress(library,"PlaySoundW")):nullptr;
     if(!play)return;
     static ULONGLONG last=0;
-    if(GetTickCount64()-last<400)return;
+    if(!preview&&GetTickCount64()-last<350)return;
+    play(nullptr,nullptr,0);
     last=GetTickCount64();
-    constexpr int samples=4800;
+    constexpr int samples=12000;
     alignas(4) static unsigned char sound[44+samples*2]{};
     memcpy(sound,"RIFF    WAVEfmt ",16);memcpy(sound+36,"data",4);
     auto field=[](int at,int value,int count=4){memcpy(sound+at,&value,count);};
@@ -74,10 +75,16 @@ void chime(){
     field(24,24000);field(28,48000);field(32,2,2);field(34,16,2);field(40,samples*2);
     for(int i=0;i<samples;i++){
         float t=i/24000.f;
-        constexpr float pitch[]={880,550,1318,310,730,1570},decay[]={28,40,22,26,65,35};
-        int mode=studioPrefs::tone;
-        float phase=6.283185f*t*pitch[mode]*(mode==1?1-1.5f*t:mode==5?1+.65f*t:1);
-        int v=int(160*alertVolume*min(1.f,i/90.f)*expf(-decay[mode]*t)*sinf(phase));
+        // Original short UI tones, with soft attacks and slightly detuned partials.
+        constexpr float pitch[]={880,550,1318,310,730,1570,812,622,465,1010,1420,718};
+        constexpr float decay[]={28,40,22,26,65,35,15,10,9,14,12,11};
+        constexpr float bend[]={0,-1.5f,0,0,0,.65f,-.23f,0,.11f,.24f,-.06f,0};
+        constexpr float partial[]={0,0,0,0,0,0,2.07f,2.71f,1.997f,1.52f,1.012f,3.14f};
+        float phase=6.283185f*t*pitch[mode]*(1+min(t,.21f)*bend[mode]);
+        float wave=sinf(phase)+.32f*expf(-9*t)*sinf(phase*partial[mode]);
+        float envelope=min(1.f,i/(mode>=6?230.f:90.f))*expf(-decay[mode]*t)*min(1.f,(samples-i)/600.f);
+        if(mode==9)envelope*=.68f+.32f*cosf(46*t);
+        int v=int(160*(alertVolume?alertVolume:25)*envelope*wave);
         field(44+i*2,v,2);
     }
     play(reinterpret_cast<LPCWSTR>(sound),nullptr,0x0007); // ASYNC | NODEFAULT | MEMORY

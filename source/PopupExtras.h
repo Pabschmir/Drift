@@ -12,12 +12,13 @@ int slotIndex(Button b){
     return i>=0&&i<(int)slots.size()?i:-1;
 }
 namespace ai{void hint();void mark(Paint&,float,float);}
-void weatherHint();
+void weatherHint();void mediaHint();
 void hint(Button button){
     if(!tip||panel!=NONE||fullscreen||test)return;
     Str text;
     if(button==USAGE_BUTTON){ai::hint();return;}
     if(button==CLIMATE){weatherHint();return;}
+    if(button==SONGTEXT&&style13::musicHover){mediaHint();return;}
     int slotId=slotIndex(button);
     if(button>=UTILITY0&&button<BADGE0)text=utility::hint(tiles::Cpu+int(button)-UTILITY0);
     else if(button==SOUND)text=L"Volume mixer  ·  Scroll for volume";
@@ -80,7 +81,7 @@ void wifiUI(Paint& p){
 }
 void wifiClick(int x,int y){
     if(y<50){
-        if(x<65){showPanel(CENTER);return;}
+        if(x<65){navigatePanel(CENTER);return;}
         if(x>=266){if(wifi==0||wifi==1){toggleRadio(1);SetTimer(bar,27,1600,nullptr);}return;}
         if(x>=207){queryNetworks(true);drawPanel();}return;
     }

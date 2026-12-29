@@ -1,7 +1,7 @@
 void position();
 int centerHeight();
 int rowsFit(int space,int n){return clamp(int((bottom-top)/dpi-110)/space,1,n);}
-int noticeRows(){return min(rowsFit(86,5),(int)alerts.size());}
+int noticeRows(){return min(rowsFit(86,5),(int)inbox::visible.size());}
 int trayRows(){return min(rowsFit(44,8),(int)tray.size());}
 int extraHeight(){
     switch(panel){
@@ -15,7 +15,7 @@ int extraHeight(){
         case WIFI_LIST:return wifiHeight();
         case CENTER:return centerHeight();
         case ENERGY:return 285;
-        case INBOX:return alerts.empty()?208:80+noticeRows()*86;
+        case INBOX:inbox::rebuild();return inbox::visible.empty()?236:116+noticeRows()*86;
         case TRAY:return tray.empty()?144:85+trayRows()*44;
         default:return 0;
     }
@@ -40,35 +40,37 @@ void powerUI(Paint& p){
         battery.plugged?L"Applies while plugged in":L"Applies while on battery",15,243,314,30,12,dim,true);
 }
 void inboxUI(Paint& p){
-    p.text(L"Notifications",19,9,200,37,18,white,false,true);
-    if(!alerts.empty()){
-        p.box(224,12,104,31,9,white,.09f);
-        p.text(dismissingAll?L"Dismissing…":L"Dismiss all",224,12,104,31,12,white,true,true);
-    }else{
-        p.text(L"Test",164,12,58,32,12,dim,true);
+    using namespace inbox;
+    p.text(L"Notifications",18,8,175,34,18,white,false,true);
+    p.box(198,11,130,29,10,white,.095f);
+    p.text(filter.empty()?L"All apps  ▾":compact(filter,16),201,11,124,29,12,accent,true,true);
+    const wchar_t* tabs[]={L"Inbox",L"Snoozed",L"History"};
+    for(int n=0;n<3;n++){
+        p.box(14+n*106,49,103,28,10,n==tab?accent:white,n==tab?.20f:.055f);
+        p.text(tabs[n],14+n*106,49,103,28,12,n==tab?accent:dim,true,true);
     }
-    if(alerts.empty()){
-        p.glyph(0xEA8F,172,75,25,accent);
-        p.text(!notifyEnabled?L"Connect Windows notifications":L"You're all caught up",10,94,324,29,15,white,true,true);
-        p.text(!noticeStatus.empty()?noticeStatus:notifyEnabled?L"New notifications will appear here":L"Read and dismiss alerts from other apps",4,121,336,23,12,dim,true);
-        if(!notifyEnabled){p.box(86,153,172,35,11,accent);p.text(noticeAction(),86,153,172,35,13,night,true,true);}
+    if(visible.empty()){
+        p.glyph(0xEA8F,172,112,23,accent);
+        p.text(tab==2?L"No dismissed notifications":tab==1?L"Nothing snoozed":!notifyEnabled?L"Connect Windows notifications":L"You're all caught up",10,131,324,28,15,white,true,true);
+        p.text(tab==2?L"History lasts until Drift exits":tab==1?L"Choose the clock on an alert to snooze":noticeStatus,8,161,328,21,12,dim,true);
+        p.text(!filter.empty()?L"Reset filter":tab?L"Back to inbox":!notifyEnabled?noticeAction():Str(L"Test notification"),12,190,320,30,13,accent,true,true);
         return;
     }
-    scrollNotices=clamp(scrollNotices,0,(int)alerts.size()-noticeRows());
+    scrollNotices=clamp(scrollNotices,0,(int)visible.size()-noticeRows());
     for(int i=0;i<noticeRows();i++){
-        auto& a=alerts[i+scrollNotices];int y=52+i*86;
+        auto& a=visible[i+scrollNotices];int y=85+i*86;
         p.box(14,y,316,79,12,0x3A3A3C,.59f);
         if(!paintLogo(p,a.logo,25,y+6,24)){
             auto match=find_if(items.begin(),items.end(),[&](auto& app){return !app.path.empty()&&lower(app.name)==lower(a.app);});
             if(match!=items.end())icon(p,match->path,25,y+6,24);
             else p.glyph(0xECAA,37,y+18,18,accent);
         }
-        p.text(compact(a.app,30),58,y+7,224,24,12,accent,false,true);
-        p.glyph(0xE711,309,y+18,11,dim);
+        p.text(compact(a.app,25),58,y+7,190,24,12,accent,false,true);
+        if(!tab)p.glyph(0xE823,271,y+18,15,accent);p.glyph(tab==1?0xE7A7:0xE711,309,y+18,13,dim);
         p.text(compact(a.title,38),27,y+30,288,24,13,white,false,true);
         p.text(compact(a.body,45),27,y+52,288,21,12,dim);
     }
-    p.text(noticeStatus.empty()?L"Dismissals also clear Windows notifications":noticeStatus,10,popHeight-30,324,22,12,dim,true);
+    p.text(tab==2?L"Clear session history":tab==1?L"Use the arrow to cancel a snooze":filter.empty()&&later.empty()?L"Dismiss all in Windows":L"Dismiss individually to clear in Windows",10,popHeight-30,324,22,12,dim,true);
 }
 void trayUI(Paint& p){
     trayScroll=clamp(trayScroll,0,(int)tray.size()-trayRows());
@@ -109,20 +111,42 @@ void extraClick(int x,int y){
             hidePanel();activateTray(item);
         }
     }else if(panel==INBOX){
+        using namespace inbox;
         if(dismissingAll)return;
-        if(!alerts.empty()&&y<52){
-            if(x>=224&&x<328&&y>=12&&y<43)dismissAll();
+        if(y<46){
+            if(x>=195){
+                vector<Str> apps{L"All apps"};
+                auto append=[&](const Alert& a){if(find(apps.begin(),apps.end(),a.app)==apps.end())apps.push_back(a.app);};
+                for(auto& a:alerts)append(a);for(auto& a:history)append(a);for(auto& s:later)append(s.item);
+                int n=choose(apps,filter.empty()?apps.front():filter);if(n>=0)filter=n?apps[n]:Str{};
+                scrollNotices=0;drawPanel();
+            }
             return;
         }
-        if(x>=164&&x<222&&y<46){forceNotice();return;}
-        if(!notifyEnabled&&alerts.empty()){if(y>=153&&y<=188&&x>=86&&x<=258)accessClick();return;}
-        if(y<52)return;
-        int i=(y-52)/86;
-        if(i<noticeRows()){
-            auto item=alerts[i+scrollNotices];
-            if(x>=286&&(y-52)%86<40)dismiss(item.id);
-            else if(openSource(item.source))hidePanel();
-            else{noticeStatus=L"Windows could not launch this app";drawPanel();}
+        if(y<82){tab=clamp((x-14)/106,0,2);scrollNotices=0;drawPanel();return;}
+        if(visible.empty()){
+            if(y<188)return;
+            if(!filter.empty())filter.clear();else if(tab)tab=0;else if(!notifyEnabled)accessClick();else forceNotice();
+            drawPanel();return;
         }
+        if(y>=popHeight-30){
+            if(tab==2){history.clear();drawPanel();}
+            else if(!tab&&filter.empty()&&later.empty())dismissAll();
+            return;
+        }
+        int i=(y-85)/86;
+        if(y<85||i>=noticeRows()||i+scrollNotices>=int(visible.size()))return;
+        auto item=visible[i+scrollNotices];
+        if(x>=250&&(y-85)%86<38){
+            if(tab==1)erase_if(later,[&](auto& s){return same(item,s.item);});
+            else if(tab==2)erase_if(history,[&](auto& a){return same(item,a);});
+            else if(x>=293){dismiss(item.id);return;}
+            else{
+                int n=choose({L"Snooze 5 minutes",L"Snooze 15 minutes",L"Snooze 1 hour",L"Snooze 4 hours"},L"");
+                if(n>=0){constexpr int mins[]={5,15,60,240};later.push_back({item,GetTickCount64()+mins[n]*60000ull});}
+            }
+            drawPanel();
+        }else if(openSource(item.source))hidePanel();
+        else{noticeStatus=L"Windows could not launch this app";drawPanel();}
     }
 }

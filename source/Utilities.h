@@ -60,7 +60,7 @@ wchar_t glyph(int id){
 void pulse(){
     bool update=false;
     if(awakeEnd&&GetTickCount64()>=awakeEnd){SetThreadExecutionState(ES_CONTINUOUS);awakeEnd=0;update=true;}
-    if(opt.visible(ui::ToolMicrophone)||(panel==CENTER&&opt.center.has(tiles::Microphone))){
+    if((opt.visible(ui::ToolMicrophone)&&!plusui::conserve())||panel==CENTER){
         bool old=muted;microphone(false);update|=old!=muted;
     }
     if(update){drawBar();if(panel==CENTER)drawPanel();}

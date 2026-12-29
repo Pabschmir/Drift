@@ -80,8 +80,16 @@ bool parseRules(Str data,vector<Rule>& out){
     return true;
 }
 bool validateRules(Str data){vector<Rule> v;return parseRules(data,v);}
-vector<Rule> commands(){
-    vector<Rule> v;if(!test&&!parseRules(readRules(),v))v.clear();return v;
+// Lazily index settings and command files once per launcher session.
+optional<vector<Rule>> cachedRules;
+vector<pair<Str,Str>> settingNames;
+void resetIndex(){cachedRules.reset();settingNames.clear();}
+const vector<Rule>& commands(){
+    if(!cachedRules){
+        cachedRules.emplace();
+        if(!test&&!parseRules(readRules(),*cachedRules))cachedRules->clear();
+    }
+    return *cachedRules;
 }
 void suggest(const Rule& r){
     h::add(r.first,r.second.front()+(r.second.size()>1?L"  +"+to_wstring(r.second.size()-1):Str{}),[steps=r.second]{
@@ -93,11 +101,14 @@ struct Control{Str title,detail;Action invoke;};
 vector<Control>& registry(){static vector<Control> all;return all;}
 void registerAction(Str title,Str detail,Action fn){registry().push_back({title,detail,fn});}
 void setup(){
+    registerAction(L"Desktop widgets",L"Place widgets and edit the grid",[]{floating::manage();});
+    registerAction(L"Workspace sessions",L"Save or restore windows",[]{workspace::manage();});
+    registerAction(L"Control Center",L"Audio, display and quick controls",[]{showPanel(CENTER);});
     registerAction(L"Terminal",L"Open your default shell",[]{terminal();});
     registerAction(L"Commands & aliases",L"Edit local workflows",[]{manage();});
     registerAction(L"Favorites",L"File stash",[]{h::set(L">stash");});
     registerAction(L"Clipboard",L"Browse by category",[]{h::set(L"~");});
-    registerAction(L"Switch windows",L"Search running apps",[]{h::set(L"@");});
+    registerAction(L"Switch windows",L"Search running apps",[]{switcher();});
 }
 void openSuggestion(Str query){h::set(query);}
 void enrich(Str key){
@@ -110,13 +121,18 @@ void enrich(Str key){
     for(auto& item:h::commands)addResult(item.name,L">"+Str(item.example));
     for(auto& item:commands())addResult(item.first,L":"+item.first);
     if(picks.size()>=2)return;
-    int saved=page;auto savedRows=std::move(::rows);
-    for(int id:navOrder){
-        page=id;buildRows();
-        for(auto& row : ::rows)if(row.id&&lower(row.title).find(key)!=Str::npos)addResult(row.title,L":"+row.title);
+    if(settingNames.empty()){
+        int saved=page;auto savedRows=std::move(::rows);
+        for(int id:navOrder){
+            page=id;buildRows();
+            for(auto& row : ::rows)if(row.id)settingNames.emplace_back(lower(row.title),row.title);
+        }
+        page=saved;::rows=std::move(savedRows);
+    }
+    for(auto& [folded,name]:settingNames){
+        if(folded.find(key)!=Str::npos)addResult(name,L":"+name);
         if(picks.size()>=2)break;
     }
-    page=saved;::rows=std::move(savedRows);
 }
 void controls(Str key){
     key=lower(clean(key));h::begin();
@@ -171,11 +187,7 @@ bool routeCustom(Str q){
     }
     return false;
 }
-void switcher(bool reverse){
-    if(panel!=START_APPS)showStart();
-    if(!h::tiles)h::set(L"@");
-    int n=int(h::rows.size());if(n)h::move((launcher::selected+(reverse?n-1:1))%n-launcher::selected);
-}
+void switcher(bool reverse){PostMessageW(bar,WM_APP+193,reverse,1);}
 void folder(Str path){
     error_code ec;fs::path root(path);
     fs::directory_iterator it(root,ec);if(ec){utility::tell(L"Cannot read this folder.");return;}
@@ -187,10 +199,24 @@ void folder(Str path){
     }
     drawPanel();
 }
-void fileMenu(Str path){
+void fileMenu(Str path,bool suggestion){
     fs::path file(path);error_code ec;bool dir=fs::is_directory(file,ec);
     auto parent=dir?file:file.parent_path();
-    int n=choose({L"Open",L"Show in Explorer",dir?L"Browse in Drift":L"Preview",L"Rename…",L"Move to…",L"Copy to…",L"Copy path",L"Terminal here",L"Share…",L"Toggle favorite"},L"");
+    bool saved=find(plusui::stash.begin(),plusui::stash.end(),path)!=plusui::stash.end();
+    vector<Str> actions={L"Open",L"Show in Explorer",dir?L"Browse in Drift":L"Preview",L"Rename…",L"Move to…",L"Copy to…",L"Copy path",L"Terminal here",L"Share…",saved?L"Unpin from stash":L"Pin to stash"};
+    if(suggestion)actions.push_back(L"Remove from suggestions");
+    auto ext=lower(file.extension().wstring());
+    bool pdf=ext==L".pdf";
+    int tool=int(actions.size());
+    if(!dir&&(pdf||ext==L".png"||ext==L".jpg"||ext==L".jpeg"||ext==L".webp"))
+        actions.push_back(pdf?L"Split or compress PDF…":L"Resize, compress or convert…");
+    int n=launcher::choose(actions,L"",true);
+    if(n==tool){
+        everyday::open(pdf);auto it=sticky::windows.find(pdf?-4:-3);
+        if(it!=sticky::windows.end())static_pointer_cast<everyday::FileTools>(it->second)->importFile(path);
+        return;
+    }
+    if(n==10)launcher::dismiss(path);
     if(n==0){launcher::recordFile(path);hidePanel();run(path);}
     if(n==1)launcher::revealPath(path);
     if(n==2){if(dir)folder(path);else h::preview(path);}
@@ -211,6 +237,9 @@ void fileMenu(Str path){
     if(n==6)picker::copy(path);
     if(n==7)terminal({},parent.wstring());
     if(n==8){if(INT_PTR(ShellExecuteW(pop,L"ModernSharing",path.c_str(),nullptr,nullptr,SW_SHOW))<=32)launcher::revealPath(path);}
-    if(n==9)plusui::toggleStash(path);
+    if(n==9){
+        plusui::toggleStash(path);
+        if(lower(launcher::query).starts_with(L">stash"))h::set(launcher::query);
+    }
 }
 }

@@ -1,8 +1,17 @@
 #include <winver.h>
 101 ICON "Drift.ico"
+140 RCDATA "fonts/inter/400Regular/Inter_400Regular.ttf"
+141 RCDATA "fonts/inter/600SemiBold/Inter_600SemiBold.ttf"
+142 RCDATA "fonts/dm-sans/400Regular/DMSans_400Regular.ttf"
+143 RCDATA "fonts/dm-sans/600SemiBold/DMSans_600SemiBold.ttf"
+144 RCDATA "fonts/inter/LICENSE_FONT"
+145 RCDATA "fonts/dm-sans/LICENSE_FONT"
 120 RCDATA "Notes.html"
 121 RCDATA "Translate.html"
 122 RCDATA "Console.html"
+130 RCDATA "Everyday.html"
+131 RCDATA "pdf-lib/pdf-lib.min.js"
+132 RCDATA "pdf-lib/LICENSE.md"
 123 RCDATA "xterm/lib/xterm.js"
 124 RCDATA "xterm/css/xterm.css"
 125 RCDATA "xterm/LICENSE"
@@ -19,8 +28,8 @@
 115 RCDATA "Third-party notices.txt"
 #endif
 1 VERSIONINFO
- FILEVERSION 0,9,11,0
- PRODUCTVERSION 0,9,11,0
+ FILEVERSION 0,9,14,0
+ PRODUCTVERSION 0,9,14,0
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
  FILEFLAGS VS_FF_PRERELEASE
  FILEOS VOS_NT_WINDOWS32
@@ -32,10 +41,10 @@
         BLOCK "040904b0"
         BEGIN
            VALUE "FileDescription", "Drift desktop preview"
-           VALUE "FileVersion", "0.9.11.0"
+           VALUE "FileVersion", "0.9.14.0"
            VALUE "InternalName", "Drift"
            VALUE "ProductName", "Drift"
-           VALUE "ProductVersion", "0.9.11"
+           VALUE "ProductVersion", "0.9.14"
         END
     END
     BLOCK "VarFileInfo"

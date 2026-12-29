@@ -1,6 +1,58 @@
-# Drift 0.9.11 quick guide
+# Drift 0.9.14 quick guide
+
+## Personalisation
+
+New installs open **Set up Drift**. On an existing desktop, run it from General. Choose a look, launcher layout and motion style. Use Left and Right to select, Enter to continue, Backspace to go back or Escape to skip. Changes apply when you finish.
+
+In **Settings → Appearance** you can mix finishes. Try a matte bar with a Liquid glass dock and frosted launcher. Each of the six material menus can follow the theme or use its own finish. Select **Follow theme** to clear an override. Backdrop blur depends on the Windows compositor. Floating widgets use a tinted surface. Quick Notes, Translate and terminal editors retain their own backgrounds.
+
+- **Icon pack** reads up to 256 local PNG or ICO files (4 MB each). Use executable stems such as `explorer.png` or app names such as `Visual Studio Code.png`. You can include both names when a shortcut differs from the running app. Choose Reload after editing files. Missing icons fall back to Windows. System icons restores the original set.
+- **Wallpaper colours** samples a small copy of your main display's wallpaper locally when enabled and when Windows reports a wallpaper change. Use Wallpaper intensity to blend the colour into your accent and surface tints.
+- **Morph from icons** expands panels from the bar or dock. Adjust **Spring bounce** for the opening overshoot or set it to zero for a smooth stop. Reduce motion takes precedence.
+
+## Make the desktop yours
+
+- In launcher settings, switch off **Show applications** and **Show suggestions**, then set **Launcher header** to Off for a single search field. Typing still searches your apps. You can also show the date and time, weather with time, current track, or CPU and memory.
+- **Minimal top edge** puts the main bar at the top and leaves a small centered line. Hover to reveal the island. Moving the main bar to another edge turns this off.
+- Media settings control compact artwork, hover preview and the album colour wash across the player. Click the title to open playback controls.
+- In Appearance, try **Themes → Liquid glass**, change **Filled settings icons**, or pick an **Interface font**. Inter and DM Sans are embedded under the SIL Open Font License. Installed Windows fonts are available too. Editors and terminal content keep their own type settings.
+- Reduced motion also applies to workspace movement, the island reveal and the play/pause transition.
+
+## Desktop experience
+
+- **Event expansions** appear at the desktop bar for volume, countdowns, transfers and device changes. Song changes are silent by default. Enable **Song change popups on island** under Media if desired. Switch them off under **Layouts & profiles → Island event expansions**. Quiet mode and gaming suppress interruptions.
+- **Smart Drop** accepts local files on the primary bar. Drop one file to open the actions menu. Images and PDFs have a tools action for conversion or compression. Files over 16 MB need to be selected inside the tool. Drop two to twelve files together to add references to the session shelf.
+- **Desktop widgets** are available through `>widgets` or Layouts & profiles. Add a widget, drag its header to align it on the 24 px grid and select Done. Hold Alt to move freely. Edit brings desktop widgets forward while arranging them. Right-click a widget header to switch between desktop and floating modes. Countdown timers are temporary.
+- **Dock stacks** open from dock shortcut folders. Click the layout icon beside the pencil or right-click the header to choose Grid, Compact list or Fan. Link a folder to show its 12 most recently modified visible items each time the stack opens. Open folder shows everything in Explorer. Return to shortcuts restores the existing pins.
+- **Notifications** opens from the bell or `>notifications`. Filter by app, use the clock on a card to snooze it for 5 minutes to 4 hours, or cancel it under Snoozed. Dismissing an alert clears it in Windows. Up to 100 removed alerts remain in History until you clear it, pause sync or quit Drift. Snoozes are also session-only.
+- **Workspace sessions** are under `>workspace`. Use `>workspace save` to name a snapshot of the current Drift profile and up to 64 supported app and Explorer windows. `>workspace restore` lets you select a snapshot and review missing apps and folders before opening them. Other windows stay open. Sessions are stored locally in Workspaces.json beside Drift.ini. This saves local paths and positions, not application contents, browser tabs or unsaved edits. Some packaged apps, elevated windows and apps that merge multiple windows may need manual adjustment.
+
+## Everyday tools
+
+| Type in Start | What happens |
+|---|---|
+| `>remind me in 2h to eat` | Review the date and local time, then press Enter to save a Quick Notes deadline. |
+| `>remind tomorrow at 9am to call Sam` | Schedule a reminder. Try `in 15 minutes`, `in 3 days`, `today at 17:30` or `at 8pm`. A time alone means its next occurrence. Tomorrow defaults to 9 AM. |
+| `>resize`, `>compress`, `>convert image` | Choose or drop one PNG, JPEG or WebP. Change either dimension to preserve proportions. Choose format and quality, create a copy, check its size and save. JPEG uses white behind transparent pixels. |
+| `>pdf` | Merge PDFs in the listed order, extract pages into a new file or repack a PDF without reducing image quality. |
+| `>transfers`, `>recent downloads` | See incomplete downloads and recently modified files. Enter reveals a file in Explorer. Tab opens actions for completed files. |
+| `>colour`, `>record` | Pick a screen colour or open the recorder controls. |
+| `>clean`, `>updates` | Open Windows storage settings or Windows Update for review. Drift does not remove any files. |
+| `>random 1-100`, `>dice 2d6` | Generate a number or roll two six-sided dice. The original commands also work. |
+
+**Reminders** appear in the calendar. Edit or complete them in Quick Notes. Keep Drift running with banners enabled to receive alerts. Quiet mode defers alerts.
+
+**File actions** are available with Tab or right-click on a file result. Pin to stash keeps a reference for the current session. Choose Remove from suggestions to hide a recommendation without deleting the file.
+
+**Local copies** use the installed WebView2 runtime. Use Save copy to download the result. Image output is limited to 40 megapixels, with either side up to 16,384 pixels. Static image conversion can discard animation and metadata. For PDFs, use unencrypted files totalling up to 100 MB. For example, enter `1-3, 6` to extract four pages. Repeat for separate output files. Repacking only offers a copy if it saves space. Keep original forms and signed PDFs, as page copying can lose interactive features and signatures.
+
+**Transfers** checks the Windows Downloads folder while the view is open. It prioritises .part, .crdownload and .download files and lists up to 50 items. Rates are estimated from changes in file size. App-reported percentages appear separately when dock progress is enabled. Your browser manages pause, resume and cancel. The `>downloads` shortcut still opens the folder.
+
+PDF processing uses [pdf-lib 1.17.1](https://github.com/Hopding/pdf-lib) under its [MIT licence](source/pdf-lib/LICENSE.md).
 
 ## Search shortcuts
+
+**Suggested** alternates recent local files and folders with websites. If Windows has no usable recent items, Drift tries Downloads and Documents. Select a local item to reveal it in Explorer. Change **Start suggestions** in Settings to choose another source or turn suggestions off.
 
 Click a shortcut under the search field or type `>prefixes` for the full list. Use Tab on a command suggestion to complete it. Right-click a command in `>help` to pin or unpin it. Pinned commands appear first, followed by recently used commands. Drift stores the command examples you pin without the arguments you typed.
 
@@ -26,8 +78,8 @@ Use the shell’s arrow-key history and Tab completion. **Expand** keeps the run
 - Try `:theme Sage`, `:bar Pill`, `:opacity 80`, `:tray` or `:profile Work`. Drift can switch toggles directly. More complex settings open on the matching row.
 - In **Start & search → Commands & workflows**, enter a named sequence and press Ctrl+S. For example, `play = profile Gaming | dnd on | hide Weather | open steam://open/main`. Enter `:play` to run it. The DND step quiets Drift banners. Use `output Speakers` to select the first matching Windows output name. A terminal step must come last. Use `linuxinfo = terminal uname -a` as a Linux alias, then enter `> linuxinfo`. Commands are plain text in Commands.txt beside Drift.ini. Keep secrets out of this file.
 - Press Tab on a file for actions. Choose **Browse in Drift** on a folder to navigate inside the launcher. **Share** falls back to Explorer when the Windows share action is unavailable.
-- Turn on **Searchable Alt + Tab** in **Start & search** to cycle with Tab, type to filter and press Enter to activate. With an empty filter use keys 1–9. Escape cancels. Leave this off to keep the Windows switcher.
-- **Appearance** has motion styles and speed. **Notifications** has six sound choices. **Quiet Drift banners** silences Drift alerts.
+- Turn on **Searchable Alt + Tab** in **Start & search** to open live window previews outside the launcher. Hold Alt and tap Tab or Shift+Tab, then release Alt to switch. Ctrl+Alt+Tab keeps the window open for typing, arrows, clicking or Enter. With an empty filter use keys 1–9. Escape cancels. Leave this off to keep the Windows switcher.
+- **Appearance** has motion styles and speed. **Notifications** has 12 chimes and Silent. **Quiet Drift banners** silences Drift alerts.
 
 ## AI usage
 
@@ -51,7 +103,8 @@ The terminal embeds [xterm.js](https://github.com/xtermjs/xterm.js) 5.5.0 under 
 - **Dock & taskbar** lets you choose the display for the dock. A single dock moves between displays and remembers each display’s size, icon spacing, padding, position and auto-hide settings. The page also controls size, spacing, end padding, indicators, icon color, transfer progress and auto-hide. Percentage bars depend on the title reported by the transferring app. Three dots mean a browser download is active with no known total. Paused and failed transfers use amber and red when identified.
 - **Desktop bar** controls the main and secondary bar sizes independently. **Start & search** changes launcher size, placement and the optional file preview pane. The pane appears in wide layouts when Quick Look is enabled. Right-click a slider or click its value to reset it.
 - **Layouts & profiles** switches between Work, Gaming, Focus, Minimal and Custom. Try `>profile gaming` and `>profile custom`. The first switch away from Custom saves the current bar layout, sizes, dock auto-hide and quiet setting. Save a different setup as Custom from Settings. You can link an application to a profile or switch automatically when a game opens. The game rule takes priority. Drift returns to the previous profile after the last matching window closes.
-- **Notifications** includes a separate Drift chime volume, off by default. This leaves the Windows sound setting alone.
+- **Notifications** has separate sounds for Quick Notes reminders, countdown timers, focus sessions and other apps. Keep **Other apps** on **Silent** to avoid duplicating Discord audio. Use **App sound overrides** to choose a sound for an app with a current Windows notification. Select **Use Other apps** to undo an override. The volume slider controls Drift only. Choosing a sound previews it even when the slider is off.
+- **Control Center** combines speaker volume and mute with audio inputs, outputs, mic mute, Mixer, Focus and Gaming. On short screens click the volume percentage for Mixer. Use the pencil to arrange the other tiles.
 - **Floating widgets** have a dotted drag handle. Drag the lower-right corner to resize. Double-click the header to collapse or expand. Right-click the header for opacity, size reset or click-through. Reopen the widget or use **Quick tools → Disable widget click-through** to restore input. When snapping is on, hold Alt to move freely.
 
 ## Commands
@@ -72,6 +125,9 @@ Open Start and type **>** for commands. Select an example to edit it, then press
 | >settings, >dock, >keybinds, >controls | Open Drift settings, dock preferences, keyboard shortcuts or Control Center. |
 | >downloads, >documents, >taskmgr | Open a Windows folder or Task Manager. |
 | >mute, >playpause, >next, >prev | Toggle system mute or control the media player. |
+| >ip, >dns, >gateway | Local adapter addresses, DNS servers and gateways. Enter copies a result. |
+| >specs, >winver | CPU, graphics, RAM and Windows build. The last row of >specs opens System Information. |
+| >ram, >drives, >monitors | Available memory, fixed drive space, display resolutions and refresh rates. |
 | >uptime, >date, >uuid | Press Enter to copy the elapsed boot time, today’s date or a new identifier. |
 | >flip, >roll 2d6, >random 1 100 | Flip a coin, roll dice or pick an integer. Press Enter to try again or right-click to copy. |
 | >pick Pizza, Tacos, Sushi | Choose one item from a comma-separated list. |
@@ -100,7 +156,7 @@ Open Start and type **>** for commands. Select an example to edit it, then press
 | >note, >note Buy milk | Create a new note, optionally with starting text. |
 | >converter, >translate, >ocr | Convert values, open the translation widget or select a screen region for OCR. |
 | >calendar, >player, >weather | Open a standalone widget. Weather needs a location in Settings. |
-| >crosshair, >xhair | Toggle the overlay. Add **setting** or **settings** to open the editor. |
+| >crosshair, >xhair | Toggle the overlay. Add **setting** or **settings** to open the editor. Compare **Standard** and **GPU** rendering in the same game to find the smoother option for your display. |
 | >screenshot | Start your chosen screenshot tool. |
 | >power | Open the same power menu as the desktop bar. |
 | >gamemode | Press Enter to toggle Drift’s gaming mode. The result shows the current state. Press Enter again to switch back. |
@@ -146,7 +202,7 @@ Drag a widget by its header. **Pin** keeps it above other apps. **Unpin** restor
 
 - In Settings, use Ctrl+F to find a control. Use the arrow keys and Enter to jump to it. Esc clears search.
 - Under Desktop bar, switch a widget on to show its placement options. Switch it off to hide the options. Drift remembers placement separately for each bar.
-- Use the arrows to select a file in Start, then press Space for a thumbnail, text preview or muted video playback. WebView2 handles video formats supported on your PC. Use the controls to seek or unmute. Backspace or Esc stops playback and returns to your results without editing the search text. Quick Look is optional under Start & search.
+- Use the arrows to select a file in Start, then press Space for a thumbnail, text preview or muted video playback. WebView2 handles video formats supported on your PC. Press **M** to mute or unmute, **Space** to pause or resume, **← / →** to seek 5 seconds and **↑ / ↓** to adjust preview volume by 5%. Backspace or Esc stops playback and returns to your results without editing the search text. Quick Look is optional under Start & search.
 - Left-click a dock app to return to its window. Clicking the sole active window minimizes it. Middle-click to request a new instance, including a fresh This PC window for File Explorer. Some apps reuse their existing window.
 - Drop a supported document onto a dock app to open it. Scroll over an app icon or its label to adjust its audio by 4 percentage points per wheel notch. Shift+scroll cycles grouped windows. Turn off **Dock & taskbar → Scroll to adjust app volume** to restore plain scrolling for window switching. Ctrl+scroll still controls volume. An app needs a Windows audio session.
 - In **Dock & taskbar**, turn on **Show labels for open apps** to display names next to running apps. Closed pins stay compact. Labels shorten or collapse to icons when space runs out.

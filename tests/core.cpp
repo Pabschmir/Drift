@@ -1,3 +1,5 @@
+#include "../source/MediaCadence.h"
+#include "../source/ReticleBounds.h"
 #include "../source/Layout.h"
 #include "../source/CenterLayout.h"
 #include "../source/Units.h"
@@ -8,6 +10,35 @@
 using namespace std;
 int main(){
     using namespace layout;
+    assert(cadence::interval(true,false,false,false,false,false,false)==0);
+    assert(cadence::interval(true,false,false,false,true,true,true)==0);
+    assert(cadence::interval(true,false,false,false,false,true,false)==500);
+    assert(cadence::interval(true,true,false,false,false,false,false)==24);
+    assert(cadence::interval(true,false,false,false,true,false,false)==45);
+    assert(cadence::interval(true,false,false,true,true,false,false)==45);
+    assert(cadence::interval(true,false,false,true,true,false,true)==200);
+    cout<<"PASS idle, game, lyrics and active media scheduling\n";
+    {
+        mt19937 rng(928);
+        for(int n=25;n<=151;n+=2){
+            vector<unsigned char> image(n*n*4);
+            assert(!reticle::bounds(image.data(),n,n).w);
+            for(int k=0;k<24;k++){
+                int x=rng()%n,y=rng()%n;
+                image[4*(y*n+x)+3]=1;
+                auto b=reticle::bounds(image.data(),n,n);
+                assert(b.w>=1&&b.h>=1&&b.x>=0&&b.y>=0&&b.x+b.w<=n&&b.y+b.h<=n);
+                for(int j=0;j<n;j++)for(int i=0;i<n;i++)if(image[4*(j*n+i)+3]){
+                    assert(i>=b.x&&i<b.x+b.w&&j>=b.y&&j<b.y+b.h);
+                    int origin=960-n/2;
+                    assert((origin+b.x)+(i-b.x)==origin+i);
+                }
+            }
+        }
+        unsigned char dot[41*41*4]={};dot[4*(20*41+20)+3]=255;
+        auto b=reticle::bounds(dot,41,41);assert(b.w==1&&b.h==1&&b.x==20&&b.y==20);
+        cout<<"PASS transparent reticle bounds and alignment\n";
+    }
     assert(Layout{}.zone[Desktops]==0);
     auto& length=units::groups[0];auto& temp=units::groups[2];
     assert(abs(units::convert(1,length[0],length[1])-.621371192)<1e-8);

@@ -73,7 +73,7 @@ void dockDown(int index){
 void glideDock(int i,float destination){
     auto& s=sprites[i];float delta=destination-s.x1;
     if(abs(delta)<.01f)return;
-    auto now=GetTickCount64();float k=(now-s.tick)/motion::scaledDuration(dockTweenMs);
+    auto now=motion::nowMs();float k=(now-s.tick)/motion::scaledDuration(dockTweenMs);
     s.x0=ease(s.x0,s.x1,k);s.x1=destination;
     s.visual->SetOffsetX(tween(s.x0,s.x1).Get());
     if(s.marker.visual){
@@ -175,7 +175,7 @@ void dockDrag(bool finish,bool cancel){
         if(token>=0?items[i].token!=token:items[i].key!=action.app.key)continue;
         auto& s=sprites[i];
         float start=(clamp(x,19.f,float(shelfWidth-19))-shelfui::pivot(items[i]))*factor;
-        s.x0=start;s.tick=GetTickCount64();
+        s.x0=start;s.tick=motion::nowMs();
         s.visual->SetOffsetX(tween(start,s.x1,.14f).Get());
         s.visual->SetOffsetY(tween(float(-dxp(5)),float(dxp(3)),.15f).Get());
         auto shrink=tween(shelfui::wideTile(items[i])?1.f:items[i].kind==DIVIDER?.55f:.63f,s.goal,.15f);
@@ -218,10 +218,12 @@ struct DockTarget final: IDropTarget {
         return dockIndex(logicalDock(p).x/(dpi*dockFactor()));
     }
     HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data,DWORD keys,POINTL pt,DWORD* effect) override{
-        hidePreview();reveal();paths=host==dock?shortcutDrop(data):vector<Str>{};
+        hidePreview();if(host!=bar)reveal();paths=host==dock||host==bar?shortcutDrop(data):vector<Str>{};
+        if(host==bar&&!paths.empty())islandEvents::show(0xE896,L"Smart Drop",paths.size()==1?L"Release to choose a file action":L"Release to add files to the shelf",-1,true);
         return DragOver(keys,pt,effect);
     }
     HRESULT STDMETHODCALLTYPE DragOver(DWORD keys,POINTL pt,DWORD* effect) override{
+        if(host==bar&&!closing){*effect=paths.empty()?0:(*effect&DROPEFFECT_COPY);return S_OK;}
         if(host!=dock||closing){*effect=DROPEFFECT_NONE;return S_OK;}
         int n=slotAt(pt);
         if(n!=over){
@@ -236,6 +238,7 @@ struct DockTarget final: IDropTarget {
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE DragLeave() override{
+        if(host==bar&&islandEvents::dropping)islandEvents::hide();
         KillTimer(bar,51);raiseTarget=nullptr;markDrop(-1);paths.clear();over=-2;return S_OK;
     }
     bool canOpen(int n){
@@ -244,6 +247,17 @@ struct DockTarget final: IDropTarget {
             (lower(items[n].path).ends_with(L".exe")||lower(items[n].path).ends_with(L".lnk"));
     }
     HRESULT STDMETHODCALLTYPE Drop(IDataObject*,DWORD keys,POINTL pt,DWORD* effect) override{
+        if(host==bar){
+            auto batch=std::move(paths);DragLeave();
+            *effect=(batch.empty()||closing)?0:(*effect&DROPEFFECT_COPY);
+            if(*effect)post(bar,[batch]{
+                if(closing)return;
+                if(batch.size()==1){plusui::openHub(L">stash");desk::fileMenu(batch.front());return;}
+                for(auto& path:batch)if(find(plusui::stash.begin(),plusui::stash.end(),path)==plusui::stash.end())plusui::toggleStash(path);
+                floating::open(SHELFVIEW);
+            });
+            return S_OK;
+        }
         int n=slotAt(pt);bool open=canOpen(n);auto files=paths;DragLeave();
         DWORD operation=(*effect&DROPEFFECT_LINK)?DROPEFFECT_LINK:(*effect&DROPEFFECT_COPY);
         bool changed=false;
@@ -275,13 +289,13 @@ bool shellDropReady=false;
 void registerDrops(){
     if(FAILED(OleInitialize(nullptr)))return;
     shellDropReady=true;
-    for(auto w:{dock,edge}){
+    for(auto w:{dock,edge,bar}){
         auto target=new DockTarget(w);RegisterDragDrop(w,target);target->Release();
     }
 }
 void unhookDrops(){
     if(!shellDropReady)return;
-    RevokeDragDrop(dock);RevokeDragDrop(edge);shellDropReady=false;OleUninitialize();
+    RevokeDragDrop(dock);RevokeDragDrop(edge);RevokeDragDrop(bar);shellDropReady=false;OleUninitialize();
 }
 void hoverRaise(){
     KillTimer(bar,51);

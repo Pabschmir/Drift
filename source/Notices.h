@@ -49,6 +49,7 @@ bool toastInput(UINT msg,int x,int y){
         }else{
             auto source=currentToast.source;nextToast();markApp(source);
             if(source.starts_with(L"drift.note."))sticky::open(_wtoi(source.c_str()+11));
+            else if(source==L"drift.timer")return true;
             else if(source==L"drift.demo")openSource(source);else if(!openSource(source))PostMessage(bar,WM_APP+56,0,0);
         }
     }else if(msg==WM_CAPTURECHANGED&&toastMove.captured){
@@ -72,7 +73,7 @@ void hideDuplicate(HWND w){
 void banner(const Alert& a,bool demo=false){
     if(test||!toast||(!demo&&(!opt.banners||plusui::quiet()||noticeOpen||fullscreen)))return;
     if(toastMove.captured)return;
-    appearance::chime();currentToast=a;
+    appearance::chime(a.source==L"drift.demo"?studioPrefs::voices[studioPrefs::Reminder]:studioPrefs::selectSound(a.source));currentToast=a;
     toastSurface.draw(344,96,[&](Paint& p){
         p.light=plusui::isLight(false);p.glass(1,1,342,94,18,.93f);
         p.box(15,18,40,40,12,white,.11f);
@@ -89,8 +90,9 @@ void banner(const Alert& a,bool demo=false){
     toastSurface.visual->SetOffsetY(tween(-px(90),0,.17f).Get());comp->Commit();
     SetWindowPos(toast,HWND_TOPMOST,x,y,w,px(96),SWP_NOACTIVATE|SWP_SHOWWINDOW);
     if(!demo)hideDuplicate(FindWindowW(L"Windows.UI.Core.CoreWindow",L"New notification"));
-    SetTimer(bar,42,demo?14000:5200,nullptr);
+    SetTimer(bar,42,a.source==L"drift.demo"?14000:5200,nullptr);
 }
+#include "Inbox.h"
 void nextToast(){
     if(toast){KillTimer(bar,42);ShowWindow(toast,SW_HIDE);}currentToast={};
     while(!bannerQueue.empty()){
@@ -129,7 +131,7 @@ void connectNotices(bool prompt);
 void disconnectNotices(){
     KillTimer(bar,100);
     ++noticeGeneration;dismissingAll=false;notifyPaused=true;notifyEnabled=false;noticeBusy=false;
-    alerts.clear();syncDockBadges();KillTimer(bar,15);closeToast();stopNotices();noticesLoaded=false;lastArrival=0;readApp.clear();
+    alerts.clear();inbox::reset();syncDockBadges();KillTimer(bar,15);closeToast();stopNotices();noticesLoaded=false;lastArrival=0;readApp.clear();
     permission=NoticeAccess::Paused;noticeStatus=L"Sync paused";persist();drawBar();drawPanel();
 }
 void accessClick(){

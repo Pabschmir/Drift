@@ -44,6 +44,23 @@ void weatherSummary(Paint& p){
     p.text(compact(place.substr(0,place.find(L',')),18),60,50,122,18,11,dim);
     hourStrip(p,211,9,38,1,5);
 }
+void mediaHint(){
+    for(auto& b:buttons)if(b.id==SONGTEXT){
+        tooltip.draw(344,96,[](Paint& p){
+            p.light=plusui::isLight(false);
+            p.glass(1,1,342,94,18,.95f);
+            if(style13::mediaTint)p.box(1,1,342,94,18,track.tint,.22f);
+            if(!opt.cover||!paintLogo(p,track.album,12,12,72))p.glyph(0xE8D6,48,48,26,accent);
+            p.text(compact(track.title.empty()?L"No media playing":track.title,27),97,12,234,25,15,white,false,true);
+            p.text(compact(track.artist,31),97,36,234,20,12,dim);
+            p.text(compact(sessionName(track.source),32),97,57,234,20,11,accent);
+            p.box(98,81,220,3,2,white,.15f);
+            if(track.duration>0)p.box(98,81,220*clamp(track.position/track.duration,0.,1.),3,2,accent);
+        });
+        auto at=byBar(bx(b.x+b.w/2),px(344),px(96));check(comp->Commit());
+        SetWindowPos(tip,HWND_TOPMOST,at.x,at.y,px(344),px(96),SWP_NOACTIVATE|SWP_SHOWWINDOW);return;
+    }
+}
 void weatherHint(){
     for(auto& b:buttons)if(b.id==CLIMATE){
         tooltip.draw(388,82,weatherSummary);check(comp->Commit());

@@ -68,7 +68,7 @@ void reorder(int from,int gap){
 }
 void drawTile(Paint& p,const Entry& a,float cx,float y){
     if(!a.folder){
-        if(!paintLogo(p,a.image,cx-18,y+9,36))p.glyph(0xECAA,cx,y+27,24,dim);
+        if(!paintLogo(p,packs::lookup(a.target,a.name,a.image),cx-18,y+9,36))p.glyph(0xECAA,cx,y+27,24,dim);
         return;
     }
     p.box(cx-22,y+5,44,44,12,white,.16f);

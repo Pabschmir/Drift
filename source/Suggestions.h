@@ -156,9 +156,44 @@ void blendSites(vector<Suggestion>& data){
     }
     data=std::move(mix);
 }
+void mixLocal(vector<Suggestion>& sites,vector<Suggestion> local){
+    vector<Suggestion> rows;
+    for(size_t i=0;i<max(local.size(),sites.size())&&rows.size()<24;i++){
+        if(i<local.size())rows.push_back(std::move(local[i]));
+        if(i<sites.size()&&rows.size()<24)rows.push_back(std::move(sites[i]));
+    }
+    sites=std::move(rows);
+}
+void addLocalSuggestions(vector<Suggestion>& sites){
+    vector<Suggestion> recent,local;
+    recentWindows(recent);
+    set<Str> seen;
+    auto add=[&](Suggestion s){
+        if(s.path.size()<3||s.path[1]!=L':'||!seen.insert(lower(s.path)).second||hiddenItem(s.path))return;
+        wchar_t root[]={s.path[0],L':',L'\\',0};
+        if(GetDriveTypeW(root)!=DRIVE_FIXED)return;
+        auto attr=GetFileAttributesW(s.path.c_str());
+        if(attr==INVALID_FILE_ATTRIBUTES||(attr&(FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM)))return;
+        local.push_back(std::move(s));
+    };
+    for(auto& s:recent){
+        add(std::move(s));
+        if(local.size()>=24)break;
+    }
+    if(local.empty()){
+        for(auto folder:{&FOLDERID_Downloads,&FOLDERID_Documents}){
+            PWSTR path=nullptr;
+            if(SUCCEEDED(SHGetKnownFolderPath(*folder,KF_FLAG_DONT_VERIFY,nullptr,&path)))
+                add({PathFindFileNameW(path),path,2});
+            CoTaskMemFree(path);
+        }
+    }
+    mixLocal(sites,std::move(local));
+    for(auto& s:sites)if(s.kind==2)s.image=fileArt(s.path);
+}
 void refreshSuggestions(){
     auto serial=++generation;suggestions.clear();tab=opt.startSource;
-    if(test||tab==3)return;
+    if(test||tab==3||!style13::suggested)return;
     background([serial,to=bar,source=tab]{
         vector<Suggestion> data;
         if(source==2)recentWindows(data);else zenSuggestions(data);
@@ -168,6 +203,7 @@ void refreshSuggestions(){
         if(data.size()>24)data.resize(24);
         if(source!=2)siteIcons(data);
         else for(auto& s:data)s.image=fileArt(s.path);
+        if(source==1)addLocalSuggestions(data);
         post(to,[serial,data=std::move(data)]()mutable{
             if(panel!=START_APPS||serial!=generation)return;
             suggestions=std::move(data);matchHistory();loadIcons();drawPanel();

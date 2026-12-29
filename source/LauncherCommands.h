@@ -1,7 +1,13 @@
 #pragma once
 // Explicit commands only. A normal search for "restart" remains a search.
-struct Command {PCWSTR name,example,description;};
+#include "MachineInfo.h"
+#include "Reminder.h"
+#include "Transfers.h"
+struct Command {PCWSTR name,example,description;bool info=false;};
 constexpr Command commands[]={
+    {L"workspace",L"workspace",L"Save or restore workspace sessions"},
+    {L"widgets",L"widgets",L"Arrange desktop widgets"},
+    {L"notifications",L"notifications",L"Notification hub"},
     {L"shelf",L"shelf",L"Smart file shelf"},
     {L"focus",L"focus",L"Focus timer · try >focus 25m"},
     {L"break",L"break",L"Start a short break"},
@@ -25,11 +31,29 @@ constexpr Command commands[]={
     {L"controls",L"controls",L"Open Control Center"},
     {L"taskmgr",L"taskmgr",L"Open Task Manager"},
     {L"downloads",L"downloads",L"Open Downloads"},
+    {L"transfers",L"transfers",L"Monitor active and recent downloads"},
+    {L"remind",L"remind me in 2h to eat",L"Create a calendar reminder"},
+    {L"resize",L"resize",L"Resize an image"},
+    {L"compress",L"compress",L"Compress a photo"},
+    {L"convert",L"convert image",L"Convert PNG, JPEG or WebP"},
+    {L"pdf",L"pdf",L"Merge, extract or compress PDFs"},
+    {L"clean",L"clean",L"Review temporary files in Windows"},
+    {L"colour",L"colour",L"Pick a colour on screen"},
+    {L"record",L"record",L"Screen recorder controls"},
+    {L"updates",L"updates",L"Open Windows Update"},
     {L"documents",L"documents",L"Open Documents"},
     {L"mute",L"mute",L"Toggle system mute"},
     {L"playpause",L"playpause",L"Play or pause media"},
     {L"next",L"next",L"Next track"},
     {L"prev",L"prev",L"Previous track"},
+    {L"ip",L"ip",L"Local IPv4 and IPv6 addresses",true},
+    {L"specs",L"specs",L"PC specs and System Information",true},
+    {L"dns",L"dns",L"DNS servers by adapter",true},
+    {L"gateway",L"gateway",L"Network gateways",true},
+    {L"drives",L"drives",L"Local drive space",true},
+    {L"ram",L"ram",L"Memory usage and available RAM",true},
+    {L"monitors",L"monitors",L"Resolution and refresh rates",true},
+    {L"winver",L"winver",L"Windows edition and build",true},
     {L"uptime",L"uptime",L"Time since Windows started"},
     {L"date",L"date",L"Copy today’s date"},
     {L"uuid",L"uuid",L"Generate a unique identifier"},
@@ -58,7 +82,8 @@ bool extraCommands(Str q){
     if(q==L"sign out"||q==L"logoff")q=L"signout";
     if(q==L"reboot")q=L"restart";
     if(q==L"coin")q=L"flip";
-    if(q==L"dice")q=L"roll";
+    if(q==L"dice"||q.starts_with(L"dice "))q.replace(0,4,L"roll");
+    if(q==L"recent downloads")q=L"transfers";
     if(q==L"taskmanager"||q==L"task manager")q=L"taskmgr";
     auto pos=q.find(L' ');auto cmd=q.substr(0,pos);
     auto arg=pos==Str::npos?Str{}:q.substr(pos+1);
@@ -66,6 +91,32 @@ bool extraCommands(Str q){
     auto it=find_if(std::begin(commands),std::end(commands),[&](auto& c){return cmd==c.name;});
     if(it==std::end(commands))return false;
     begin();
+    if(cmd==L"workspace"){
+        if(arg==L"save")add(L"Save workspace",L"Applications, folders and layout",[]{workspace::save();});
+        else if(arg==L"restore")add(L"Restore workspace",L"Choose a saved session",[]{workspace::restore();});
+        else add(L"Workspace sessions",L"Save, restore or remove a layout",[]{workspace::manage();});
+        return true;
+    }
+    if(cmd==L"widgets"){add(it->description,L"Add, remove or snap widgets to a grid",[]{floating::manage();});return true;}
+    if(cmd==L"notifications"){add(it->description,L"Inbox, snoozed and history",[]{showPanel(INBOX);});return true;}
+    if(cmd==L"remind"){
+        Str original=query.substr(0,query.find_last_not_of(L" ")+1);
+        auto parsed=reminder::parse(original.size()>=arg.size()?original.substr(original.size()-arg.size()):arg,time(nullptr));
+        if(parsed.stamp.empty())add(L"Choose a time and message",L"Try >remind tomorrow at 9am to call Sam",[]{set(L">remind me in 15m to ");});
+        else add(parsed.label,parsed.display+L"  ·  Enter to save in Quick Notes",[parsed]{everyday::remind(parsed.label,parsed.stamp);});
+        rows.back().symbol=0xE823;return true;
+    }
+    if(cmd==L"transfers"){transfers::start();return true;}
+    if(cmd==L"pdf"||cmd==L"resize"||cmd==L"compress"||(cmd==L"convert"&&arg==L"image")){
+        add(it->description,L"Create a local copy · Originals stay untouched",[pdf=cmd==L"pdf"]{everyday::open(pdf);});
+        rows.back().symbol=cmd==L"pdf"?0xE8A5:0xEB9F;return true;
+    }
+    if(cmd==L"record"&&arg.empty()){add(it->description,L"Open recorder",[]{showPanel(RECORDING);});return true;}
+    if(cmd==L"colour"){add(it->description,L"Select a pixel",[]{picker::start();});return true;}
+    if(cmd==L"clean"||cmd==L"updates"){
+        add(it->description,L"Open Windows Settings",[cmd]{hidePanel();run(cmd==L"clean"?L"ms-settings:storagesense":L"ms-settings:windowsupdate");});return true;
+    }
+    if(it->info){machine::show(cmd);return true;}
     if(cmd==L"focus"||cmd==L"break"){
         bool rest=cmd==L"break";
         int sec=arg.empty()&&rest?300:duration(arg);
@@ -121,6 +172,7 @@ bool extraCommands(Str q){
         if(options.size()<2)add(L"Enter two or more choices",L"Try >pick Pizza, Tacos, Sushi");
         else resultRow(options[drawNumber(0,int(options.size())-1)]);
     }else if(cmd==L"random"){
+        auto dash=arg.find(L'-',1);if(dash!=Str::npos&&arg.find(L' ')==Str::npos)arg[dash]=L' ';
         int lo=1,hi=100;Str extra;wistringstream in(arg);
         if(!arg.empty()&&(!(in>>lo>>hi)||(in>>extra)||lo>hi||lo< -1000000||hi>1000000))
             add(L"Enter two numbers in ascending order",L"Try >random 1 100 · Limits ±1,000,000");

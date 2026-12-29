@@ -11,9 +11,11 @@ void toggleStash(Str s){
 
 void alarm(){
     if(!due||GetTickCount64()<due||inMenu)return;
-    due=0;KillTimer(bar,104);
+    due=0;KillTimer(bar,104);if(!shutdownDue)islandEvents::show(0xE916,L"Timer finished",L"Time’s up",0);
     if(shutdownDue)powerMenu::execute(3);
-    else utility::tell(L"Time’s up.");
+    else if(!quiet()&&!fullscreen&&toast&&!toastMove.captured)
+        banner({0,0,L"Timer",L"drift.timer",L"Time’s up",L"Your countdown has finished."},true);
+    else if(!quiet()&&!fullscreen)appearance::chime(studioPrefs::voices[studioPrefs::Timer]);
 }
 bool copyPreset(const Str& from,const Str& to,bool importing){
     vector<Str> sections={L"Personal",L"Experience",L"Zones",L"StartPins",L"StartPages",L"Pins",L"Tray"};

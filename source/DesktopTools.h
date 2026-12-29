@@ -1,4 +1,35 @@
 #pragma once
+void packs::load(Str path,bool save){
+    auto ticket=++revision;
+    if(test)return;
+    if(path.empty()){
+        images.clear();personal::pack.clear();if(save)personal::io(true);
+        rebuild(true);drawPanel();return;
+    }
+    background([to=bar,ticket,path,save]{
+        map<Str,Art> decoded;
+        WIN32_FIND_DATAW file{};
+        HANDLE h=PathIsUNCW(path.c_str())?INVALID_HANDLE_VALUE:FindFirstFileW((path+L"\\*").c_str(),&file);
+        if(h!=INVALID_HANDLE_VALUE){
+            int scanned=0;
+            do{
+                if(++scanned>8192||decoded.size()>=256)break;
+                if(file.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)||file.nFileSizeHigh||file.nFileSizeLow>4194304)continue;
+                auto ext=PathFindExtensionW(file.cFileName);
+                if(_wcsicmp(ext,L".png")&&_wcsicmp(ext,L".ico"))continue;
+                if(auto art=readStartArt(path+L"\\"+file.cFileName))decoded[key(file.cFileName)]=art;
+            }while(FindNextFileW(h,&file));
+            FindClose(h);
+        }
+        post(to,[ticket,path,save,decoded=std::move(decoded)]()mutable{
+            if(closing||ticket!=revision)return;
+            if(decoded.empty()&&save){utility::tell(L"Choose a local folder with PNG or ICO icons up to 4 MB each.");return;}
+            personal::pack=path;images=std::move(decoded);
+            if(save)personal::io(true);
+            rebuild(true);drawPanel();
+        });
+    });
+}
 namespace plusui {
 struct Picture{shared_ptr<vector<uint8_t>> data;int w,h;};
 LRESULT CALLBACK pictureProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
@@ -111,9 +142,10 @@ void CALLBACK dragWindow(HWINEVENTHOOK,DWORD event,HWND w,LONG,LONG,DWORD,DWORD)
     if(GetAsyncKeyState(VK_LBUTTON)&0x8000){moving=w;SetTimer(bar,101,33,nullptr);}
 }
 void sampleGlass(){
-    if(test||!adaptive)return;
-    background([to=bar]{
-        array<bool,2> result{};
+    if(test||(!adaptive&&!personal::wallpaper))return;
+    static unsigned revision=0;
+    background([to=bar,ticket=++revision]{
+        array<bool,2> result{};UINT hue=0;bool found=false;
         Ptr<IDesktopWallpaper> desktop;
         if(FAILED(CoCreateInstance(CLSID_DesktopWallpaper,nullptr,CLSCTX_INPROC_SERVER|CLSCTX_LOCAL_SERVER,IID_PPV_ARGS(&desktop))))return;
         Ptr<IWICImagingFactory> factory;
@@ -132,10 +164,24 @@ void sampleGlass(){
               SUCCEEDED(reader->GetFrame(0,&frame))&&SUCCEEDED(factory->CreateBitmapScaler(&scaler))&&SUCCEEDED(scaler->Initialize(frame.Get(),16,16,WICBitmapInterpolationModeLinear))&&
               SUCCEEDED(WICConvertBitmapSource(GUID_WICPixelFormat8bppGray,scaler.Get(),&gray))&&SUCCEEDED(gray->CopyPixels(nullptr,16,256,samples))){
                 int total=0;for(BYTE n:samples)total+=n;luma=total/256;
+                if(!r.left&&!r.top){
+                    BYTE rgb[768]{};Ptr<IWICBitmapSource> colors;
+                    if(SUCCEEDED(WICConvertBitmapSource(GUID_WICPixelFormat24bppRGB,scaler.Get(),&colors))&&
+                       SUCCEEDED(colors->CopyPixels(nullptr,48,sizeof(rgb),rgb))){
+                        hue=personal::dominant(rgb,256);found=true;
+                    }
+                }
             }
+            if(!found&&!r.left&&!r.top){hue=RGB(GetBValue(bg),GetGValue(bg),GetRValue(bg));found=true;}
             result[r.left!=0||r.top!=0]=luma>=156;
         }
-        post(to,[result]{if(!closing&&adaptive&&(light[0]!=result[0]||light[1]!=result[1])){light[0]=result[0];light[1]=result[1];drawBar();rebuild(true);drawPanel();}});
+        post(to,[result,hue,found,ticket]{
+            if(closing||ticket!=revision)return;
+            bool changed=personal::wallpaper&&found&&(!personal::sampled||personal::hue!=hue);
+            if(found){personal::sampled=true;personal::hue=hue;}
+            if(adaptive&&(light[0]!=result[0]||light[1]!=result[1])){light[0]=result[0];light[1]=result[1];changed=true;}
+            if(changed){drawBar();rebuild(true);floating::refreshTheme();drawPanel();}
+        });
     });
 }
 void cycleAudio(){

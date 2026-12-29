@@ -6,7 +6,7 @@ struct SongStrip{
     int start=0,width=0,lastWidth=0;
     float lastScale=0;
     bool playing=false;
-    Str line;
+    Str line,lastFont;
     void update(bool dragging,Layer& parent=strip,float factor=barFactor(),bool player=false){
         int height=player?28:30,font=player?17:12;
         if(test)return;
@@ -27,10 +27,10 @@ struct SongStrip{
         Str title=track.title;
         if(&parent==&strip&&!track.artist.empty())title+=L"  ·  "+track.artist;
         title=compact(title,200);
-        if(line==title&&playing==track.playing&&lastWidth==width&&scale==lastScale)return;
-        line=title;playing=track.playing;lastWidth=width;lastScale=scale;
+        if(lastFont==style13::family&&line==title&&playing==track.playing&&lastWidth==width&&scale==lastScale)return;
+        lastFont=style13::family;line=title;playing=track.playing;lastWidth=width;lastScale=scale;
         Ptr<IDWriteTextFormat> format;Ptr<IDWriteTextLayout> layout;
-        check(dw->CreateTextFormat(L"Segoe UI",nullptr,player?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,
+        check(dw->CreateTextFormat(style13::face(),style13::fonts(),player?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL,float(font),L"en-US",&format));
         format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         check(dw->CreateTextLayout(line.c_str(),UINT(line.size()),format.Get(),4096,30,&layout));

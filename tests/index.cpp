@@ -9,6 +9,7 @@
 #include <atomic>
 #include <array>
 #include <string>
+#include <map>
 #include <set>
 #include <algorithm>
 #include <cassert>
@@ -24,6 +25,8 @@ int capacity(){return 10;}
 int panel=0,START_APPS=0,selected=0,scroll=0,workers=1;
 bool keyboardFocus=false,looking=true;
 atomic<unsigned> revision{1};
+map<Str,int> launchCounts;
+Str fileKey(const Str& s){return s;}
 Str hiddenKey(Str s){return s;}
 void queueSearchDraw(){}
 template<class F> void post(HWND,F f){f();}

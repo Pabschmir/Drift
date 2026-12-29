@@ -11,7 +11,7 @@ bool themeIO(const Str& file,bool load){
         return v;
     };
     value(L"Version",1);fields(value);
-    theme=clamp(value(L"Theme",theme),0,int(Custom));
+    theme=clamp(value(L"Theme",theme),0,int(Liquid));
     color=clamp(value(L"Accent",color),0,6);
     custom=clamp(value(L"RGB",custom),0,0xffffff);
     opt.opacity=clamp(value(L"Opacity",opt.opacity),0,100);

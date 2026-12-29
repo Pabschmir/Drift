@@ -4,16 +4,14 @@ struct Row {Str title,detail;function<void()> go,more;Str file;Art thumb;wchar_t
 vector<Row> rows;
 bool active=false,previewing=false;
 Art image;
-bool grid=false,clipboardView=false,tiles=false;
+bool grid=false,clipboardView=false;
 const vector<Str> categories{L"All",L"Pictures",L"Text",L"Files",L"Links",L"Kept"};
 int category=0;
 Str clipQuery;
 int listTop(){return clipboardView?122:82;}
 int clipWidth(){return width()>=590?width()*3/5:width();}
-map<int,HTHUMBNAIL> thumbs;
-void clearTiles(){for(auto [i,t]:thumbs)DwmUnregisterThumbnail(t);thumbs.clear();}
 int columns(){return width()>=630?3:2;}
-int limit(){if(tiles)return max(1,(bodyHeight()-150)/132)*columns();if(grid)return max(1,(bodyHeight()-174)/44)*columns();return max(1,(bodyHeight()-listTop()-66)/54);}
+int limit(){if(grid)return max(1,(bodyHeight()-174)/44)*columns();return max(1,(bodyHeight()-listTop()-66)/54);}
 struct PreviewOrigin{
     vector<Row> entries;
     int index,offset;
@@ -22,7 +20,7 @@ struct PreviewOrigin{
 optional<PreviewOrigin> origin;
 void reset(){
     origin.reset();
-    clearTiles();tiles=clipboardView=grid=active=previewing=false;rows.clear();image.reset();
+    clipboardView=grid=active=previewing=false;rows.clear();image.reset();
 }
 void begin(){
     reset();active=true;cancelFiles();results.clear();picks.clear();answer.clear();destination.clear();
@@ -69,14 +67,9 @@ void execute(int i,bool menu=false){
 }
 void move(int delta){
     selected=clamp(selected+delta,0,max(0,int(rows.size())-1));keyboardFocus=true;over=-1;
-    scroll=(grid||tiles)?selected/limit()*limit():clamp(scroll,max(0,selected-limit()+1),selected);drawPanel();
+    scroll=grid?selected/limit()*limit():clamp(scroll,max(0,selected-limit()+1),selected);drawPanel();
 }
 int hitRow(int x,int y){
-    if(tiles){
-        if(y<82||x<16||x>=width()-16)return -1;
-        int col=(x-16)/((width()-32)/columns()),i=(y-82)/132*columns()+col;
-        return col<columns()&&i<limit()&&scroll+i<int(rows.size())?scroll+i:-1;
-    }
     if(grid){
         if(y<82||x<16||x>=width()-16)return -1;
         int cell=(width()-32)/columns(),col=(x-16)/cell,i=(y-82)/44*columns()+col;
@@ -85,36 +78,7 @@ int hitRow(int x,int y){
     int i=(y-listTop())/54;
     return x>=18&&x<(clipboardView?clipWidth():width())-18&&y>=listTop()&&i<limit()&&scroll+i<int(rows.size())?scroll+i:-1;
 }
-void paintTiles(Paint& p){
-    int cell=(width()-32)/columns();
-    for(auto it=thumbs.begin();it!=thumbs.end();){
-        if(it->first<scroll||it->first>=scroll+limit()){DwmUnregisterThumbnail(it->second);it=thumbs.erase(it);}
-        else ++it;
-    }
-    for(int i=scroll;i<int(rows.size())&&i<scroll+limit();i++){
-        auto& row=rows[i];int x=16+(i-scroll)%columns()*cell,y=82+(i-scroll)/columns()*132;
-        bool hot=i==over||i==selected;
-        p.box(x+2,y,cell-5,126,13,hot?accent:white,hot?.23f:.07f);
-        p.text(to_wstring(i+1),x+8,y+4,22,24,12,hot?accent:dim,true,true);
-        p.text(compact(row.title,max(8,(cell-63)/7)),x+32,y+4,cell-60,24,12,white,false,true);
-        if(row.window)p.glyph(0xe711,x+cell-19,y+16,11,dim);
-        p.glyph(row.window?0xe737:0xe71d,x+cell/2,y+68,25,dim);
-        p.text(row.detail,x+10,y+88,cell-20,22,11,dim,true);
-        if(!row.window||test)continue;
-        HTHUMBNAIL t=nullptr;
-        if(thumbs.contains(i))t=thumbs.at(i);
-        else if(SUCCEEDED(DwmRegisterThumbnail(pop,row.window,&t)))thumbs.emplace(i,t);
-        SIZE size{};if(!t||FAILED(DwmQueryThumbnailSourceSize(t,&size))||size.cx<=0||size.cy<=0)continue;
-        float scale=min((cell-20.f)/size.cx,87.f/size.cy);
-        float w=size.cx*scale,h=size.cy*scale,cx=x+cell*.5f,cy=header+y+75;
-        DWM_THUMBNAIL_PROPERTIES d{};d.dwFlags=DWM_TNP_VISIBLE|DWM_TNP_RECTDESTINATION;d.fVisible=TRUE;
-        d.rcDestination={px(cx-w/2),px(cy-h/2),px(cx+w/2),px(cy+h/2)};
-        DwmUpdateThumbnailProperties(t,&d);
-    }
-    p.text(L"Type to filter    ·    Tab to cycle    ·    Enter to switch",20,bodyHeight()-63,width()-40,21,12,dim,true);
-}
 void paint(Paint& p){
-    if(tiles){paintTiles(p);return;}
     int w=width();
     if(grid){
         int cell=(w-32)/columns();
@@ -204,14 +168,8 @@ void preview(Str path){
         });
     });
 }
-void fileRow(Str path,bool stored){
-    add(fs::path(path).filename().wstring(),path,[path]{revealPath(path);},[=]{
-        int c=choose({L"Show in Explorer",stored?L"Remove from stash":L"Add to stash",L"Copy path",L"Quick Look"},L"");
-        if(c==0)revealPath(path);
-        if(c==1){plusui::toggleStash(path);set(query);}
-        if(c==2)picker::copy(path);
-        if(c==3)preview(path);
-    },path);
+void fileRow(Str path){
+    add(fs::path(path).filename().wstring(),path,[path]{revealPath(path);},[path]{desk::fileMenu(path);},path);
 }
 void click(int x,int y){
     if(grid&&y>=bodyHeight()-90){
@@ -224,11 +182,6 @@ void click(int x,int y){
         if(c<int(categories.size()))set(L"~"+lower(categories[c])+L" "+clipQuery);return;
     }
     int i=hitRow(x,y);if(i<0)return;
-    if(tiles){
-        int cell=(width()-32)/columns();
-        if((x-16)%cell>cell-34&&(y-82)%132<32&&rows[i].window)PostMessageW(rows[i].window,WM_CLOSE,0,0);
-        else execute(i);return;
-    }
     if(x>(clipboardView?clipWidth():width())-66&&rows[i].more){execute(i,true);return;}
     auto path=rows[i].file;
     if(!path.empty()){
@@ -390,7 +343,7 @@ bool route(){
                 add(*title?Str(title):item.name,item.name,[w]{hidePanel();if(IsWindow(w))focusDockWindow(w);});rows.back().window=w;
             }
         }
-        tiles=true;
+
         auto order=[](HWND w){return find(::recentWindows.begin(),::recentWindows.end(),w);};
         stable_sort(rows.begin(),rows.end(),[&](auto& a,auto& b){return order(a.window)<order(b.window);});
         if(!key.empty())for(auto& a:apps)if(!a.folder&&a.item&&desk::fuzzy(a.folded,key)){
@@ -515,12 +468,12 @@ bool route(){
             if(!f.empty()&&find(plusui::stash.begin(),plusui::stash.end(),f)==plusui::stash.end())plusui::toggleStash(f);
             set(query);
         });
-        for(auto& f:plusui::stash)if(lower(f).find(arg)!=Str::npos)fileRow(f,true);
+        for(auto& f:plusui::stash)if(lower(f).find(arg)!=Str::npos)fileRow(f);
     }else if(q==L"recent"){
         begin();add(L"Recent files",L"Loading…");
         if(!test)background([id=revision.load(),to=bar]{
             vector<Suggestion> list;recentWindows(list);
-            post(to,[=]{if(!active||revision.load()!=id)return;rows.clear();for(auto& s:list)fileRow(s.path,find(plusui::stash.begin(),plusui::stash.end(),s.path)!=plusui::stash.end());if(rows.empty())add(L"No recent files",L"Windows");drawPanel();});
+            post(to,[=]{if(!active||revision.load()!=id)return;rows.clear();for(auto& s:list)fileRow(s.path);if(rows.empty())add(L"No recent files",L"Windows");drawPanel();});
         });
     }else if(q==L"wifi"||q==L"audio"||q==L"bluetooth"){
         begin();add(q,L"Open controls",[=]{showPanel(q==L"wifi"?WIFI_LIST:q==L"audio"?MIX:BT_LIST);});

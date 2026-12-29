@@ -1,7 +1,7 @@
 enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE,COUNTDOWN,SPEEDVIEW,QRVIEW,LYRICVIEW,SHELFVIEW,FOCUSVIEW,GAMEVIEW,VISUALVIEW,DEVICEVIEW,AIUSAGE};
 PanelType panel=NONE;
 namespace studio {void startFocus(int);}
-namespace floating {void refreshTheme();void open(PanelType);void updatePlayer();bool hasPlayer();}
+namespace floating {void manage();void refreshTheme();void open(PanelType);void updatePlayer();bool hasPlayer();bool visiblePlayer();bool visibleLyrics();}
 int dockWidget=-1;
 constexpr PanelType widgetPanels[]={PLAYER,CALENDAR,MIX,CENTER,INBOX,ENERGY,TRAY,FORECAST,RETICLE};
 static_assert(size(widgetPanels)==size(widgetPins));
@@ -15,7 +15,18 @@ constexpr int popWidth=344,barHeight=30;
 void menu(int index=-1,int tool=-1);
 void pickTarget(int);
 void hidePanel(bool switching=false);
-void showPanel(PanelType type,int widget);
+void showPanel(PanelType type,int widget,bool navigation=false);
+// Only explicit child links and Back buttons share a horizontal transition.
+constexpr int panelDirection(PanelType from,PanelType to,bool navigation){
+    if(!navigation)return 0;
+    auto detail=[](PanelType p){return p==WIFI_LIST||p==BT_LIST||p==RECORDING;};
+    if(from==CENTER&&detail(to))return 1;
+    if(detail(from)&&to==CENTER)return -1;
+    return 0;
+}
+static_assert(panelDirection(PLAYER,START_APPS,true)==0 && panelDirection(CENTER,WIFI_LIST,false)==0);
+static_assert(panelDirection(CENTER,BT_LIST,true)==1 && panelDirection(RECORDING,CENTER,true)==-1);
+void navigatePanel(PanelType type){showPanel(type,-1,true);}
 void showPanel(PanelType type){showPanel(type,-1);}
 void openPrefs(int);
 void openWidget(int index){
@@ -36,6 +47,7 @@ int choose(const vector<Str>&,Str);
 #include "Extras.h"
 #include "Start.h"
 #include "Sticky.h"
+#include "ToolPages.h"
 #include "Translate.h"
 #include "Flyouts.h"
 #include "Folders.h"
@@ -60,6 +72,7 @@ bool folderClosing=false;
 void hidePanel(bool switching){
     bindings::editing=-1;
     if(panel==PREFS){
+        personal::wizard=-1;
         adjustingPrefs=false;
         SetWindowLongPtrW(pop,GWL_STYLE,GetWindowLongPtrW(pop,GWL_STYLE)&~LONG_PTR(WS_THICKFRAME));
         prefsW=prefsH=0;
@@ -115,7 +128,12 @@ int trayIconCenter(const TrayItem& item){
     return trayCenter;
 }
 Button hitBar(int x){for(auto b:buttons)if(x>=b.x&&x<b.x+b.w)return b.id;return EMPTY;}
-void drawBar(){strip.draw(barSide()?barHeight:barWidth,barSide()?barWidth:barHeight,paintBar,barFactor());songStrip.update(false);companion::draw();check(comp->Commit());}
+void drawBar(){
+    if(!fullscreen||test){
+        strip.draw(barSide()?barHeight:barWidth,barSide()?barWidth:barHeight,paintBar,barFactor());songStrip.update(false);
+    }else if(!companion::display)return;
+    companion::draw();check(comp->Commit());
+}
 int chosenDay=0,agendaScroll=0;
 vector<ui::Event> appointments;
 vector<int> appointmentNote;
@@ -197,12 +215,15 @@ void calendar(Paint& p){
         }
     }
 }
+#include "Stacks.h"
 Str shortcutName(int i){
+    if(!validGroup(activeFolder)||i<0||i>=int(stacks::paths().size()))return {};
+    if(stacks::linked())return PathFindFileNameW(stacks::paths()[i].c_str());
     auto& path=folderApps()[i];auto& names=folders[activeFolder].aliases;
     return names.contains(path)?names.at(path):dockName(path);
 }
 void folderHint(){
-    if(test||!tip||panel!=TOOLS||toolHover<0||toolHover>=int(folderApps().size()))return;
+    if(test||!tip||panel!=TOOLS||toolHover<0||toolHover>=int(stacks::paths().size()))return;
     auto text=shortcutName(toolHover);
     Ptr<IDWriteTextFormat> fmt;Ptr<IDWriteTextLayout> line;DWRITE_TEXT_METRICS m{};
     if(FAILED(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,
@@ -220,27 +241,33 @@ void folderHint(){
     SetWindowPos(tip,HWND_TOPMOST,x,y,px(width),px(32),SWP_NOACTIVATE|SWP_SHOWWINDOW);
 }
 int toolIndex(int x,int y){
-    if(y<53||x<12||x>=332)return -1;
-    int n=(y-53)/78*4+(x-12)/80;return n<(int)folderApps().size()?n:-1;
+    for(int i=0;i<int(stacks::paths().size());i++){auto r=stacks::cell(i);if(PtInRect(&r,{x,y}))return i;}return -1;
 }
 RECT shortcutMenuBox(){
-    int x=folderMenu%4<2?143:12,y=clamp(51+78*(folderMenu/4),6,max(6,popHeight-87));
+    int x=folderMenu%4<2?143:12,y=clamp(int(stacks::cell(folderMenu).top),6,max(6,popHeight-87));
     return {x,y,x+189,y+78};
 }
 void folder(Paint& p){
     if(!validGroup(activeFolder))return;
-    p.text(audioLabel(folders[activeFolder].name,22),20,9,332,36,18,white,false,true);
+    p.text(audioLabel(folders[activeFolder].name,17),20,9,187,36,17,white,false,true);
+    p.glyph(0xE8FD,230,28,16,accent);
     p.glyph(0xE70F,270,28,15,dim);
-    if(folderApps().size()<12)p.glyph(0xE710,315,28,16,accent);
-    if(folderApps().empty())p.text(L"Use + to add an app",10,57,324,51,14,dim,true);
-    for(int i=0;i<(int)folderApps().size();i++){
+    if(!stacks::linked()&&folderApps().size()<12)p.glyph(0xE710,315,28,16,accent);
+    if(stacks::paths().empty())p.text(stacks::loading?L"Reading folder…":stacks::linked()?L"No items available":L"Use + to add an app",10,53,324,35,14,dim,true);
+    for(int i=0;i<(int)stacks::paths().size();i++){
         float x=12+80*(i%4),y=53+78*(i/4);
         float t=motion::enabled&&folderOpened?clamp((float(GetTickCount64()-folderOpened)-motion::scaledDuration(i*10.f))/motion::scaledDuration(180.f),0.f,1.f):1.f;
         float lift=shortcutHover[i].display(i==toolHover?1.f:0.f,false,115);
         if(t<1){motion::request();y+=10*(1-t)*(1-t)*(opt.dockEdge==ABE_TOP?-1:1);}
+        if(stacks::mode()){
+            auto r=stacks::cell(i);int a=r.left,b=r.top;
+            p.box(a,b,r.right-a,32,9,white,.042f+.10f*lift);
+            paintFolderIcon(p,stacks::paths()[i],a+9,b+5,22);
+            p.text(compact(shortcutName(i),stacks::mode()==2?28:37),a+40,b,r.right-a-47,32,13,white);continue;
+        }
         p.box(x+2,y,76,72,12,white,.105f*lift);
         float size=36+3*lift-6*(1-t)*(1-t);
-        paintFolderIcon(p,folderApps()[i],x+40-size/2,y+25-size/2-lift,size);
+        paintFolderIcon(p,stacks::paths()[i],x+40-size/2,y+25-size/2-lift,size);
         Str s=shortcutName(i);if(s.size()>10)s=s.substr(0,8)+L"…";
         p.text(s,x+1,y+45,78,24,12,white,true);
     }
@@ -292,7 +319,7 @@ void repaintIcons(const vector<IconKey>& changed){
         painted=true;
     }
     if(painted)check(comp->Commit());
-    if(panel==TOOLS&&validGroup(activeFolder)&&any_of(folderApps().begin(),folderApps().end(),folderDirty))drawPanel();
+    if(panel==TOOLS&&validGroup(activeFolder)&&any_of(stacks::paths().begin(),stacks::paths().end(),folderDirty))drawPanel();
 }
 namespace prefsFrame {
 PCWSTR section(){return companion::opened?L"SettingsSecondary":L"SettingsPrimary";}
@@ -329,7 +356,7 @@ void position(int x,int y,int width,int height){
 void renderPanel(bool commit){
     if(panel==NONE)return;
     int width=panel==START_APPS?launcher::width():panel==PREFS?prefsWidth():popWidth;
-    int h=panel==AIUSAGE?294:panel==PLAYER?mini::playerHeight(false):panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&!opt.holidays&&!sticky::hasDates())?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):65+78*max(1,((int)folderApps().size()+3)/4);
+    int h=panel==AIUSAGE?294:panel==PLAYER?mini::playerHeight(false):panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&!opt.holidays&&!sticky::hasDates())?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):stacks::height();
     if(h!=popHeight){
         popHeight=h;
         int x=screenW-px(popWidth+8),y=top+barHeightPx()+px(6);
@@ -365,28 +392,29 @@ void renderPanel(bool commit){
             SetWindowPos(pop,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
         }else SetWindowPos(pop,HWND_TOPMOST,clamp(x,0,max(0,screenW-px(width))),y,px(width),px(h),SWP_NOACTIVATE);
     }
-    fly.draw(width,h,[](Paint& p){paintPanel(p);motion::ripple(p);},companion::opened?companion::popupScale/dpi:1.f);
+    fly.draw(width,h,[](Paint& p){p.area=panel==PREFS?personal::Settings:panel==START_APPS?personal::Launcher:personal::Panels;paintPanel(p);motion::ripple(p);},companion::opened?companion::popupScale/dpi:1.f);
     playerSong.start=151;playerSong.width=panel==PLAYER?177:0;
     playerSong.update(false,fly,companion::opened?companion::popupScale/dpi:1.f,true);
     if(commit)check(comp->Commit());
 }
 void drawPanel(){renderPanel(true);}
-void showPanel(PanelType type,int widget){
+bool fromBarIcon=false;
+void showPanel(PanelType type,int widget,bool navigation){
     bool nested=panel!=NONE&&companion::opened&&GetForegroundWindow()==pop&&
         (type==RECORDING||type==WIFI_LIST||type==BT_LIST||type==PREFS||(type==CENTER&&(panel==WIFI_LIST||panel==BT_LIST||panel==RECORDING)));
     bool second=nested||companion::invoking;
-    bool back=type==CENTER&&(panel==WIFI_LIST||panel==BT_LIST||panel==RECORDING);
+    int direction=panelDirection(panel,type,navigation);
     bool same=panel==type&&companion::opened==second;bool switching=panel!=NONE&&!same;
     hidePanel(switching);if(same)return;
     dockWidget=widget;
     companion::opened=second;
     panel=type;monthDelta=audioStart=popHeight=0;
     if(type==CENTER||type==ENERGY){powerStatus.clear();powerInfo();if(type==CENTER){switches::refresh();controlHint.clear();brightness();radios();readNetworkName();readBluetoothNames();}}
-    if(type==CENTER){scanTray(true);samplePC(true);if(!test&&opt.center.has(tiles::Microphone))utility::microphone(false);}
+    if(type==CENTER){scanTray(true);samplePC(true);if(!test){enumeratePorts();center::readVolume();utility::microphone(false);}}
     if(type==RECORDING){recorder::message.clear();recorder::desktop=true;recorder::mic=false;}
     if(type==BT_LIST){blue::searching=false;blue::scroll=0;if(blue::pendingId.empty()&&!blue::busy)blue::status.clear();controlHint.clear();blue::refresh();radios();}
     if(type==TOOLS){
-        folderOpened=GetTickCount64();
+        stacks::load();folderOpened=GetTickCount64();
         for(auto& s:shortcutHover)s={};
         for(auto& s:folderMenuHover)s={};
     }
@@ -417,21 +445,30 @@ void showPanel(PanelType type,int widget){
             pivot=clamp(float(base.left-bounds.left)+sprites[i].x1+dxp(shelfui::pivot(items[i])),0.f,float(px(popWidth)));
         if(dockSide()){pivot=opt.dockEdge==ABE_LEFT?0:px(popWidth);}
         zoomIn->SetCenterX(pivot);zoomIn->SetCenterY(dockSide()?px(popHeight/2):opt.dockEdge==ABE_TOP?0:float(px(popHeight)));
-        auto scale=settle(effect==2?.72f:effect==3?.46f:.88f);
-        zoomIn->SetScaleX(scale.Get());zoomIn->SetScaleY(scale.Get());
+        auto scale=settle(personal::morph?.16f:effect==2?.72f:effect==3?.46f:.88f);
+        zoomIn->SetScaleX(scale.Get());zoomIn->SetScaleY(personal::morph?settle(.09f).Get():scale.Get());
         fly.visual->SetTransform(zoomIn.Get());
         fly.visual->SetOffsetY(tween(float(px(opt.dockEdge==ABE_TOP?-9:9)),0,.18f).Get());
+    }else if(personal::morph&&fromBarIcon&&!navigation&&panel!=START_APPS&&panel!=PREFS){
+        RECT bounds{};GetWindowRect(pop,&bounds);
+        POINT pt{};GetCursorPos(&pt);
+        Ptr<IDCompositionScaleTransform> grow;check(comp->CreateScaleTransform(&grow));
+        float x=clamp(float(pt.x-bounds.left),0.f,float(fly.width));
+        float y=clamp(float(pt.y-bounds.top),0.f,float(fly.height));
+        grow->SetCenterX(x);grow->SetCenterY(y);
+        grow->SetScaleX(settle(.18f).Get());grow->SetScaleY(settle(.09f).Get());
+        fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(grow.Get());
     }else{
         float scale=second?companion::popupScale:dpi;
         int edge=second?opt.secondEdge:opt.barEdge;
-        float dx=switching?(back?-30:30):edge==ABE_RIGHT?19:edge==ABE_LEFT?-19:0;
-        float dy=switching?0:edge==ABE_BOTTOM?19:edge==ABE_TOP?-19:0;
+        float dx=direction?direction*30:edge==ABE_RIGHT?19:edge==ABE_LEFT?-19:0;
+        float dy=direction?0:edge==ABE_BOTTOM?19:edge==ABE_TOP?-19:0;
         fly.visual->SetOffsetX(tween(dx*scale,0,.21f).Get());
         fly.visual->SetOffsetY(tween(dy*scale,0,.21f).Get());
         Ptr<IDCompositionScaleTransform> zoomIn;check(comp->CreateScaleTransform(&zoomIn));
         zoomIn->SetCenterX(panel==START_APPS?fly.width*.5f:(panel==PREFS?prefsWidth():popWidth)*.5f*scale);
         zoomIn->SetCenterY(panel==START_APPS?fly.height*.5f:edge==ABE_BOTTOM?float(fly.height):0.f);
-        auto grow=settle(effect==2?.8f:effect==3?.58f:switching?.99f:.956f);
+        auto grow=settle(effect==2?.8f:effect==3?.58f:direction?.99f:.956f);
         zoomIn->SetScaleX(grow.Get());zoomIn->SetScaleY(effect==3?tween(.10f,1.f,.25f).Get():grow.Get());fly.visual->SetTransform(zoomIn.Get());
     }
     check(comp->Commit());
@@ -447,6 +484,7 @@ void toggleTray(){
     drawBar();
 }
 void click(Button what){
+    struct Origin{Origin(){fromBarIcon=true;}~Origin(){fromBarIcon=false;}} origin;
     hideTip();
     if(what>=UTILITY0&&what<BADGE0){utility::perform(tiles::Cpu+int(what)-UTILITY0);return;}
     if(what==NETWORKBUTTON){showPanel(WIFI_LIST);return;}
@@ -518,9 +556,10 @@ void panelClick(int x,int y){
             toolHover=-1;drawPanel();return;
         }
         int i=toolIndex(x,y);
-        if(i>=0){hidePanel();run(folderApps()[i]);}
+        if(i>=0){auto path=stacks::paths()[i];hidePanel();run(path);}
+        else if(x>=210&&x<248&&y<50){stacks::options();}
         else if(x>=248&&x<=286&&y<50){hideTip();nameFolder(true);}
-        else if(x>286&&y<50&&folderApps().size()<12){hideTip();pickTarget(activeFolder);}
+        else if(!stacks::linked()&&x>286&&y<50&&folderApps().size()<12){hideTip();pickTarget(activeFolder);}
     }else if(panel==CALENDAR){monthClick(x,y);
     }else if(panel==MIX){
         if(y<45&&x>287){hidePanel();return;}

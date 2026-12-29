@@ -12,7 +12,7 @@ int categoryWidth(int id){
 }
 int categoryAt(int x,int y){
     int dy=y-categoryTop();
-    if(!home()||dy<0||dy>=(width()<700?62:30)||x<18||x>=width()-18)return -1;
+    if(!style13::applications||!home()||dy<0||dy>=(width()<700?62:30)||x<18||x>=width()-18)return -1;
     int first=dy>=32?5:0;
     int page=first+(x-18)/categoryWidth(first);
     return page<int(categories.size())&&(width()>=700||first||page<5)?page:-1;
