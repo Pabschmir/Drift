@@ -30,6 +30,8 @@ void position();
 #include "Updater.h"
 #include "ExperienceSettings.h"
 #include "DesktopProfiles.h"
+#include "Console.h"
+#include "Desk.h"
 void dispatch(int id){
     Item item=menuItem;int tool=menuTool;++menuSerial;hidePanel();
     if(item.path==L"drift:translate"&&id==13){translation::open();return;}
@@ -312,6 +314,10 @@ LRESULT CALLBACK onStartKey(int code,WPARAM msg,LPARAM param){
         auto& key=*reinterpret_cast<KBDLLHOOKSTRUCT*>(param);
         if(!(key.flags&LLKHF_INJECTED)){
             bool down=msg==WM_KEYDOWN||msg==WM_SYSKEYDOWN;
+            if(studioPrefs::altTab&&down&&key.vkCode==VK_TAB&&(key.flags&LLKHF_ALTDOWN)&&!inMenu&&!fullscreen&&!(GetAsyncKeyState(VK_CONTROL)&0x8000)){
+                if(PostMessageW(bar,WM_APP+193,(GetAsyncKeyState(VK_SHIFT)&0x8000)!=0,0))return 1;
+            }
+            if(!opt.winStart)return CallNextHookEx(nullptr,code,msg,param);
             bool win=key.vkCode==VK_LWIN||key.vkCode==VK_RWIN;
             if(!win)winTap=0;
             else if(down){
@@ -332,6 +338,7 @@ LRESULT CALLBACK onStartKey(int code,WPARAM msg,LPARAM param){
     return CallNextHookEx(nullptr,code,msg,param);
 }
 bool bindStartKey(bool on){
+    on=on||studioPrefs::altTab;
     winTap=0;
     if(!on&&startHook){UnhookWindowsHookEx(startHook);startHook=nullptr;}
     if(on&&!startHook)startHook=SetWindowsHookExW(WH_KEYBOARD_LL,onStartKey,GetModuleHandleW(nullptr),0);
@@ -341,7 +348,7 @@ void stop(){
     center::saveNow();
     plusui::wheelSessions.clear();floating::closeAll();
     if(crosshair::overlay){DestroyWindow(crosshair::overlay);crosshair::overlay=nullptr;}
-    bindStartKey(false);launcher::resultsView::shutdown();
+    studioPrefs::altTab=0;bindStartKey(false);launcher::resultsView::shutdown();
     popupClip.reset();popupFrost.destroy();glass::rounded.reset();dockFrost.destroy();barFrost.destroy();
     if(closing)return;closing=true;
     ++trayRequest;trayPopup={};unhookDrops();restoreOverflow();hidePreview();closeToast();if(preview)DestroyWindow(preview);if(toast)DestroyWindow(toast);
@@ -514,6 +521,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
     }
     if(w==edge&&msg==WM_MOUSEMOVE){reveal();return 0;}
     switch(msg){
+    case WM_APP+193:if(!inMenu)desk::switcher(wp!=0);return 0;
     case openLauncher:if(!inMenu)showStart();return 0;
     case WM_APP+56:showPanel(INBOX);return 0;
     case BIN_CHANGED:{
@@ -536,10 +544,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             if(logicalDock(pt).y<dxp(hover<0?28:9))return HTTRANSPARENT;}
         break;
     case WM_ACTIVATE:
-        if(w==pop&&LOWORD(wp)==WA_INACTIVE&&!inMenu&&launcher::resultsView::active)hidePanel();
+        if(w==pop&&LOWORD(wp)==WA_INACTIVE&&!inMenu&&(launcher::resultsView::active||(sticky::windows.contains(-2)&&sticky::windows.at(-2)->embedded)))hidePanel();
         break;
     case WM_KILLFOCUS:
-        if(w==pop&&launcher::resultsView::active&&IsChild(pop,(HWND)wp))return 0;
+        if(w==pop&&panel==START_APPS&&IsChild(pop,(HWND)wp))return 0;
         if(w==pop&&!inMenu){
             if(panel==WIFI_LIST){
                 POINT cursor;RECT box;GetCursorPos(&cursor);GetWindowRect(pop,&box);
@@ -681,7 +689,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(w==pop&&panel==COMMANDS&&commandHot!=commandAt(y)){commandHot=commandAt(y);drawPanel();}
         if(w==pop&&lightDraft>=0)lightAt(x);
-        if(w==bar&&hitBar(x)!=hot){hideTip();hot=hitBar(x);drawBar();if((hot>=UTILITY0&&hot<BADGE0)||hot==NETWORKBUTTON||hot==RADIOBUTTON||hot==CLIMATE||hot==POWER||hot==STOPRECORD||hot==TASKVIEW||hot==EJECTDEV||hot==ARROW||hot>=PIN0)SetTimer(bar,16,320,nullptr);}
+        if(w==bar&&hitBar(x)!=hot){hideTip();hot=hitBar(x);drawBar();if((hot>=UTILITY0&&hot<BADGE0)||hot==NETWORKBUTTON||hot==RADIOBUTTON||hot==CLIMATE||hot==USAGE_BUTTON||hot==POWER||hot==STOPRECORD||hot==TASKVIEW||hot==EJECTDEV||hot==ARROW||hot>=PIN0)SetTimer(bar,16,320,nullptr);}
         if(w==pop&&drag>=0&&drag<(int)audio.size()){audio[drag].level((x-57)/252.f);drawPanel();}
         if(w==pop&&panel==TOOLS&&folderMenu<0&&toolHover!=toolIndex(x,y)){hideTip();toolHover=toolIndex(x,y);if(toolHover>=0)SetTimer(pop,58,360,nullptr);drawPanel();}
         return 0;}
@@ -826,12 +834,31 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
     }
     return DefWindowProc(w,msg,wp,lp);
 }catch(HRESULT e){failure=e;PostQuitMessage(1);return 0;}
+// Optional Claude Code status line. Do not persist session IDs, paths or transcript metadata.
+int statusLine()try{
+    auto input=GetStdHandle(STD_INPUT_HANDLE);if(GetFileType(input)!=FILE_TYPE_PIPE)return 2;
+    string raw;char block[4096];DWORD count=0;
+    while(ReadFile(input,block,sizeof(block),&count,nullptr)&&count){
+        raw.append(block,count);if(raw.size()>262144)return 2;
+    }
+    auto limits=ai::onlyLimits(JObject::Parse(utf16(raw)));
+    auto path=ai::claudeFile();fs::create_directories(fs::path(path).parent_path());
+    if(!recorder::saveFile(path,winrt::to_string(limits.Stringify()),true))return 3;
+    string label="Claude";
+    for(auto key:{L"five_hour",L"seven_day"})if(limits.HasKey(key)){
+        auto pct=limits.GetNamedObject(key).GetNamedNumber(L"used_percentage");
+        label+=string(key[0]==L'f'?" | Session ":" | Week ")+to_string(lround(100-pct))+"% left";
+    }
+    label+="\n";WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),label.data(),DWORD(label.size()),&count,nullptr);
+    return 0;
+}catch(...){return 1;}
 #include "Check.h"
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     if(!wcsncmp(args,L"--guard ",8))return guardMain(wcstoul(args+8,nullptr,10));
     test=!wcscmp(args,L"--test");
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     winrt::init_apartment(winrt::apartment_type::single_threaded);
+    if(!wcscmp(args,L"--claude-usage"))return statusLine();
     if(!wcscmp(args,L"--prepare-obs")){
         if(recorder::running()||recorder::executable().empty())return 2;
         for(int i=0;i<4;i++)if(!recorder::prepare(i))return 3;
@@ -853,7 +880,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     }
     if(!test){once=CreateMutexW(nullptr,FALSE,L"Local\\Drift-Desktop-01");if(GetLastError()==ERROR_ALREADY_EXISTS)return 0;}
     try{
-        initGraphics();loadLayout();if(!test)plusui::settingsIO(false);if(!test){startArt=readStartArt(opt.startImage);crosshair::load();utility::loadCapture();}motion::preferences();desktops::refresh();
+        initGraphics();desk::setup();loadLayout();studioPrefs::io(false);if(!test)plusui::settingsIO(false);if(!test){startArt=readStartArt(opt.startImage);crosshair::load();utility::loadCapture();}motion::preferences();desktops::refresh();
         WNDCLASS wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=cls;
         wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.style=CS_DBLCLKS;

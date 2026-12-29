@@ -1,10 +1,10 @@
 namespace motion {
-float scaledDuration(float duration){return duration*100.f/plusui::speed;}
+float scaledDuration(float duration){return duration*(studioPrefs::effect==1?1.45f:studioPrefs::effect==3?1.3f:1.f)*100.f/plusui::speed;}
 bool enabled=true,barFrame=false,panelFrame=false;
 void preferences(){
     BOOL on=TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&on,0);
-    enabled=on&&!test&&!plusui::reduced;
+    enabled=on&&!test&&!plusui::reduced&&studioPrefs::effect!=5;
 }
 void request(bool strip=false){
     auto& pending=strip?barFrame:panelFrame;
@@ -21,7 +21,7 @@ struct Value {
         auto now=GetTickCount64();
         if(!stamp){stamp=now;from=target=next;}
         float t=max(0.f,1-(now-stamp)/duration);
-        float current=target+(from-target)*t*t*t;
+        float current=target+(from-target)*t*t*(studioPrefs::effect==1?3-2*t:t);
         if(target!=next){from=current;target=next;stamp=now;}
         if(abs(current-target)>.001f){request(strip);return current;}
         return from=target;

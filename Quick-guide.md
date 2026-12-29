@@ -1,20 +1,49 @@
-# Drift 0.9.10 quick guide
+# Drift 0.9.11 quick guide
 
 ## Search shortcuts
 
-Click a shortcut under the search field or type `>prefixes` for the full list. Use Tab on a command suggestion to complete it. Right-click a command in `>help` to pin or unpin it. Pinned commands appear first, followed by recently used commands from this session. Drift stores the command examples you pin without the arguments you typed.
+Click a shortcut under the search field or type `>prefixes` for the full list. Use Tab on a command suggestion to complete it. Right-click a command in `>help` to pin or unpin it. Pinned commands appear first, followed by recently used commands. Drift stores the command examples you pin without the arguments you typed.
 
 | Prefix | Example | Action |
 | --- | --- | --- |
 | `>` | `>focus 25m` | Run a command or widget |
+| `> ` | `> ipconfig` | Use a space to run a terminal command |
 | `?` | `?sunset today` | Search the web |
 | `/` | `/ invoice *.pdf` | Find local files and folders |
 | `=` | `=12 * 7` | Calculate or convert |
-| `@` | `@explorer` | Switch to an open window |
-| `#` | `#77bb88` | Copy RGB or HSL values |
-| `:` | `:star` | Search emoji and symbols |
+| `@` | `@ Steam` | Find running windows and installed apps |
+| `#` | `# Bluetooth` | Open Windows settings. Six hex digits still convert colours |
+| `:` | `:widgets` | Search Drift settings, actions and workflows. Use `>emoji` for symbols |
 | `!` | `!sound` | Open Windows settings |
-| `~` | `~invoice` | Search clipboard history |
+| `~` | `~invoice` | Search clipboard history or select a category |
+
+## Terminal and shortcuts
+
+Open `>terminal`. Use **Settings → Start & search → Default shell** or choose **Make default** in a session. PowerShell is the initial default. Command Prompt and Linux (WSL) are also available. Linux runs your default WSL distribution. Set one up first using [Microsoft’s WSL guide](https://learn.microsoft.com/windows/wsl/install). After choosing Linux try `> uname -a` or `> ls -la`. Keep the space after the prefix. Shell commands execute when you press Enter. Run only commands you trust.
+
+Use the shell’s arrow-key history and Tab completion. **Expand** keeps the running session. Expand before switching apps, since closing the launcher ends an inline session. Switching shells ends the previous session. **Administrator** asks for confirmation and opens a separate elevated shell.
+
+- Try `:theme Sage`, `:bar Pill`, `:opacity 80`, `:tray` or `:profile Work`. Drift can switch toggles directly. More complex settings open on the matching row.
+- In **Start & search → Commands & workflows**, enter a named sequence and press Ctrl+S. For example, `play = profile Gaming | dnd on | hide Weather | open steam://open/main`. Enter `:play` to run it. The DND step quiets Drift banners. Use `output Speakers` to select the first matching Windows output name. A terminal step must come last. Use `linuxinfo = terminal uname -a` as a Linux alias, then enter `> linuxinfo`. Commands are plain text in Commands.txt beside Drift.ini. Keep secrets out of this file.
+- Press Tab on a file for actions. Choose **Browse in Drift** on a folder to navigate inside the launcher. **Share** falls back to Explorer when the Windows share action is unavailable.
+- Turn on **Searchable Alt + Tab** in **Start & search** to cycle with Tab, type to filter and press Enter to activate. With an empty filter use keys 1–9. Escape cancels. Leave this off to keep the Windows switcher.
+- **Appearance** has motion styles and speed. **Notifications** has six sound choices. **Quiet Drift banners** silences Drift alerts.
+
+## AI usage
+
+Choose a provider in **Settings → AI usage**. The ring shows the lower available percentage. Hover for Session and Week, click for reset times, sync and the provider link. Remaining usage turns yellow at 20%, orange at 10% and red at 5%. The timestamp reflects the source data.
+
+ChatGPT uses local Codex plan readings. For Claude Code, choose **Copy setup** and merge the copied `statusLine` entry into your [Claude Code settings](https://code.claude.com/docs/en/statusline). Keep a copy of any existing status line first. Drift saves only the two usage percentages and reset times reported to that command. Update the command path if you move Drift.
+
+For Gemini, Grok or a custom source, **Usage data** accepts a local JSON file updated by your own provider integration. No password or session cookie is needed. Example with synthetic values
+
+```json
+{"rate_limits":{"five_hour":{"used_percentage":24},"seven_day":{"used_percentage":60}}}
+```
+
+Each period may include `resets_at` in Unix seconds. Omit unknown periods. Missing or expired data shows as unavailable. Sync rereads the file. It does not connect directly to a Gemini or Grok subscription.
+
+The terminal embeds [xterm.js](https://github.com/xtermjs/xterm.js) 5.5.0 under its [MIT licence](source/xterm/LICENSE). Provider marks include artwork adapted from [Simple Icons](https://simpleicons.org/).
 
 ## Personalize Drift
 

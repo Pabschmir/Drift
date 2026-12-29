@@ -32,6 +32,6 @@ Build both executables and Setup first. Run `./installer/Build-MSIX.ps1 -Thumbpr
 
 Set `DRIFT_CHECK_FEED=1` and `DRIFT_CHECK_NOTES=1` and run the matching Drift executable with `--test` from the repository root. Check the exit code and the reports in build. These checks exercise the signature, file digests, rejection cases and an isolated WebView2 note migration.
 
-Publish the matching tag (for example `v0.9.10`) with **Drift-Setup.exe**, **build/Drift.msixbundle**, **build/Drift-update.p7m** and **build/Drift-Friends.cer** together. Include SHA256SUMS.txt for manual verification. Installed builds pin the signing certificate digest in source/Updater.h. Plan a signed transition before the current certificate expires or changes. The private key remains on the signing machine.
+Publish the matching tag (for example `v0.9.11`) with **Drift-Setup.exe**, **build/Drift.msixbundle**, **build/Drift-update.p7m** and **build/Drift-Friends.cer** together. Include SHA256SUMS.txt for manual verification. Installed builds pin the signing certificate digest in source/Updater.h. Plan a signed transition before the current certificate expires or changes. The private key remains on the signing machine.
 
 Keep generated binaries, settings, logs, private URLs and browser data out of commits. Run git diff --cached before submitting. Release binaries belong on GitHub Releases.

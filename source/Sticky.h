@@ -98,6 +98,9 @@ struct Page:enable_shared_from_this<Page>{
     bool ready=false,presented=false,blocked=false,flushing=false;
     explicit Page(int key):id(key){}
     virtual ~Page()=default;
+    bool embedded=false;
+    virtual void prepare(Str&){}
+    virtual void finish(){}
     void send(JObject obj){
         if(browser&&ready)browser->PostWebMessageAsJson(obj.Stringify().c_str());
     }
@@ -229,9 +232,10 @@ struct Page:enable_shared_from_this<Page>{
                 post(bar,[weak,data=std::move(data)]{if(auto page=weak.lock())try{page->message(data);}catch(...){page->blocked=true;}});
             });
         browser->add_WebMessageReceived(events.Get(),&token);
-        auto res=FindResourceW(nullptr,MAKEINTRESOURCEW(id<0?121:120),RT_RCDATA);
+        auto res=FindResourceW(nullptr,MAKEINTRESOURCEW(id==-2?122:id<0?121:120),RT_RCDATA);
         if(!res){fail();return;}
         Str html=utf16(string((char*)LockResource(LoadResource(nullptr,res)),SizeofResource(nullptr,res)));
+        prepare(html);
         if(FAILED(browser->NavigateToString(html.c_str())))fail();
     }
     void controllerFor(){
@@ -240,7 +244,7 @@ struct Page:enable_shared_from_this<Page>{
             [self=shared_from_this()](HRESULT,auto c){self->attach(c);});
         if(FAILED(runtime->CreateCoreWebView2Controller(window,done.Get())))fail();
     }
-    Str key(){if(id<0)return L"Translate";return L"QuickNote-"+to_wstring(id);}
+    Str key(){if(id==-2)return L"Console";if(id<0)return L"Translate";return L"QuickNote-"+to_wstring(id);}
     void saveBounds(){
         if(test||!window||IsIconic(window)||IsZoomed(window))return;
         RECT r;GetWindowRect(window,&r);
@@ -271,7 +275,7 @@ struct Page:enable_shared_from_this<Page>{
     }
     void start(){
         auto instance=GetModuleHandleW(nullptr);
-        WNDCLASSW wc{};wc.lpszClassName=id<0?L"Drift.Translate":L"Drift.Sticky";wc.hInstance=instance;wc.lpfnWndProc=proc;
+        WNDCLASSW wc{};wc.lpszClassName=id==-2?L"Drift.Console":id<0?L"Drift.Translate":L"Drift.Sticky";wc.hInstance=instance;wc.lpfnWndProc=proc;
         static auto matte=CreateSolidBrush(RGB(32,33,34));
         wc.hbrBackground=matte;
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));RegisterClassW(&wc);
@@ -283,11 +287,15 @@ struct Page:enable_shared_from_this<Page>{
         int w=min(int(r.right-r.left),max(px(id?375:285),field(L"W",px(id<0?756:id?470:342))));
         int h=min(int(r.bottom-r.top),max(px(300),field(L"H",px(id<0?370:id?440:540))));
         bool pinned=id<0?field(L"Pinned",0)!=0:id&&all.at(id).GetNamedBoolean(L"pinned",false);
-        window=CreateWindowExW(WS_EX_APPWINDOW|(pinned?WS_EX_TOPMOST:0),wc.lpszClassName,id<0?L"Translate":id?title(all.at(id)).c_str():L"Quick Notes",
+        if(embedded){
+            RECT client{};GetClientRect(pop,&client);
+            window=CreateWindowExW(0,wc.lpszClassName,L"Drift terminal",WS_CHILD|WS_CLIPCHILDREN,
+                px(10),px(launcher::header),client.right-px(20),client.bottom-px(launcher::header+launcher::footer+2),pop,nullptr,instance,this);
+        }else window=CreateWindowExW(WS_EX_APPWINDOW|(pinned?WS_EX_TOPMOST:0),wc.lpszClassName,id==-2?L"Drift terminal":id<0?L"Translate":id?title(all.at(id)).c_str():L"Quick Notes",
             WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,clamp<int>(x,r.left,r.right-w),clamp<int>(y,r.top,r.bottom-h),w,h,nullptr,nullptr,instance,this);
         if(!window){windows.erase(id);return;}
         BOOL dark=TRUE;DwmSetWindowAttribute(window,20,&dark,sizeof(dark));
-        if(!test&&id<0)ShowWindow(window,SW_SHOW);
+        if(!test&&id<0){ShowWindow(window,SW_SHOW);if(embedded)SetFocus(window);}
         if(runtime){controllerFor();return;}
         static auto dll=LoadLibraryExW((fs::path(appPath()).parent_path()/L"WebView2Loader.dll").c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
         auto createEnv=dll?reinterpret_cast<decltype(&CreateCoreWebView2EnvironmentWithOptions)>(GetProcAddress(dll,"CreateCoreWebView2EnvironmentWithOptions")):nullptr;
@@ -304,7 +312,7 @@ struct Page:enable_shared_from_this<Page>{
 void refreshList(){if(windows.contains(0))windows.at(0)->render();}
 void closePage(int id){
     if(!windows.contains(id))return;
-    auto p=windows.at(id);p->saveBounds();windows.erase(id);
+    auto p=windows.at(id);if(!p->embedded)p->saveBounds();windows.erase(id);p->finish();
     if(p->host)p->host->Close();
     p->browser.Reset();p->host.Reset();
     if(p->window)DestroyWindow(p->window);

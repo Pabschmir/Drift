@@ -103,7 +103,11 @@ void scanVolume(Str root,FileQuery q,unsigned token,HWND to){
             if(done)looking=--workers>0;
             Str active=keyboardFocus&&selected>=firstApps()+int(picks.size())&&selected<firstApps()+int(picks.size()+files.size())?
                 files[selected-firstApps()-picks.size()].path:Str{};
-            for(auto& hit:batch)if(!hiddenPaths.contains(hiddenKey(hit.path)))files.push_back(std::move(hit));
+            for(auto& hit:batch)if(!hiddenPaths.contains(hiddenKey(hit.path))){
+                auto it=launchCounts.find(fileKey(hit.path));
+                if(it!=launchCounts.end())hit.rank-=min(3,it->second);
+                files.push_back(std::move(hit));
+            }
             stable_sort(files.begin(),files.end(),[&](auto& a,auto& b){
                 return pair{a.rank,a.name.size()}<pair{b.rank,b.name.size()};
             });

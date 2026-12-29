@@ -198,18 +198,20 @@ void searchPC(){
 }
 void matchHistory(){
     picks.clear();auto needle=lower(term());
+    erase_if(suggestions,[](auto& s){return s.kind==5;});
+    if(!test&&needle.size()>=3&&iswalnum(needle.front())&&!localIntent()&&destination.empty()&&answer.empty())desk::enrich(needle);
     if(online()||!destination.empty()||!answer.empty())return;
     for(int i=0;i<int(suggestions.size());i++){
         auto& s=suggestions[i];
         if(!searching()){
             if(s.kind!=tab)continue;
         }else{
-            if(needle.empty()||(filesOnly()&&s.kind!=2))continue;
+            if(s.kind==5||picks.size()>=3||needle.empty()||(filesOnly()&&s.kind!=2))continue;
             auto visible=s.path.substr(0,s.path.find_first_of(L"?#"));
             if(lower(s.name+L" "+visible).find(needle)==Str::npos)continue;
         }
         picks.push_back(i);
-        if(picks.size()==(searching()?3u:6u))break;
+        if(picks.size()>=(searching()?3u:6u))break;
     }
 }
 int extra(){return searching()?int(files.size()+picks.size()):0;}
@@ -346,8 +348,8 @@ void loadIcons(){
         });
     });
 }
+void recordLaunch(const Entry&);
 #include "Hub.h"
-map<Str,int> launchCounts;
 Str launchKey(const Entry& e){
     return to_wstring(hash<Str>{}(e.parent+L"/"+e.folded));
 }
@@ -378,7 +380,7 @@ void filter(){
         if(key.empty()&&allApps&&apps[i].folder)continue;
         auto at=apps[i].folded.find(key);
         if(at==0)results.push_back(i);
-        else if(at!=Str::npos)other.push_back(i);
+        else if(at!=Str::npos||desk::fuzzy(apps[i].folded,key))other.push_back(i);
     }
     if(!key.empty()&&!showingPins()){rankMatches(results);rankMatches(other);}
     results.insert(results.end(),other.begin(),other.end());
@@ -478,7 +480,7 @@ void paintContent(Paint& p){
                 kind=a.folder?L"Folder":L"App";symbol=a.folder?0xE8B7:0xECAA;
             }else if(k<int(picks.size())){
                 auto& s=suggestions[picks[k]];art=s.image;name=s.name;detail=s.path.substr(0,s.path.find_first_of(L"?#"));
-                kind=s.kind==2?L"Recent":s.kind==4?L"Last visited":s.kind?L"Suggested":L"Frequent";symbol=s.kind==2?0xE8A5:0xE774;
+                kind=s.kind==5?L"Drift":s.kind==2?L"Recent":s.kind==4?L"Last visited":s.kind?L"Suggested":L"Frequent";symbol=s.kind==5?0xE713:s.kind==2?0xE8A5:0xE774;
             }else{
                 auto& file=files[k-picks.size()];art=file.preview;name=file.name;detail=file.path;
                 kind=file.folder?L"Folder":L"File";if(file.folder)symbol=0xE8B7;
@@ -652,13 +654,25 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
     if(resultsView::active){if(vk==VK_ESCAPE){resultsView::hide();drawPanel();}else if(!resultsView::movie.empty()){
         if(vk==VK_SPACE&&resultsView::view)resultsView::view->ExecuteScript(L"(()=>{const v=document.querySelector('video');v.paused?v.play():v.pause()})()",nullptr);
     }else if(ctrl&&vk==VK_RETURN)webSearch();return;}
+    if(vk==VK_TAB&&!historyOpen){
+        if(hub::active&&selected>=0&&selected<int(hub::rows.size())){
+            auto path=hub::rows[selected].file;
+            if(!path.empty()){desk::fileMenu(path);return;}
+            if(query.starts_with(L"@")){desk::switcher(GetKeyState(VK_SHIFT)<0);return;}
+        }else if(!hub::active&&searching()){
+            int pick=selected-firstApps();
+            if(pick>=0&&pick<int(picks.size())&&suggestions[picks[pick]].kind==2){desk::fileMenu(suggestions[picks[pick]].path);return;}
+            int k=pick-int(picks.size());
+            if(k>=0&&k<int(files.size())){desk::fileMenu(files[k].path);return;}
+        }
+    }
     if(ctrl&&vk=='Z'){plusui::undoLast();filter();drawPanel();return;}
     if(!historyOpen&&hub::active){
         if(vk==VK_ESCAPE&&hub::previewing){hub::endPreview();return;}
         if(vk==VK_TAB&&!hub::rows.empty()&&hub::rows[selected].title.starts_with(L">")){hub::set(hub::rows[selected].title);return;}
         if(vk==VK_RETURN){hub::execute(selected);return;}
-        if(vk==VK_UP||vk==VK_DOWN){hub::move((vk==VK_UP?-1:1)*(hub::grid?hub::columns():1));return;}
-        if(hub::grid&&(vk==VK_LEFT||vk==VK_RIGHT||vk==VK_NEXT||vk==VK_PRIOR)){
+        if(vk==VK_UP||vk==VK_DOWN){hub::move((vk==VK_UP?-1:1)*((hub::grid||hub::tiles)?hub::columns():1));return;}
+        if((hub::grid||hub::tiles)&&(vk==VK_LEFT||vk==VK_RIGHT||vk==VK_NEXT||vk==VK_PRIOR)){
             hub::move(vk==VK_LEFT?-1:vk==VK_RIGHT?1:vk==VK_NEXT?hub::limit():-hub::limit());return;
         }
     }
@@ -679,10 +693,13 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
             auto s=data?static_cast<const wchar_t*>(GlobalLock(data)):nullptr;
             if(s){
                 if(*s>=32)replaceSelection();
-                size_t maxLength=lower(query).starts_with(L">qr ")?1200:120;
+                bool terminalText=query.starts_with(L"> ")||(query.empty()&&s[0]==L'>'&&s[1]==L' ')||(query==L">"&&s[0]==L' ');
+                auto beforePaste=query;
+                size_t maxLength=terminalText?4096:lower(query).starts_with(L">qr ")?1200:120;
                 int i=0;
                 for(;s[i]>=32&&query.size()<maxLength;++i)query+=s[i];
-                if(s[i]>=32&&maxLength>120)query.resize(1201,L' ');
+                if(terminalText&&s[i]){query=beforePaste;utility::tell(L"Paste long or multiline commands inside the terminal.");}
+                else if(s[i]>=32&&maxLength>120)query.resize(1201,L' ');
                 GlobalUnlock(data);
             }
             CloseClipboard();filter();drawPanel();return;
@@ -716,6 +733,7 @@ void character(wchar_t c){
         resultsView::hide();drawPanel();return;
     }
     if(resultsView::active)return;
+    if(hub::tiles&&query==L"@"&&c>=L'1'&&c<=L'9'&&c-L'1'<int(hub::rows.size())){hub::execute(c-L'1');return;}
     if(c==8&&hub::previewing){hub::endPreview();return;}
     if(c==L' '&&plusui::quick&&keyboardFocus&&hub::active&&selected>=0&&selected<int(hub::rows.size())&&!hub::rows[selected].file.empty()){
         hub::preview(hub::rows[selected].file);return;
@@ -736,7 +754,7 @@ void character(wchar_t c){
         bool pair=IS_LOW_SURROGATE(query.back());query.pop_back();
         if(pair&&!query.empty()&&IS_HIGH_SURROGATE(query.back()))query.pop_back();
     }else if(c==127)query.clear();
-    else if(c>=32&&query.size()<(lower(query).starts_with(L">qr ")?1200:120))query+=c;
+    else if(c>=32&&query.size()<(query.starts_with(L"> ")?4096:lower(query).starts_with(L">qr ")?1200:120))query+=c;
     else return;
     filter();drawPanel();
 }

@@ -104,6 +104,7 @@ void initGraphics(){
     check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&wic)));
 }
 constexpr UINT white=0xFAFAFA,dim=0xC3C3C3,accent=0xF3F3F3,slate=0x2B2B2B,night=0x161616;
+#include "Options.h"
 #include "Appearance.h"
 struct Paint{
     ID2D1DeviceContext* dc;

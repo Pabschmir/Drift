@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.10">Download 0.9.10</a></strong>
+  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.11">Download 0.9.11</a></strong>
   &nbsp; · &nbsp; <a href="#install-or-update">Installation</a>
   &nbsp; · &nbsp; <a href="Quick-guide.md">Quick guide</a>
   &nbsp; · &nbsp; <a href="CONTRIBUTING.md">Build from source</a>
@@ -20,13 +20,13 @@
 
 <p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Preview builds &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
-## New in 0.9.10
+## New in 0.9.11
 
-- **Updates inside Drift.** Install this release once using your existing installer type. For later releases, open **Settings → Updates → Check for updates**. Confirm the download to verify the signed release, save your open notes, install and restart.
-- **Quick Notes.** Search the library, choose a matte colour, format text and put deadlines on the calendar. Right-click a note to move it to Trash or restore it. The library opens directly on its dark background with a centred new-note button.
-- **Translate.** Try `>translate Hello world to Spanish` for an in-app result. Swap languages, copy the result or pin the window.
-- **Quick View.** Select a video in search and press Space to preview it muted. Backspace and Esc return to your search without editing the query.
-- **Dock and media.** Microsoft Sticky Notes and Drift Quick Notes have separate dock icons. Automatic playback selection favours active sessions, with improvements to Amazon Music artwork and volume handling.
+- **Terminal in the launcher.** Type `>terminal` or `> ipconfig`. Choose PowerShell, CMD or Linux in **Settings → Start & search → Default shell**. Linux uses your existing WSL distribution. Expand the terminal to keep the session when you switch apps.
+- **Search and workflows.** Try `@ Steam`, `# Bluetooth`, `:theme Sage` or `:widgets`. Press Tab on a file for actions. Build your own shortcuts in **Commands & workflows**.
+- **Window switching and clipboard.** Enable searchable Alt+Tab in Start & search. Type `~` to filter clipboard history by category.
+- **AI usage.** Hover for Session and Week or click for reset times. ChatGPT uses local Codex readings. Claude Code has an optional status-line connection. Gemini and Grok require a linked usage file.
+- **Appearance and sound.** Choose a motion style, adjust animation speed and pick from six notification sounds.
 
 ### Desktop customisation
 
@@ -45,17 +45,19 @@ Left-click File Explorer on the dock to reuse its window. Middle-click for a new
 
 ## Install or update
 
-Choose **one** installer from the [0.9.10 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.10). Both support Intel and AMD x64 PCs and Windows on ARM64.
+Choose **one** installer from the [0.9.11 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.11). Both support Intel and AMD x64 PCs and Windows on ARM64.
 
 | Download | When to use it |
 | --- | --- |
-| **[Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/tag/v0.9.10)** | Recommended for notification sync. On a standard Windows 11 PC, you can use it without Developer Mode. Read the certificate steps below first. |
-| **[Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.10/Drift-Setup.exe)** | Classic per-user install. Windows may block notification registration without Developer Mode. |
+| **[Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/tag/v0.9.11)** | Recommended for notification sync. On a standard Windows 11 PC, you can use it without Developer Mode. Read the certificate steps below first. |
+| **[Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.11/Drift-Setup.exe)** | Classic per-user install. Windows may block notification registration without Developer Mode. |
 
 > [!IMPORTANT]
-> This preview is self-signed. Before installing the MSIX, [verify the public certificate and follow the one-time administrator steps](https://github.com/Pabschmir/Drift/releases/tag/v0.9.10). Only trust it if you can confirm the fingerprint with the developer. Windows will ask separately before Drift can read notifications from other apps.
+> This preview is self-signed. Before installing the MSIX, [verify the public certificate and follow the one-time administrator steps](https://github.com/Pabschmir/Drift/releases/tag/v0.9.11). Only trust it if you can confirm the fingerprint with the developer. Windows will ask separately before Drift can read notifications from other apps.
 
-**Coming from 0.9.9 or earlier?** Install 0.9.10 manually once. Keep the same installation method and leave your existing copy installed during the upgrade. Drift downloads `Drift-update.p7m` automatically for future updates. Portable copies still need a manual download. Before switching methods, back up your notes and settings, quit Drift and uninstall the previous copy. [Verify the download with SHA-256](https://github.com/Pabschmir/Drift/releases/download/v0.9.10/SHA256SUMS.txt).
+**On 0.9.10?** Open **Settings → Updates → Check for updates** and confirm the installation.
+
+**Coming from 0.9.9 or earlier?** Install 0.9.11 manually once. Keep the same installation method and leave your existing copy installed during the upgrade. Drift downloads `Drift-update.p7m` automatically for future updates. Portable copies still need a manual download. Before switching methods, back up your notes and settings, quit Drift and uninstall the previous copy. [Verify the download with SHA-256](https://github.com/Pabschmir/Drift/releases/download/v0.9.11/SHA256SUMS.txt).
 
 ## A tour of Drift
 

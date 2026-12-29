@@ -11,10 +11,12 @@ int slotIndex(Button b){
     int i=int(b)-int(PIN0);
     return i>=0&&i<(int)slots.size()?i:-1;
 }
+namespace ai{void hint();void mark(Paint&,float,float);}
 void weatherHint();
 void hint(Button button){
     if(!tip||panel!=NONE||fullscreen||test)return;
     Str text;
+    if(button==USAGE_BUTTON){ai::hint();return;}
     if(button==CLIMATE){weatherHint();return;}
     int slotId=slotIndex(button);
     if(button>=UTILITY0&&button<BADGE0)text=utility::hint(tiles::Cpu+int(button)-UTILITY0);

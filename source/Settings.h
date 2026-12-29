@@ -25,8 +25,8 @@ int settingsRowAt(int x,int y){
     int index=offset/rowPitch;
     return index<pageRows()?index:-1;
 }
-const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"Codex usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates",L"Appearance",L"Keybinds",L"Advanced"};
-const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Usage limits from local Codex CLI sessions.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.10   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it.",L"Diagnostics, performance and recovery for this PC."};
+const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"AI usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates",L"Appearance",L"Keybinds",L"Advanced"};
+const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Account limits · Codex or a linked local usage feed.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.11   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it.",L"Diagnostics, performance and recovery for this PC."};
 constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895,0xE790,0xE765,0xE90F};
 constexpr int navOrder[]={0,5,8,14,17,15,1,2,10,13,11,16,12,4,3,6,7,9};
 struct NavGroup{int first;const wchar_t* label;};
@@ -84,7 +84,7 @@ void buildRows(){
     };
     namespace a=appearance;
     if(page==17){
-        row(0,L"Version",L"0.9.10");
+        row(0,L"Version",L"0.9.11");
         row(0,L"Displays",to_wstring(GetSystemMetrics(SM_CMONITORS)));
         row(0,L"System scaling",sizeVal(int(lround(dpi*100))));
         row(0,L"Notification sync",notifyEnabled?L"Connected":noticeStatus);
@@ -126,9 +126,14 @@ void buildRows(){
         row(a::SaveTheme,L"Export theme",L"Save…");
         row(a::LoadTheme,L"Import theme",L"Browse…");
         toggle(86,L"Reduce motion",plusui::reduced);
+        row(515,L"Motion style",studioPrefs::effects[studioPrefs::effect]);
         row(87,L"Animation speed",sizeVal(plusui::speed));
         row(ResetStyle,L"Restore appearance",L"Reset");
     }else if(page==11){
+        row(513,L"Default shell",studioPrefs::shells[studioPrefs::shell]);
+        row(518,L"Open terminal",L"Run…");
+        row(514,L"Commands & workflows",L"Edit…");
+        toggle(517,L"Searchable Alt + Tab",studioPrefs::altTab);
         toggle(a::PreviewPane,L"File preview pane",a::previewPane);
         row(a::Size,L"Launcher size",sizeVal(a::launcherSize));
         row(a::ResetLauncher,L"Restore launcher size & position",L"Reset");
@@ -241,6 +246,7 @@ void buildRows(){
         row(0,L"Sync status",notifyEnabled?L"Connected":noticeStatus);
         toggle(41,L"Show unread app icons",widgets.zone[ui::Badges]!=0);
         toggle(39,L"Display Drift banners",opt.banners);
+        row(516,L"Notification sound",studioPrefs::tones[studioPrefs::tone]);
         row(a::SoundLevel,L"Drift chime volume",a::alertVolume?sizeVal(a::alertVolume):L"Off");
         toggle(81,L"Hide matching Windows banners",opt.hideNative);
         toggle(40,L"Quiet Drift banners",opt.quiet);
@@ -269,9 +275,12 @@ void buildRows(){
         if(accessories.empty())row(0,L"No readings available",L"Check devices");
         for(auto& a:accessories)row(0,a.name,a.value);
     }else if(page==9){
-        row(53,L"Refresh local usage",dataBusy?L"Reading…":L"Refresh");
-        if(quota.empty())row(0,L"No local limits",L"Unavailable");
-        for(auto& a:quota)row(0,a.name,a.value);
+        row(510,L"AI provider",studioPrefs::providers[studioPrefs::provider]);
+        if(studioPrefs::provider==1)row(519,L"Claude Code status line",L"Copy setup…");
+        row(511,L"Usage data",ai::sourceFile(studioPrefs::provider).empty()?studioPrefs::provider?L"Link JSON…":L"Local Codex":L"Linked file");
+        row(53,L"Sync now",dataBusy?L"Reading…":ai::age());
+        row(0,L"Session",ai::value(0));row(0,L"Week",ai::value(1));
+        row(512,L"Open account",studioPrefs::providers[studioPrefs::provider]);
     }
 
 }
@@ -478,10 +487,12 @@ void settingsUI(Paint& p){
     settingsRows();int h=prefsHeight(),step=tabStep();
     p.glass(1,1,prefsWidth()-2,h-2,20,clamp(tint(),.84f,.93f));
     p.glyph(0xE784,prefsWidth()-17,h-17,11,dim);
-    p.box(6,6,172,h-12,16,white,.032f);
+    p.box(6,6,172,h-12,16,white,.045f);
+    p.box(7,7,170,h-14,15,accent,.034f);
     p.box(181,20,1,h-40,0,white,.085f);
     for(int j=-2;j<=2;j++)p.box(prefsWidth()/2+6*j,11,3,3,1.5f,dim,.55f);
-    p.text(L"Settings",20,9,143,38,19,white,false,true);
+    p.glyph(0xE71D,29,28,18,accent);
+    p.text(L"Drift",46,9,120,38,19,white,false,true);
     bool finding=!prefQuery.empty();
     p.box(11,46,159,30,15,white,prefFocus?.14f:.075f);
     p.glyph(0xE721,27,61,13,prefFocus?accent:dim);
@@ -498,7 +509,8 @@ void settingsUI(Paint& p){
         if(!selected&&hovered==id)
             p.box(10,y,161,step-2,8,white,.055f);
         if(selected){
-            p.box(10,y,161,step-2,12,accent,.16f);
+            p.box(10,y,161,step-2,10,accent,.195f);
+            p.box(10,y,161,step-2,10,white,.09f,true);
 
         }
         p.glyph(pageIcon[id],29,y+step/2-1,14,categoryInk(p.light,id));
@@ -519,7 +531,7 @@ void settingsUI(Paint& p){
         int at=pageScroll+i, y=rowTop+rowPitch*i;
         const auto& r=rows[at];
         bool marked=finding?at==prefSelection:at==highlightRow;
-        p.box(201,y,435+prefsExtra(),rowHeight,13,white,rowGlow[i].display(marked?.145f:settingsHover==i&&r.id?.112f:.038f,false,120));
+        p.box(201,y,435+prefsExtra(),rowHeight,13,white,rowGlow[i].display(marked?.145f:settingsHover==i&&r.id?.112f:.061f,false,170));
         y+=(rowHeight-41)/2;
         if(marked)p.box(201,y+13,3,15,1.5,accent);
         auto slider=sliderFor(r.id);
@@ -574,6 +586,10 @@ void settingsUI(Paint& p){
         }else if(r.toggle){
             chrome::toggle(p,582,y+10,r.on,r.id);
         }else{
+            if(r.id&&!finding&&!r.value.empty()){
+                int pill=clamp(int(launcher::textWidth(r.value,13))+42,76,207);
+                p.box(628-pill,y+6,pill,29,14,white,.075f);
+            }
             p.text(compact(r.value,25),finding?466:427,y,finding?131:170,41,13,dim,false,false,false,true);
             if(r.id)p.glyph(0xE76C,615,y+20,11,dim);
         }
@@ -685,6 +701,44 @@ void settingsClick(int x,int y){
         if(x>=570){activeSlider=id;*slider.field=defaultSlider(id);finishPreference();}
         else if(x>=392){activeSlider=id;SetCapture(pop);slidePreference(x);motion::request();}
         return;
+    }
+    if(id>=510&&id<=519){
+        using namespace studioPrefs;
+        auto pick=[&](int& current,const vector<Str>& labels){int i=choose(labels,labels[current]);if(i>=0)current=i;};
+        if(id==510)pick(provider,providers);
+        if(id==511){
+            Str path;
+            if(!ai::sourceFile(provider).empty()){
+                int i=choose({L"Choose a new file",L"Disconnect file"},L"");if(i<0)return;
+                if(i==1)path=L"-";
+            }
+            if(path.empty())path=chooseFile(L"Usage feed · rate_limits JSON",L"JSON files\0*.json\0\0");
+            if(path.empty())return;
+            WritePrivateProfileStringW(L"AIUsage",providers[provider].c_str(),path==L"-"?nullptr:path.c_str(),settings.c_str());
+        }
+        if(id==512){run(urls[provider]);return;}
+        if(id==513)pick(shell,shells);
+        if(id==514){desk::manage();return;}
+        if(id==515){pick(effect,effects);motion::preferences();}
+        if(id==516){pick(tone,tones);appearance::chime();}
+        if(id==517){altTab=!altTab;if(!bindStartKey(opt.winStart))altTab=0;}
+        if(id==518){desk::terminal();return;}
+        if(id==519&&!test){
+            bool previous=exchange(inMenu,true);
+            int answer=MessageBoxW(pop,L"Link Drift to Claude Code and copy a statusLine setting? Merge it into your Claude Code settings to start syncing. Only usage percentages and reset times are stored. Your existing Claude settings won’t be changed.",L"Claude usage",MB_OKCANCEL|MB_ICONINFORMATION);
+            inMenu=previous;if(answer!=IDOK)return;
+            using Value=winrt::Windows::Data::Json::JsonValue;
+            JObject config,status;
+            Str exe=appPath();replace(exe.begin(),exe.end(),L'\\',L'/');
+            status.SetNamedValue(L"type",Value::CreateStringValue(L"command"));
+            status.SetNamedValue(L"command",Value::CreateStringValue(L"\""+exe+L"\" --claude-usage"));
+            config.SetNamedValue(L"statusLine",status);
+            if(!picker::copy(config.Stringify().c_str())){utility::tell(L"Couldn’t copy setup.");return;}
+            WritePrivateProfileStringW(L"AIUsage",L"Claude",ai::claudeFile().c_str(),settings.c_str());
+            ai::current={};localData(false,true);
+        }
+        io(true);if(id==510||id==511){ai::current={};localData(false,true);}
+        drawBar();drawPanel();return;
     }
     if(id>=bindings::first){
         bindings::editing=id-bindings::first;drawPanel();return;

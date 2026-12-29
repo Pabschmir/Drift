@@ -26,3 +26,4 @@
 *.msixbundle
 /Drift-notes-*.txt
 !/docs/images/*.png
+!/source/ai[0-3].png

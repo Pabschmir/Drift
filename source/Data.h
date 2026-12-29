@@ -52,7 +52,7 @@ void reloadSchedule(){
 }
 struct InternetHandle{HINTERNET h;~InternetHandle(){if(h)WinHttpCloseHandle(h);}};
 string getJsonBytes(PCWSTR host,Str path,size_t limit=262144){
-    InternetHandle s{WinHttpOpen(L"Drift/0.9.10 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
+    InternetHandle s{WinHttpOpen(L"Drift/0.9.11 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
     if(!s.h)throw 1;
     WinHttpSetTimeouts(s.h,4500,4500,6000,6000);
     InternetHandle c{WinHttpConnect(s.h,host,INTERNET_DEFAULT_HTTPS_PORT,0)};
@@ -202,7 +202,61 @@ void mergeBatteries(){
     for(auto& [key,t]:trayUpdates::batteryTips)readPercentages(t.text,false);
     stable_partition(accessories.begin(),accessories.end(),[](auto& a){return a.value.find(L'%')!=Str::npos;});
 }
-Str quotaSummary=L"Codex";
+namespace ai {
+struct Snapshot{
+    int left[2]{-1,-1};long long reset[2]{};
+    long long updated=0;
+    Str source;
+};
+Snapshot current;
+Str claudeFile(){return expandPath(L"%LOCALAPPDATA%\\Drift\\ClaudeUsage.json");}
+JObject onlyLimits(JObject input){
+    auto limits=input.GetNamedObject(L"rate_limits",JObject{});
+    JObject result;
+    for(auto name:{L"five_hour",L"seven_day"}){
+        auto entry=limits.GetNamedObject(name,JObject{});
+        double used=entry.GetNamedNumber(L"used_percentage",-1);
+        if(!(used>=0&&used<=100))continue;
+        JObject safe;using Value=winrt::Windows::Data::Json::JsonValue;
+        safe.SetNamedValue(L"used_percentage",Value::CreateNumberValue(used));
+        double reset=entry.GetNamedNumber(L"resets_at",0);
+        if(reset>0&&reset<32503680000.)safe.SetNamedValue(L"resets_at",Value::CreateNumberValue(reset));
+        result.SetNamedValue(name,safe);
+    }
+    return result;
+}
+Str sourceFile(int provider){
+    wchar_t file[4096]{};
+    if(!test)GetPrivateProfileStringW(L"AIUsage",studioPrefs::providers[provider].c_str(),L"",file,4096,settings.c_str());
+    return file;
+}
+int remaining(double used,long long reset){
+    return used<0||used>100||(reset&&reset<=time(nullptr))?-1:clamp(int(lround(100-used)),0,100);
+}
+Snapshot external(const Str& path){
+    Snapshot snap;
+    try{
+        auto obj=JObject::Parse(utf16(localBytes(path,65536)));
+        auto limits=obj.GetNamedObject(L"rate_limits",obj);
+        for(int i=0;i<2;i++){
+            auto v=limits.GetNamedObject(i?L"seven_day":L"five_hour",JObject{});
+            snap.reset[i]=(long long)v.GetNamedNumber(L"resets_at",0);
+            snap.left[i]=remaining(v.GetNamedNumber(L"used_percentage",-1),snap.reset[i]);
+        }
+        auto t=fs::file_time_type::clock::to_sys(fs::last_write_time(path));
+        snap.updated=chrono::duration_cast<chrono::seconds>(t.time_since_epoch()).count();
+        snap.source=path==claudeFile()?L"Claude Code · Status line":L"Linked usage file";
+    }catch(...){}
+    return snap;
+}
+Str age(){
+    if(!current.updated)return L"Waiting for usage";
+    auto s=max(0LL,(long long)time(nullptr)-current.updated);
+    return s<60?L"Updated just now":L"Updated "+(s<3600?to_wstring(s/60)+L"m":s<86400?to_wstring(s/3600)+L"h":to_wstring(s/86400)+L"d")+L" ago";
+}
+Str value(int i){int n=current.left[i];return n<0?L"Unavailable":to_wstring(n)+L"% left";}
+UINT color(int n){return n<0?dim:n<=5?0xFF626B:n<=10?0xFF9946:n<=20?0xF3CF55:white;}
+}
 void nativeBatteries(vector<Reading>& result){
     const DEVPROPKEY level={{0x104ea319,0x6ee2,0x4701,{0xbd,0x47,0x8d,0xdb,0xf4,0x25,0xbb,0xe5}},2};
     receivers::scan(result);
@@ -248,8 +302,8 @@ vector<Reading> deviceData(Str path){
 }
 // Read only rate-limit fields from the tail of recent local Codex rollouts.
 // No authentication files, prompts, or external requests are used for this tile.
-vector<Reading> localQuota(){
-    vector<Reading> result;
+ai::Snapshot localQuota(){
+    ai::Snapshot result;
     try{
         Str base=expandPath(L"%CODEX_HOME%");
         if(base.empty()||base==L"%CODEX_HOME%")base=expandPath(L"%USERPROFILE%\\.codex");
@@ -281,16 +335,24 @@ vector<Reading> localQuota(){
                     auto msg=JObject::Parse(utf16(line)).GetNamedObject(L"payload");
                     if(msg.GetNamedString(L"type")!=L"token_count")continue;
                     auto limits=msg.GetNamedObject(L"rate_limits");
+                    auto limitId=msg.GetNamedObject(L"rate_limits").GetNamedString(L"limit_id",L"codex");
+                    if(limitId!=L"codex"&&!limitId.empty())continue;
                     for(auto key:{L"primary",L"secondary"})try{
                         auto data=limits.GetNamedObject(key);int pct=(int)lround(data.GetNamedNumber(L"used_percent"));
                         int mins=(int)data.GetNamedNumber(L"window_minutes",0);
                         if(pct<0||pct>100)continue;
                         auto reset=(long long)data.GetNamedNumber(L"resets_at",0);
-                        Str name=mins?to_wstring(mins/60)+L"h window":Str(key);
-                        if(reset>0&&reset<=time(nullptr))result.push_back({name,L"Expired"});
-                        else result.push_back({name,to_wstring(pct)+L"% used"});
+                        int i=mins>=10080?1:mins>0?0:int(!wcscmp(key,L"secondary"));
+                        result.left[i]=ai::remaining(pct,reset);result.reset[i]=reset;
                     }catch(...){}
-                    if(!result.empty())return result;
+                    if(result.left[0]>=0||result.left[1]>=0){
+                        result.source=L"Codex · ChatGPT plan";
+                        auto stamp=JObject::Parse(utf16(line)).GetNamedString(L"timestamp",L"");
+                        tm t{};if(swscanf_s(stamp.c_str(),L"%d-%d-%dT%d:%d:%d",&t.tm_year,&t.tm_mon,&t.tm_mday,&t.tm_hour,&t.tm_min,&t.tm_sec)==6){
+                            t.tm_year-=1900;t.tm_mon--;result.updated=_mkgmtime(&t);
+                        }
+                        return result;
+                    }
                 }catch(...){}
             }
         }
@@ -302,14 +364,17 @@ void localData(bool batteryRequest=false,bool quotaRequest=false){
     bool bat=batteryRequest||opt.visible(ui::Wireless),limits=quotaRequest||opt.visible(ui::Limits);
     if(test||dataBusy||(!bat&&!limits))return;
     dataBusy=true;
-    background([to=bar,bat,limits,path=opt.batteryTool]{
-        vector<Reading> a,b;
+    int source=studioPrefs::provider;
+    auto file=ai::sourceFile(source);
+    background([to=bar,bat,limits,path=opt.batteryTool,source,file]{
+        vector<Reading> a;ai::Snapshot b;
         if(bat)a=deviceData(path);
-        if(limits)b=localQuota();
+        if(limits)b=!file.empty()?ai::external(file):source==0?localQuota():ai::Snapshot{};
         post(to,[=]{
             dataBusy=false;
             if(bat&&path==opt.batteryTool){hardware=a;mergeBatteries();}
-            if(limits){quota=b;quotaSummary=b.empty()?L"Codex":b.front().value;}
+            if(limits&&source==studioPrefs::provider&&file==ai::sourceFile(source))ai::current=b;
+            else if(limits)localData(false,true);
             drawBar();drawPanel();
         });
     });

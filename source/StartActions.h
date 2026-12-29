@@ -90,6 +90,7 @@ void context(int x,int y){
     bool suggestion=k<int(picks.size());
     Suggestion s=suggestion?suggestions[picks[k]]:Suggestion{};
     Str path=suggestion?s.path:files[k-picks.size()].path;
+    if(suggestion&&s.kind==5){desk::openSuggestion(s.path);return;}
     bool web=suggestion&&s.kind!=2;
     vector<Str> choices={web?L"Open in browser":L"Show in Explorer",web?L"Copy link":L"Copy path"};
     if(suggestion)choices.push_back(L"Remove from suggestions");

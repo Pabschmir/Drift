@@ -1,21 +1,28 @@
 #pragma once
 namespace hub {
-struct Row {Str title,detail;function<void()> go,more;Str file;Art thumb;wchar_t symbol=0;int swatch=-1;};
+struct Row {Str title,detail;function<void()> go,more;Str file;Art thumb;wchar_t symbol=0;int swatch=-1;HWND window=nullptr;};
 vector<Row> rows;
 bool active=false,previewing=false;
 Art image;
-bool grid=false;
+bool grid=false,clipboardView=false,tiles=false;
+const vector<Str> categories{L"All",L"Pictures",L"Text",L"Files",L"Links",L"Kept"};
+int category=0;
+Str clipQuery;
+int listTop(){return clipboardView?122:82;}
+int clipWidth(){return width()>=590?width()*3/5:width();}
+map<int,HTHUMBNAIL> thumbs;
+void clearTiles(){for(auto [i,t]:thumbs)DwmUnregisterThumbnail(t);thumbs.clear();}
 int columns(){return width()>=630?3:2;}
-int limit(){if(grid)return max(1,(bodyHeight()-174)/44)*columns();return max(1,(bodyHeight()-148)/54);}
+int limit(){if(tiles)return max(1,(bodyHeight()-150)/132)*columns();if(grid)return max(1,(bodyHeight()-174)/44)*columns();return max(1,(bodyHeight()-listTop()-66)/54);}
 struct PreviewOrigin{
     vector<Row> entries;
     int index,offset;
-    bool wasActive,wasGrid;
+    bool wasActive,wasGrid,wasClipboard;
 };
 optional<PreviewOrigin> origin;
 void reset(){
     origin.reset();
-    grid=active=previewing=false;rows.clear();image.reset();
+    clearTiles();tiles=clipboardView=grid=active=previewing=false;rows.clear();image.reset();
 }
 void begin(){
     reset();active=true;cancelFiles();results.clear();picks.clear();answer.clear();destination.clear();
@@ -35,6 +42,9 @@ void saveStars(){
 void loadStars(){
     static bool loaded=false;if(test||loaded)return;loaded=true;
     wchar_t buf[2048]{};GetPrivateProfileStringW(L"Launcher",L"Stars",L"",buf,2048,settings.c_str());
+    wchar_t past[1024]{};GetPrivateProfileStringW(L"Launcher",L"RecentCommands",L"",past,1024,settings.c_str());
+    wistringstream history(past);Str entry;
+    while(getline(history,entry,L'|'))if(!entry.empty())used.push_back(entry);
     wistringstream input(buf);Str s;
     while(getline(input,s,L'|'))if(!s.empty())starred.push_back(s);
 }
@@ -48,25 +58,63 @@ void execute(int i,bool menu=false){
     }
     if(!test&&!grid&&!menu&&query.starts_with(L">")&&rows[i].go){
         auto command=lower(query.substr(0,query.find(L' ')));
-        erase(used,command);used.insert(used.begin(),command);if(used.size()>8)used.pop_back();
+        if(command.size()>1){
+            loadStars();erase(used,command);used.insert(used.begin(),command);if(used.size()>8)used.pop_back();
+            Str list;for(auto& item:used)list+=item+L"|";
+            WritePrivateProfileStringW(L"Launcher",L"RecentCommands",list.c_str(),settings.c_str());
+        }
     }
     auto f=menu?rows[i].more:rows[i].go;
     if(f&&!test)f();
 }
 void move(int delta){
     selected=clamp(selected+delta,0,max(0,int(rows.size())-1));keyboardFocus=true;over=-1;
-    scroll=grid?selected/limit()*limit():clamp(scroll,max(0,selected-limit()+1),selected);drawPanel();
+    scroll=(grid||tiles)?selected/limit()*limit():clamp(scroll,max(0,selected-limit()+1),selected);drawPanel();
 }
 int hitRow(int x,int y){
+    if(tiles){
+        if(y<82||x<16||x>=width()-16)return -1;
+        int col=(x-16)/((width()-32)/columns()),i=(y-82)/132*columns()+col;
+        return col<columns()&&i<limit()&&scroll+i<int(rows.size())?scroll+i:-1;
+    }
     if(grid){
         if(y<82||x<16||x>=width()-16)return -1;
         int cell=(width()-32)/columns(),col=(x-16)/cell,i=(y-82)/44*columns()+col;
         return col<columns()&&i<limit()&&scroll+i<int(rows.size())?scroll+i:-1;
     }
-    int i=(y-82)/54;
-    return x>=18&&x<width()-18&&y>=82&&i<limit()&&scroll+i<int(rows.size())?scroll+i:-1;
+    int i=(y-listTop())/54;
+    return x>=18&&x<(clipboardView?clipWidth():width())-18&&y>=listTop()&&i<limit()&&scroll+i<int(rows.size())?scroll+i:-1;
+}
+void paintTiles(Paint& p){
+    int cell=(width()-32)/columns();
+    for(auto it=thumbs.begin();it!=thumbs.end();){
+        if(it->first<scroll||it->first>=scroll+limit()){DwmUnregisterThumbnail(it->second);it=thumbs.erase(it);}
+        else ++it;
+    }
+    for(int i=scroll;i<int(rows.size())&&i<scroll+limit();i++){
+        auto& row=rows[i];int x=16+(i-scroll)%columns()*cell,y=82+(i-scroll)/columns()*132;
+        bool hot=i==over||i==selected;
+        p.box(x+2,y,cell-5,126,13,hot?accent:white,hot?.23f:.07f);
+        p.text(to_wstring(i+1),x+8,y+4,22,24,12,hot?accent:dim,true,true);
+        p.text(compact(row.title,max(8,(cell-63)/7)),x+32,y+4,cell-60,24,12,white,false,true);
+        if(row.window)p.glyph(0xe711,x+cell-19,y+16,11,dim);
+        p.glyph(row.window?0xe737:0xe71d,x+cell/2,y+68,25,dim);
+        p.text(row.detail,x+10,y+88,cell-20,22,11,dim,true);
+        if(!row.window||test)continue;
+        HTHUMBNAIL t=nullptr;
+        if(thumbs.contains(i))t=thumbs.at(i);
+        else if(SUCCEEDED(DwmRegisterThumbnail(pop,row.window,&t)))thumbs.emplace(i,t);
+        SIZE size{};if(!t||FAILED(DwmQueryThumbnailSourceSize(t,&size))||size.cx<=0||size.cy<=0)continue;
+        float scale=min((cell-20.f)/size.cx,87.f/size.cy);
+        float w=size.cx*scale,h=size.cy*scale,cx=x+cell*.5f,cy=header+y+75;
+        DWM_THUMBNAIL_PROPERTIES d{};d.dwFlags=DWM_TNP_VISIBLE|DWM_TNP_RECTDESTINATION;d.fVisible=TRUE;
+        d.rcDestination={px(cx-w/2),px(cy-h/2),px(cx+w/2),px(cy+h/2)};
+        DwmUpdateThumbnailProperties(t,&d);
+    }
+    p.text(L"Type to filter    ·    Tab to cycle    ·    Enter to switch",20,bodyHeight()-63,width()-40,21,12,dim,true);
 }
 void paint(Paint& p){
+    if(tiles){paintTiles(p);return;}
     int w=width();
     if(grid){
         int cell=(w-32)/columns();
@@ -83,8 +131,30 @@ void paint(Paint& p){
         p.glyph(0xe76c,w-32,y+16,13,scroll+limit()<int(rows.size())?white:dim);
         return;
     }
+    if(clipboardView){
+        int cell=(w-36)/int(categories.size());
+        for(int i=0;i<int(categories.size());i++){
+            p.box(18+cell*i,78,cell-3,32,11,i==category?accent:white,i==category?.20f:.055f);
+            p.text(categories[i],18+cell*i,78,cell-3,32,12,i==category?accent:white,true,true);
+        }
+        int j=over>=0?over:selected;
+        if(w!=clipWidth()&&j>=0&&j<int(rows.size())){
+            int x=clipWidth(),cw=w-x-18,ch=bodyHeight()-192;
+            p.box(x,122,cw,ch,15,white,.063f);
+            auto& r=rows[j];
+            if(r.thumb)paintThumbnail(p,r.thumb,x+cw/2,122+ch/2-16,min(cw-16,ch-48));
+            else{
+                p.glyph(r.symbol?r.symbol:0xE8C8,x+cw/2,159,23,accent);
+                int chars=max(12,(cw-30)/8);
+                for(int k=0;k<(ch-104)/21&&k*chars<int(r.title.size());k++)
+                    p.text(r.title.substr(k*chars,chars),x+14,185+k*21,cw-28,21,13);
+            }
+            p.text(L"Enter to copy",x,122+ch-36,cw,28,12,accent,true,true);
+        }
+        w=clipWidth();
+    }
     for(int i=scroll;i<int(rows.size())&&i<scroll+limit();++i){
-        int y=82+54*(i-scroll);auto& r=rows[i];
+        int y=listTop()+54*(i-scroll);auto& r=rows[i];
         bool hover=over==i||(keyboardFocus&&selected==i);
         if(hover)p.box(18,y,w-36,51,11,white,.09f);
         if(r.thumb)paintThumbnail(p,r.thumb,44,y+25,40);
@@ -98,7 +168,7 @@ void paint(Paint& p){
     if(image)paintThumbnail(p,image,w/2,145+(bodyHeight()-218)/2,min(w-50,bodyHeight()-218));
 }
 void beginPreview(){
-    origin.emplace(PreviewOrigin{std::move(rows),selected,scroll,active,grid});
+    origin.emplace(PreviewOrigin{std::move(rows),selected,scroll,active,grid,clipboardView});clipboardView=false;
     ++revision;looking=false;workers=0;
     if(!test)KillTimer(pop,88);
     rows.clear();image.reset();active=previewing=true;grid=false;
@@ -108,7 +178,7 @@ void endPreview(){
     if(!origin){filter();drawPanel();return;}
     ++revision;previewing=false;image.reset();
     rows=std::move(origin->entries);selected=origin->index;scroll=origin->offset;
-    active=origin->wasActive;grid=origin->wasGrid;origin.reset();
+    active=origin->wasActive;grid=origin->wasGrid;clipboardView=origin->wasClipboard;origin.reset();
     keyboardFocus=true;over=-1;
     for(auto& f:files)if(!f.preview)f.requested=false;
     if(!active)loadIcons();
@@ -149,8 +219,17 @@ void click(int x,int y){
         if(x>=width()-56&&scroll+limit()<int(rows.size()))move(scroll+limit()-selected);
         return;
     }
+    if(clipboardView&&y>=78&&y<110&&x>=18){
+        int c=(x-18)/((width()-36)/int(categories.size()));
+        if(c<int(categories.size()))set(L"~"+lower(categories[c])+L" "+clipQuery);return;
+    }
     int i=hitRow(x,y);if(i<0)return;
-    if(x>width()-66&&rows[i].more){execute(i,true);return;}
+    if(tiles){
+        int cell=(width()-32)/columns();
+        if((x-16)%cell>cell-34&&(y-82)%132<32&&rows[i].window)PostMessageW(rows[i].window,WM_CLOSE,0,0);
+        else execute(i);return;
+    }
+    if(x>(clipboardView?clipWidth():width())-66&&rows[i].more){execute(i,true);return;}
     auto path=rows[i].file;
     if(!path.empty()){
         POINT pt{};GetCursorPos(&pt);ScreenToClient(pop,&pt);
@@ -202,34 +281,46 @@ void emojis(Str arg){
     if(rows.empty())add(L"No matches",L"Try >emoji heart");
 }
 void clips(Str match){
+    clipboardView=true;category=0;
+    for(int i=0;i<int(categories.size());i++){
+        auto prefix=lower(categories[i]);
+        if(match==prefix||match.starts_with(prefix+L" ")){category=i;match.erase(0,prefix.size()+1);break;}
+    }
+    clipQuery=match;
     add(L"Clipboard history",L"Reading Windows history…");
     if(test)return;
-    background([match,id=revision.load(),to=bar]{
-        vector<tuple<Str,Clip,Art>> entries;
+    background([match,filterBy=category,id=revision.load(),to=bar]{
+        vector<tuple<Str,Clip,Art,int>> entries;
         try{
             auto result=transfer::Clipboard::GetHistoryItemsAsync().get();
             for(auto item:result.Items()){
                 if(revision.load()!=id)return;
-                auto view=item.Content();Str name;Art thumb;
+                auto view=item.Content();Str name;Art thumb;int type=2;
+                if(view.Contains(transfer::StandardDataFormats::StorageItems())){
+                    auto data=view.GetStorageItemsAsync().get();if(!data.Size())continue;
+                    name=data.GetAt(0).Name().c_str();type=3;if(data.Size()>1)name+=L" +"+to_wstring(data.Size()-1);
+                }else
                 if(view.Contains(transfer::StandardDataFormats::Text()))name=view.GetTextAsync().get().c_str();
-                else if(view.Contains(transfer::StandardDataFormats::Bitmap())){name=L"Image";thumb=clipImage(view);}
+                else if(view.Contains(transfer::StandardDataFormats::Bitmap())){name=L"Image";type=1;thumb=clipImage(view);}
                 else continue;
-                if(lower(name).find(match)!=Str::npos)entries.emplace_back(name,item,thumb);
+                auto folded=lower(name);if(type==2&&(folded.starts_with(L"https://")||folded.starts_with(L"http://")))type=4;
+                if((filterBy==0||filterBy==5||filterBy==type)&&folded.find(match)!=Str::npos)entries.emplace_back(name,item,thumb,type);
             }
         }catch(...){}
         post(to,[=]{
             if(!active||revision.load()!=id)return;
             rows.clear();
             favorites.clear();
-            for(auto& [name,item,thumb]:entries){
+            for(auto& [name,item,thumb,type]:entries){
                 Str key=item.Id().c_str();
                 if(GetPrivateProfileIntW(L"ClipFavorites",key.c_str(),0,settings.c_str()))favorites.push_back(key);
             }
-            for(bool pinned:{true,false})for(auto& [name,item,thumb]:entries){
+            for(bool pinned:{true,false})for(auto& [name,item,thumb,type]:entries){
                 Str key=item.Id().c_str();
+                if(filterBy==5&&!pinned)continue;
                 if((find(favorites.begin(),favorites.end(),key)!=favorites.end())!=pinned)continue;
                 auto copy=[item]{try{transfer::Clipboard::SetHistoryItemAsContent(item);hidePanel();}catch(...){utility::tell(L"Clipboard entry unavailable.");}};
-                add(name,pinned?L"★ Favorite  ·  Copy":L"Copy to clipboard",copy,[=]{
+                add(name,(pinned?L"★ Kept · ":L"")+categories[type]+L" · Copy",copy,[=]{
                     int c=choose({L"Copy",pinned?L"Remove favorite":L"Add favorite",thumb?L"Preview image":L"Copy as plain text",L"Delete from Windows history"},L"");
                     if(c==0)copy();
                     if(c==1){WritePrivateProfileStringW(L"ClipFavorites",key.c_str(),pinned?nullptr:L"1",settings.c_str());set(query);}
@@ -237,7 +328,7 @@ void clips(Str match){
                     if(c==2&&item.Content().Contains(transfer::StandardDataFormats::Text())){picker::copy(name);hidePanel();}
                     if(c==3){transfer::Clipboard::DeleteItemFromHistory(item);set(query);}
                 });
-                rows.back().thumb=thumb;
+                rows.back().thumb=thumb;rows.back().symbol=type==4?0xE71B:type==3?0xE8A5:0xE8C8;
             }
             add(L"Windows clipboard settings",L"Enable or manage clipboard history",[]{run(L"ms-settings:clipboard");});drawPanel();
         });
@@ -284,15 +375,29 @@ bool route(){
     Str q=lower(query);
     if(q==L">prefixes"){
         begin();grid=true;
-        for(auto [symbol,label]:vector<pair<Str,Str>>{{L">",L"Commands & widgets"},{L"?",L"Search the web"},{L"/",L"Find files & folders"},{L"=",L"Calculate or convert"},{L"@",L"Open windows"},{L"#",L"Hex to RGB & HSL"},{L":",L"Emoji & symbols"},{L"!",L"Windows settings"},{L"~",L"Clipboard history"},{L"https://",L"Open a website"}})
+        for(auto [symbol,label]:vector<pair<Str,Str>>{{L">",L"Terminal · > ipconfig"},{L"?",L"Search the web"},{L"/",L"Find files & folders"},{L"=",L"Calculate or convert"},{L"@",L"Apps & windows"},{L"#",L"System settings / hex"},{L":",L"Drift controls"},{L"!",L"Windows settings"},{L"~",L"Clipboard history"},{L"https://",L"Open a website"}})
             add(symbol,label,[symbol]{set(symbol);});
         return true;
     }
+    if(desk::routeCustom(query))return true;
+    if(q.front()==L'#'&&(q.size()!=7||q.find_first_not_of(L"0123456789abcdef",1)!=Str::npos))q[0]=L'!';
+    if(q.front()==L'!'||q.front()==L'@')q.erase(1,q.find_first_not_of(L' ',1)-1);
     if(q.front()==L'@'){
         begin();auto key=q.substr(1);
         for(auto& item:items)for(auto w:item.windows){
             wchar_t title[512]{};GetWindowTextW(w,title,512);
-            if(lower(item.name+L" "+title).find(key)!=Str::npos)add(*title?Str(title):item.name,item.name,[w]{hidePanel();if(IsWindow(w))focusDockWindow(w);});
+            if(desk::fuzzy(lower(item.name+L" "+title),key)){
+                add(*title?Str(title):item.name,item.name,[w]{hidePanel();if(IsWindow(w))focusDockWindow(w);});rows.back().window=w;
+            }
+        }
+        tiles=true;
+        auto order=[](HWND w){return find(::recentWindows.begin(),::recentWindows.end(),w);};
+        stable_sort(rows.begin(),rows.end(),[&](auto& a,auto& b){return order(a.window)<order(b.window);});
+        if(!key.empty())for(auto& a:apps)if(!a.folder&&a.item&&desk::fuzzy(a.folded,key)){
+            add(a.name,L"Application",[app=a]{hidePanel();SHELLEXECUTEINFOW info{sizeof(info)};
+                info.fMask=SEE_MASK_IDLIST;info.lpIDList=app.item.get();info.nShow=SW_SHOWNORMAL;
+                if(ShellExecuteExW(&info))recordLaunch(app);
+            });rows.back().thumb=a.image;
         }
         if(rows.empty())add(L"No matching windows",L"Try an app name or window title");
         return true;
@@ -329,7 +434,7 @@ bool route(){
             if(!active)begin();
             add(L">"+Str(entry.example),entry.description,[s=Str(entry.example)]{set(L">"+s);});
         }
-        for(Str s:{L"prefixes",L"profile",L"everything",L"qr",L"emoji",L"keepawake",L"lyrics",L"island",L"timer 10m",L"shutdown 30m",L"cancel",L"gamemode",L"note",L"notes",L"converter",L"calendar",L"player",L"weather",L"crosshair",L"xhair",L"screenshot",L"ocr",L"translate",L"power",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
+        for(Str s:{L"terminal",L"prefixes",L"profile",L"everything",L"qr",L"emoji",L"keepawake",L"lyrics",L"island",L"timer 10m",L"shutdown 30m",L"cancel",L"gamemode",L"note",L"notes",L"converter",L"calendar",L"player",L"weather",L"crosshair",L"xhair",L"screenshot",L"ocr",L"translate",L"power",L"clip",L"stash",L"recent",L"undo",L"wifi",L"bluetooth",L"audio",L"pin screenshot",L"uninstall",L"weather Tokyo",L"translate hello to Japanese",L"speedtest",L"kill discord",L"spotify 30%",L"10pm London"}){
             if(help?lower(s).find(q)==Str::npos:(!lower(s).starts_with(q)||q==lower(s)||q==L"translate"||q==L"weather"||q==L"note"))continue;
             if(!active)begin();
             add(help?L">"+s:s,L"Edit command",[s]{set(L">"+s);});

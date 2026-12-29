@@ -1,4 +1,4 @@
-enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE,COUNTDOWN,SPEEDVIEW,QRVIEW,LYRICVIEW,SHELFVIEW,FOCUSVIEW,GAMEVIEW,VISUALVIEW,DEVICEVIEW};
+enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE,COUNTDOWN,SPEEDVIEW,QRVIEW,LYRICVIEW,SHELFVIEW,FOCUSVIEW,GAMEVIEW,VISUALVIEW,DEVICEVIEW,AIUSAGE};
 PanelType panel=NONE;
 namespace studio {void startFocus(int);}
 namespace floating {void refreshTheme();void open(PanelType);void updatePlayer();bool hasPlayer();}
@@ -68,7 +68,7 @@ void hidePanel(bool switching){
     if(folderClosing){KillTimer(pop,95);folderClosing=false;}
     center::reset();motion::reset();folderMenu=-1;companion::opened=false;
     if(panel==PLAYER)mini::stop();
-    if(panel==START_APPS){launcher::resultsView::hide();KillTimer(pop,89);launcher::historyOpen=false;launcher::dragPin={};KillTimer(pop,91);launcher::origins.clear();launcher::motionStart=0;KillTimer(pop,87);launcher::hub::reset();launcher::cancelFiles();++launcher::generation;launcher::suggestions.clear();}
+    if(panel==START_APPS){desk::endInline();launcher::resultsView::hide();KillTimer(pop,89);launcher::historyOpen=false;launcher::dragPin={};KillTimer(pop,91);launcher::origins.clear();launcher::motionStart=0;KillTimer(pop,87);launcher::hub::reset();launcher::cancelFiles();++launcher::generation;launcher::suggestions.clear();}
     hideTip();hidePreview();KillTimer(pop,29);
     bool collapse=panel==TRAY&&!closing;
     noticeOpen=false;
@@ -258,10 +258,12 @@ void folder(Paint& p){
     }
 }
 #include "WeatherPanel.h"
+#include "AIUsage.h"
 #include "Floating.h"
 void paintPanel(Paint& p){
-    p.light=plusui::isLight(companion::opened)&&(panel==START_APPS||panel==PREFS||panel==CENTER||panel==CALENDAR||panel==MIX||panel==RETICLE||panel==FORECAST||panel==POWER_LIST);
+    p.light=plusui::isLight(companion::opened)&&(panel==START_APPS||panel==PREFS||panel==CENTER||panel==CALENDAR||panel==MIX||panel==RETICLE||panel==FORECAST||panel==AIUSAGE||panel==POWER_LIST);
     if(panel==RETICLE){crosshair::paint(p);return;}
+    if(panel==AIUSAGE){ai::paint(p,true);return;}
     if(panel==FORECAST){forecastPanel(p);return;}
     if(panel==PLAYER){mini::paint(p);return;}
     if(panel==PREFS){settingsUI(p);return;}
@@ -327,7 +329,7 @@ void position(int x,int y,int width,int height){
 void renderPanel(bool commit){
     if(panel==NONE)return;
     int width=panel==START_APPS?launcher::width():panel==PREFS?prefsWidth():popWidth;
-    int h=panel==PLAYER?mini::playerHeight(false):panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&!opt.holidays&&!sticky::hasDates())?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):65+78*max(1,((int)folderApps().size()+3)/4);
+    int h=panel==AIUSAGE?294:panel==PLAYER?mini::playerHeight(false):panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&!opt.holidays&&!sticky::hasDates())?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):65+78*max(1,((int)folderApps().size()+3)/4);
     if(h!=popHeight){
         popHeight=h;
         int x=screenW-px(popWidth+8),y=top+barHeightPx()+px(6);
@@ -345,7 +347,7 @@ void renderPanel(bool commit){
             auto anchor=byDock(dxp(slot(slotIndex)),px(width),px(h));x=anchor.x;y=anchor.y;
         }else{
             int id=panel==POWER_LIST?ui::PowerMenu:panel==PLAYER?ui::Music:panel==MIX?ui::Volume:panel==CALENDAR?ui::Clock:panel==ENERGY?ui::Power:
-                panel==WIFI_LIST?ui::WifiButton:panel==BT_LIST?ui::BluetoothButton:panel==RETICLE?ui::ToolReticle:panel==FORECAST?ui::Weather:panel==INBOX?ui::Bell:panel==TRAY?ui::Tray:ui::Controls;
+                panel==WIFI_LIST?ui::WifiButton:panel==BT_LIST?ui::BluetoothButton:panel==RETICLE?ui::ToolReticle:panel==AIUSAGE?ui::Limits:panel==FORECAST?ui::Weather:panel==INBOX?ui::Bell:panel==TRAY?ui::Tray:ui::Controls;
             for(auto& box:widgetBoxes)if(box.id==id){
                 auto anchor=byBar(bx(box.x+box.w/2),px(width),px(h));x=anchor.x;y=anchor.y;
             }
@@ -399,7 +401,13 @@ void showPanel(PanelType type,int widget){
     if(panel==MIX){deviceMessage.clear();enumeratePorts();scanAudio();SetTimer(pop,2,1250,nullptr);SetTimer(pop,30,33,nullptr);}
     renderPanel(false);
     fly.visual->SetOffsetX(0.f);
-    if(!motion::enabled){fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(static_cast<IDCompositionTransform*>(nullptr));}
+    int effect=studioPrefs::effect;
+    Ptr<IDCompositionEffectGroup> fade;
+    if(motion::enabled&&SUCCEEDED(comp->CreateEffectGroup(&fade))){
+        fade->SetOpacity(tween(effect==1?.3f:effect==4?0.f:.74f,1,.16f).Get());
+    }
+    fly.visual->SetEffect(fade.Get());
+    if(!motion::enabled||effect==4){fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(static_cast<IDCompositionTransform*>(nullptr));}
     else if(dockWidget>=0||panel==TOOLS){
         Ptr<IDCompositionScaleTransform> zoomIn;
         check(comp->CreateScaleTransform(&zoomIn));
@@ -409,7 +417,7 @@ void showPanel(PanelType type,int widget){
             pivot=clamp(float(base.left-bounds.left)+sprites[i].x1+dxp(shelfui::pivot(items[i])),0.f,float(px(popWidth)));
         if(dockSide()){pivot=opt.dockEdge==ABE_LEFT?0:px(popWidth);}
         zoomIn->SetCenterX(pivot);zoomIn->SetCenterY(dockSide()?px(popHeight/2):opt.dockEdge==ABE_TOP?0:float(px(popHeight)));
-        auto scale=settle(.88f);
+        auto scale=settle(effect==2?.72f:effect==3?.46f:.88f);
         zoomIn->SetScaleX(scale.Get());zoomIn->SetScaleY(scale.Get());
         fly.visual->SetTransform(zoomIn.Get());
         fly.visual->SetOffsetY(tween(float(px(opt.dockEdge==ABE_TOP?-9:9)),0,.18f).Get());
@@ -423,8 +431,8 @@ void showPanel(PanelType type,int widget){
         Ptr<IDCompositionScaleTransform> zoomIn;check(comp->CreateScaleTransform(&zoomIn));
         zoomIn->SetCenterX(panel==START_APPS?fly.width*.5f:(panel==PREFS?prefsWidth():popWidth)*.5f*scale);
         zoomIn->SetCenterY(panel==START_APPS?fly.height*.5f:edge==ABE_BOTTOM?float(fly.height):0.f);
-        auto grow=settle(switching?.99f:.956f);
-        zoomIn->SetScaleX(grow.Get());zoomIn->SetScaleY(grow.Get());fly.visual->SetTransform(zoomIn.Get());
+        auto grow=settle(effect==2?.8f:effect==3?.58f:switching?.99f:.956f);
+        zoomIn->SetScaleX(grow.Get());zoomIn->SetScaleY(effect==3?tween(.10f,1.f,.25f).Get():grow.Get());fly.visual->SetTransform(zoomIn.Get());
     }
     check(comp->Commit());
     ShowWindow(pop,SW_SHOW);SetForegroundWindow(pop);SetFocus(pop);
@@ -454,7 +462,7 @@ void click(Button what){
     if(what==CLIMATE){if(opt.location.empty())openPrefs(6);else showPanel(FORECAST);return;}
     if(what==PCSTATUS){openPrefs(7);return;}
     if(what==DEVICES){openPrefs(8);return;}
-    if(what==USAGE_BUTTON){openPrefs(9);return;}
+    if(what==USAGE_BUTTON){showPanel(AIUSAGE);localData(false,true);return;}
     if(what==CAPTUREINFO){openPrefs(1);return;}
     if(what==ZONES){showPanel(CALENDAR);return;}
     if(what==ARROW){if(islandActive()&&!companion::invoking)showPanel(TRAY);else toggleTray();return;}
@@ -480,6 +488,7 @@ void click(Button what){
 void panelClick(int x,int y){
     motion::touch(x,y);
     if(panel==RETICLE){crosshair::click(x,y);return;}
+    if(panel==AIUSAGE){if(y<52&&x>278)openPrefs(9);else if(y>=243&&x<170)localData(false,true);else if(y>=243){hidePanel();run(studioPrefs::urls[studioPrefs::provider]);}return;}
     if(panel==FORECAST){forecastClick(x,y);return;}
     if(panel==START_APPS){launcher::down(x,y-launcher::header);return;}
     if(panel==BT_LIST){blue::click(x,y);return;}

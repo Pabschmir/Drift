@@ -1,0 +1,64 @@
+<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-drift'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<style>/*XTERM*/
+*{box-sizing:border-box}body{color-scheme:dark;background:#191c21;color:#edf0f5;font:13px 'Segoe UI';margin:0;display:flex;height:100vh;flex-direction:column}
+header,footer{display:flex;gap:6px;align-items:center;padding:8px 10px;flex-wrap:wrap;background:#23262d}
+button,select{border:0;border-radius:8px;background:#343841;color:inherit;cursor:pointer;padding:6px 10px;font:inherit}
+button:hover{background:#484e59}button:disabled{opacity:.5}#term{flex:1;min-height:0;padding:10px}
+#label{margin-right:auto;color:#b5c0ce}#close{background:none}#expand,#save{background:#c4dbfc;color:#22354f}
+footer{font-size:12px;color:#aeb8c6}#editor{flex:1;min-height:0;display:flex;flex-direction:column;padding:14px;gap:12px}
+textarea{resize:none;flex:1;min-height:80px;border:none;border-radius:10px;background:#242831;font:14px/1.6 Consolas;color:inherit;padding:12px}
+[hidden]{display:none!important}code{color:#b8daf6}
+</style>
+<header><select id="shell" aria-label="Shell"><option>PowerShell</option><option>CMD</option><option>Linux · WSL</option></select><span id="label">Terminal</span><button id="preferred">Make default</button><button id="admin">Administrator…</button><button id="expand">Expand ↗</button><button id="close" title="Close">✕</button></header>
+<div id="term"></div>
+<div id="editor" hidden><strong>Aliases and workflows</strong>
+<div>One command per line. Run it with <code>:name</code>. Separate steps with <code> | </code>. Lines starting with a semicolon are examples.</div>
+<textarea id="rules" spellcheck="false" maxlength="32000" aria-label="Workflows"></textarea>
+<div>Steps include open, profile, output, bar, theme, show, hide, dnd, opacity and terminal. A terminal step must come last.</div>
+<button id="save">Save commands</button></div>
+<footer id="status">↑ ↓ History　 Tab Complete　 Ctrl+C Interrupt　 Esc Back</footer>
+<script nonce="drift">/*JS*/
+</script>
+<script nonce="drift">
+const $=id=>document.getElementById(id),bridge=chrome.webview,send=(op,data={})=>bridge.postMessage({op,...data})
+let term,expanded=false
+function resize(){
+ if(!term)return
+ const rect=$('term').getBoundingClientRect(),m=term._core._renderService.dimensions.css.cell
+ if(!m.width||!m.height)return
+ const cols=Math.max(15,Math.floor((rect.width-37)/m.width)),rows=Math.max(2,Math.floor((rect.height-20)/m.height))
+ if(term.cols!==cols||term.rows!==rows)term.resize(cols,rows)
+ send('resize',{cols,rows})
+}
+$('shell').onchange=()=>send('switch',{shell:$('shell').selectedIndex})
+$('preferred').onclick=()=>{send('default');$('preferred').hidden=true}
+$('admin').onclick=()=>send('admin')
+$('expand').onclick=()=>send('expand')
+$('close').onclick=()=>send('close')
+$('save').onclick=()=>send('save',{rules:$('rules').value})
+bridge.addEventListener('message',({data:d})=>{
+ if(d.bytes){term.write(Uint8Array.from(atob(d.bytes),c=>c.charCodeAt(0)));return}
+ if(d.info){$('status').textContent=d.info;return}
+ if(d.selected!==undefined){$('shell').selectedIndex=d.selected;term?.focus();return}
+ if(d.expanded){expanded=true;$('expand').hidden=true;resize();term?.focus();return}
+ if(d.rules!==undefined){
+ for(const id of ['shell','admin','expand','term','preferred'])$(id).hidden=true
+ $('editor').hidden=false;$('label').textContent='Drift commands';$('rules').value=d.rules;$('status').textContent='Saved locally · Ctrl+S to save';return
+ }
+ $('preferred').hidden=d.preferred
+ $('expand').hidden=!d.inline;$('shell').selectedIndex=d.shell
+ $('status').textContent='↑ ↓ History　 Tab Complete　 Ctrl+C Interrupt　 Esc Back'
+ if(!term){
+ term=new Terminal({cursorBlink:true,scrollback:3000,fontFamily:'Cascadia Mono,Consolas,monospace',fontSize:14,theme:{background:'#191c21',foreground:'#edf0f5',cursor:'#bdd9ff'}})
+ term.open($('term'));term.onData(value=>send('input',{value}))
+ new ResizeObserver(resize).observe($('term'))
+ }else term.reset()
+ term.focus();requestAnimationFrame(resize)
+})
+document.onkeydown=e=>{
+ if(e.key==='Escape'&&!expanded&&term&&!term.modes.applicationCursorKeysMode&&term.buffer.active.type!=='alternate'){e.preventDefault();send('close')}
+ if(!term&&e.ctrlKey&&e.key==='s'){e.preventDefault();$('save').click()}
+}
+send('ready')
+</script>

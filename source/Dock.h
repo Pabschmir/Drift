@@ -222,12 +222,14 @@ Ptr<IDCompositionAnimation> tween(float a,float b,float duration=dockTweenMs/100
     Ptr<IDCompositionAnimation> anim;check(comp->CreateAnimation(&anim));
     if(!motion::enabled){a=b;duration=.001f;}else duration=motion::scaledDuration(duration);
     float v=(b-a)/duration;
-    check(anim->AddCubic(0,a,3*v,-3*v/duration,v/(duration*duration)));
+    if(studioPrefs::effect==1)check(anim->AddCubic(0,a,0,3*v/duration,-2*v/(duration*duration)));
+    else check(anim->AddCubic(0,a,3*v,-3*v/duration,v/(duration*duration)));
     check(anim->End(duration,b));return anim;
 }
 // Two segments meet at zero velocity for a small, single overshoot.
 Ptr<IDCompositionAnimation> settle(float start){
     if(!motion::enabled)return tween(1,1);
+    if(studioPrefs::effect==1)return tween(start,1,.20f);
     Ptr<IDCompositionAnimation> animation;check(comp->CreateAnimation(&animation));
     float crest=1+(1-start)*.09f;
     float up=motion::scaledDuration(.145f),down=motion::scaledDuration(.075f);

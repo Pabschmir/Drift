@@ -11,7 +11,7 @@ namespace layout {
 using namespace std;
 enum Widget { Music, Weather, Monitor, Wireless, Limits, World, Privacy, Badges, Tray,
               Controls, Volume, Power, Clock, Bell, Foreground, Picker, PowerMenu, Desktops, ToolCpu, ToolRam, ToolMemory, ToolDisk, ToolTraffic, ToolGpu, ToolShot, ToolOcr, ToolNotes, ToolTranslate, ToolShazam, ToolAwake, ToolTopmost, ToolClip, ToolMicrophone, ToolConvert, ToolReticle, WifiButton, BluetoothButton, WidgetCount };
-constexpr const wchar_t* labels[]={L"Media player",L"Weather",L"PC monitor",L"Wireless battery",L"Codex usage",L"World clocks",L"Mic and camera",L"Unread apps",L"App tray",L"Control Center",L"Volume",L"Battery",L"Date and time",L"Notifications",L"Active window",L"Color picker",L"Power menu",L"Virtual desktops",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"Shazam",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair",L"Wi-Fi",L"Bluetooth"};
+constexpr const wchar_t* labels[]={L"Media player",L"Weather",L"PC monitor",L"Wireless battery",L"AI usage",L"World clocks",L"Mic and camera",L"Unread apps",L"App tray",L"Control Center",L"Volume",L"Battery",L"Date and time",L"Notifications",L"Active window",L"Color picker",L"Power menu",L"Virtual desktops",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"Shazam",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair",L"Wi-Fi",L"Bluetooth"};
 constexpr const wchar_t* sides[]={L"Off",L"Left",L"Center",L"Right"};
 struct Layout{
     array<int,WidgetCount> zone{3,0,0,0,0,0,3,3,3,3,3,3,3,3,1,0,3};
@@ -28,7 +28,7 @@ struct Layout{
     // then collapse optional ones. Always leave the menu reachable.
     struct Box{int id,x,w;};
     vector<Box> fit(int width,array<int,WidgetCount> sizes,bool prioritizeTray=false,int reserved=0)const{
-        constexpr int floor[]={90,58,78,54,54,60,22,23,29,32,32,56,65,32,56,32,32,50};
+        constexpr int floor[]={90,58,78,54,30,60,22,23,29,32,32,56,65,32,56,32,32,50};
         int budget=max(0,width-46-reserved),sum=0;
         for(int i=0;i<WidgetCount;i++){if(!zone[i])sizes[i]=0;sum+=sizes[i];}
         array<int,10> shrink{Foreground,Music,Tray,Monitor,World,Badges,Weather,Wireless,Limits,Clock};

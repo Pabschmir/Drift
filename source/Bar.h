@@ -155,7 +155,7 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
         case ui::Privacy:add(CAPTUREINFO,y,h,stats.mic?0xE720:0xE714);break;
         case ui::Monitor:add(PCSTATUS,y,h,0xE9D9);break;
         case ui::Weather:add(CLIMATE,y,h,0xE706);break;
-        case ui::Limits:add(USAGE_BUTTON,y,h,0xE756);break;
+        case ui::Limits:add(USAGE_BUTTON,y,h);ai::mark(p,15,y+h*.5f);break;
         case ui::Wireless:
             add(DEVICES,y,h);
             p.glyph(accessories.empty()?0xE702:deviceSymbol(accessories.front().name),15,y+9,13);
@@ -261,7 +261,7 @@ void renderBar(Paint& p,bool second){
         if(pendingAlert(a)&&none_of(badgeApps.begin(),badgeApps.end(),[&](auto& b){return b.app==a.app;}))badgeApps.push_back(a);
         if(badgeApps.size()>=4)break;
     }
-    array<int,ui::WidgetCount> sizes{track.title.empty()?0:268,116,142,64*clamp(int(accessories.size()),1,4),106,opt.clockCount*65,
+    array<int,ui::WidgetCount> sizes{track.title.empty()?0:268,116,142,64*clamp(int(accessories.size()),1,4),36,opt.clockCount*65,
         (stats.mic?24:0)+(stats.camera?24:0),int(badgeApps.size())*29,
         29+29*(int(pinned.size())+(trayExpanded?(opt.fullTray?trayTotal:min(7,trayTotal)):0)),34,34,battery.level<0?0:65,136,34,titleWidth(),34,34,clamp(39+int(desktops::name.size())*7,92,188)};
     for(int i=ui::ToolCpu;i<ui::WidgetCount;i++)
@@ -329,6 +329,7 @@ void renderBar(Paint& p,bool second){
             add(PCSTATUS,x,w);p.text(w>=135?pcStatus():L"CPU "+percentText(stats.cpu),x,0,w,30,12,white,true);break;
         case ui::Wireless:case ui::Limits:{
             bool dev=box.id==ui::Wireless;add(dev?DEVICES:USAGE_BUTTON,x,w);
+            if(!dev){ai::mark(p,x+w*.5f,15);break;}
             if(dev&&!accessories.empty()){
                 for(int i=0;i<min(int(accessories.size()),max(1,w/64));i++){
                     auto& a=accessories[i];int left=x+64*i;bool cached=a.value.ends_with(L"Last");
@@ -336,7 +337,7 @@ void renderBar(Paint& p,bool second){
                     p.text(a.value.starts_with(L"Unknown")?L"—":a.value.substr(0,a.value.find(L' ')),left+24,0,38,30,12,cached?dim:white);
                     if(cached)p.box(left+10,25,4,2,1,dim);
                 }
-            }else{p.glyph(dev?0xE702:0xE756,x+15,15,14*iconSize);p.text(dev?L"—":quotaSummary,x+27,0,w-28,30,12);}break;}
+            }else{p.glyph(dev?0xE702:0xE756,x+15,15,14*iconSize);p.text(L"—",x+27,0,w-28,30,12);}break;}
         case ui::World:
             add(ZONES,x,w);
             for(int i=0;i<min(opt.clockCount,max(1,w/65));i++){

@@ -174,15 +174,24 @@ void refreshSuggestions(){
         });
     });
 }
+map<Str,int> launchCounts;
+Str fileKey(const Str& path){return L"f"+to_wstring(hash<Str>{}(lower(path)));}
+void recordFile(const Str& path){
+    if(test)return;
+    auto key=fileKey(path);auto& count=launchCounts[key];count=min(9999,count+1);
+    WritePrivateProfileStringW(L"LaunchCounts",key.c_str(),to_wstring(count).c_str(),settings.c_str());
+}
 void revealPath(Str path){
     if(test)return;
     hidePanel();
     auto pidl=ILCreateFromPathW(path.c_str());
     if(!pidl){utility::tell(L"This item is no longer available.");return;}
     if(FAILED(SHOpenFolderAndSelectItems(pidl,0,nullptr,0)))utility::tell(L"Could not show this item in Explorer.");
+    else recordFile(path);
     CoTaskMemFree(pidl);
 }
 void useSuggestion(Suggestion s){
-    if(s.kind==2)revealPath(s.path);
+    if(s.kind==5)desk::openSuggestion(s.path);
+    else if(s.kind==2)revealPath(s.path);
     else if(!test&&!site(s.path).empty()){hidePanel();browserTab(s.path);}
 }

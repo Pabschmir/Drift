@@ -74,7 +74,10 @@ void chime(){
     field(24,24000);field(28,48000);field(32,2,2);field(34,16,2);field(40,samples*2);
     for(int i=0;i<samples;i++){
         float t=i/24000.f;
-        int v=int(160*alertVolume*min(1.f,i/90.f)*expf(-28*t)*sinf(2*3.14159f*880*t));
+        constexpr float pitch[]={880,550,1318,310,730,1570},decay[]={28,40,22,26,65,35};
+        int mode=studioPrefs::tone;
+        float phase=6.283185f*t*pitch[mode]*(mode==1?1-1.5f*t:mode==5?1+.65f*t:1);
+        int v=int(160*alertVolume*min(1.f,i/90.f)*expf(-decay[mode]*t)*sinf(phase));
         field(44+i*2,v,2);
     }
     play(reinterpret_cast<LPCWSTR>(sound),nullptr,0x0007); // ASYNC | NODEFAULT | MEMORY
