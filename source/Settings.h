@@ -100,6 +100,8 @@ void buildRows(){
         row(0,L"Quit Drift",L"Ctrl + Alt + Shift + D");
     }else if(page==0){
         row(560,L"Set up Drift",L"Open guide");
+        toggle(581,L"Block online lookups",health::blockLookups.load());
+        row(582,L"Drift health",health::guard.saving?L"Conserving":L"View usage");
         toggle(7,L"Launch at sign-in",atLogin);
         toggle(AutoGaming,L"Detect games automatically",plusui::autoGame);
         if(plusui::autoGame&&plusui::playingGame)row(0,L"Gaming mode",L"Game detected");
@@ -760,6 +762,18 @@ void settingsClick(int x,int y){
         return;
     }
     if(id==566){personal::songPopups=!personal::songPopups;personal::io(true);drawPanel();return;}
+    if(id==581){
+        if(health::safe){utility::tell(L"Lookups stay blocked in safe mode.");return;}
+        bool block=!health::blockLookups;
+        if(WritePrivateProfileStringW(L"Safety",L"BlockLookups",block?L"1":L"0",settings.c_str()))health::blockLookups=block;
+        else utility::tell(L"Could not save privacy setting.");
+        drawPanel();return;
+    }
+    if(id==582){
+        Str report=health::guard.saving?L"Conserving resources":L"Normal operation";
+        report+=L"\nCPU (one core): "+to_wstring(health::cpu)+L"%\nPrivate memory: "+to_wstring(health::mib)+L" MiB\nSession peak: "+to_wstring(health::peak)+L" MiB";
+        MessageBoxW(pop,report.c_str(),L"Drift health",MB_OK|MB_ICONINFORMATION);return;
+    }
     if(id==560){personal::begin();return;}
     if(id==561){
         int n=choose({L"Choose local icon folder…",L"Reload icon pack",L"Use system icons"},L"");

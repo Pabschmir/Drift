@@ -129,6 +129,7 @@ void startReplacement(){
     else{taskbarAttempts=0;KillTimer(bar,taskbarRetry);if(controlHint==L"Waiting for Windows taskbar")controlHint.clear();}
 }
 void swapShell(){
+    if(health::safe)return;
     if(test)return;
     wantTaskbar=!wantTaskbar;
     WritePrivateProfileStringW(L"Layout",L"ReplaceTaskbar",wantTaskbar?L"1":L"0",settings.c_str());

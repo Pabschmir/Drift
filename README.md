@@ -52,6 +52,8 @@ This hides Explorer taskbars on all connected displays. Turn replacement off or 
 
 ## On the main branch
 
+Open **Settings → General → Drift health** for CPU and private memory readings. Drift slows background scans under sustained load. General also includes **Block online lookups**. See [health, privacy and safe startup](Quick-guide.md#health-privacy-and-recovery) and the [changelog](CHANGELOG.md).
+
 The screenshots show the latest development build. It adds Satin and Smoked glass finishes, refines opacity and updates the Settings icons and spacing. The [published 0.9.14 installers](https://github.com/Pabschmir/Drift/releases/tag/v0.9.14) predate these changes.
 
 ![Focus timer and activity panels in Matte, Satin, Smoked glass, Frosted, Liquid glass and Clear](docs/images/materials.png)

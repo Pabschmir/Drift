@@ -2,6 +2,17 @@
 
 [Install or update](INSTALL.md) · [Screenshot gallery](docs/Gallery.md) · [Command list](#commands)
 
+## Health, privacy and recovery
+
+These controls are in the development build on main. The published 0.9.14 installers predate them.
+
+- **General → Drift health** shows a snapshot of CPU time relative to one logical processor, current private memory and the highest sampled private memory since launch. CPU can exceed 100% across multiple cores. Reopen the panel to refresh it.
+- Three consecutive samples at 35% CPU or 384 MiB private memory activate conservation. Drift samples about once per second. It reduces text and icon cache limits, slows idle device and tray scans, and under memory pressure releases file indexes idle for 30 seconds. Five consecutive samples below both 18% and 320 MiB restore normal behavior. These are soft thresholds. Drift does not terminate programs or impose a hard memory cap.
+- **General → Block online lookups** stops new built-in data requests for weather, holidays, Wikipedia, translations, exchange rates, lyrics, speed tests and updates. Existing requests can finish. Browser and WebView content, terminal commands and external applications can still connect. Turn the setting off to check for updates.
+- Review the command before sending it from the launcher to a shell. File actions ask before moving or renaming an item. Commands typed inside an open terminal run normally.
+- **Safe startup** — Quit Drift with Ctrl+Alt+Shift+D. From the portable folder run `.\Start-Drift.cmd --safe`. This uses `Drift.ini.safe.ini`, blocks online lookups and skips taskbar replacement, custom keybinds, icon packs and reopening floating widgets at startup. Quit and launch normally to switch back. Safe mode shares local files and notes.
+- **Recover preferences** — Normal startup copies an existing `Drift.ini` to `Drift.ini.bak` beside it when writable. Before another normal launch, quit Drift, preserve copies of both files and copy the backup over `Drift.ini`. This is a single startup snapshot. For a separate long-term copy use **Advanced → Back up layout**. Back up notes separately.
+
 ## Personalisation
 
 New installs open **Set up Drift**. On an existing desktop, run it from General. Choose a look, launcher layout and motion style. Use Left and Right to select, Enter to continue, Backspace to go back or Escape to skip. Changes apply when you finish.

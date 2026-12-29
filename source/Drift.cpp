@@ -91,6 +91,7 @@ int barWidth,screenW,screenH,top,bottom,zoom=150;
 bool test=false,barRegistered=false,placing=false,closing=false,inMenu=false,fullscreen=false,centerClock=false,lowDock=false;
 HWND bar,dock,pop;
 Str settings;
+#include "Health.h"
 void check(HRESULT h){if(FAILED(h))throw h;}
 Ptr<ID3D11Device> gpu;
 Ptr<ID2D1Device> d2;
@@ -191,7 +192,7 @@ struct Paint{
         if(str.empty()||w<=0||h<=0)return;
         using Key=tuple<float,bool,bool,bool,bool,Str>;
         static map<Key,Ptr<IDWriteTextFormat>> formats;
-        if(formats.size()>192)formats.clear();
+        if(formats.size()>=(health::guard.saving?96u:192u))formats.erase(formats.begin());
         auto& f=formats[{size,mid,bold,icon,right,style13::family}];
         if(!f){
             check(dw->CreateTextFormat(icon?L"Segoe Fluent Icons":style13::face(),icon?nullptr:style13::fonts(),bold?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"en-US",&f));
@@ -209,7 +210,7 @@ struct Paint{
             Ptr<IDWriteTextLayout> line;
             check(dw->CreateTextLayout(str.c_str(),UINT(str.size()),f.Get(),w,h,&line));
             // Evict one old entry instead of flushing the entire text cache at capacity.
-            if(layouts.size()>=512){
+            while(layouts.size()>=(health::guard.saving?192u:512u)){
                 layouts.erase(insertionOrder.front());insertionOrder.pop_front();
             }
             it=layouts.emplace(std::move(key),std::move(line)).first;

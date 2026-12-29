@@ -134,7 +134,8 @@ void loadLayout(Str fileOverride={}){
         auto data=std::filesystem::path(local)/L"Drift";CoTaskMemFree(local);
         std::filesystem::create_directories(data);settings=(data/L"Drift.ini").wstring();
     }
-    personal::fresh=!test&&!PathFileExistsW(settings.c_str());
+    if(fileOverride.empty())health::startup();
+    personal::fresh=!health::safe&&!test&&!PathFileExistsW(settings.c_str());
     auto opt=[](const wchar_t* key,int val){return GetPrivateProfileInt(L"Layout",key,val,settings.c_str());};
     zoom=clamp((int)opt(L"Zoom",150),100,170);centerClock=opt(L"CenteredClock",0);lowDock=opt(L"LowDock",0);autoDock=opt(L"Hide",1);notifyEnabled=opt(L"Notify",0);
     sideGesture=opt(L"DockSides",1);notifyPaused=opt(L"NotifyPaused",0);askedBefore=opt(L"Asked",0);

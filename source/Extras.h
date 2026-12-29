@@ -40,6 +40,7 @@ Str speedStatus=L"Cloudflare  ·  Uses 10 MB",rate=L"—";
 bool testing=false;
 atomic<int> progress=0;
 void speed(){
+    if(health::blockLookups){speedStatus=L"Online lookups blocked";return;}
     if(testing||(test&&!GetEnvironmentVariableW(L"DRIFT_CHECK_SPEED",nullptr,0)))return;
     testing=true;progress=0;rate=L"—";speedStatus=L"Connecting…";
     background([to=bar]{

@@ -40,6 +40,7 @@ void progress(Str message){
     post(bar,[message]{if(!closing&&busy){plusui::lastUpdate=message;if(panel==PREFS&&page==14)drawPanel();}});
 }
 string fetch(const Str& tag,const Str& file,size_t limit){
+    if(health::blockLookups)throw 1;
     InternetHandle session{WinHttpOpen(L"Drift Updater",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
     if(!session.h)throw 1;
     WinHttpSetTimeouts(session.h,8000,8000,15000,30000);

@@ -223,6 +223,7 @@ void fileMenu(Str path,bool suggestion){
     if(n==3){
         NameDialog d{file.filename().wstring(),true,L"Rename"};
         if(inputName(d)&&!d.text.empty()&&d.text.find_first_of(L"\\/:*?\"<>|")==Str::npos){
+            if(!health::confirm(L"Rename this item?\n"+path+L"\nNew name: "+d.text))return;
             if(!MoveFileW(path.c_str(),(file.parent_path()/d.text).c_str()))utility::tell(L"Could not rename this item.");
             else folder(file.parent_path().wstring());
         }
@@ -231,6 +232,7 @@ void fileMenu(Str path,bool suggestion){
         wchar_t to[MAX_PATH+2]{};BROWSEINFOW b{};b.hwndOwner=pop;b.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE;
         auto id=SHBrowseForFolderW(&b);if(!id)return;
         bool ok=SHGetPathFromIDListW(id,to);CoTaskMemFree(id);if(!ok)return;
+        if(n==4&&!health::confirm(L"Move this item?\n"+path+L"\nDestination: "+to))return;
         path.push_back(0);SHFILEOPSTRUCTW op{};op.hwnd=pop;op.wFunc=n==4?FO_MOVE:FO_COPY;op.pFrom=path.c_str();op.pTo=to;op.fFlags=FOF_ALLOWUNDO;
         if(!SHFileOperationW(&op)&&!op.fAnyOperationsAborted)folder(file.parent_path().wstring());
     }

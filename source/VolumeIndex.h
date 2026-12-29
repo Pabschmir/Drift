@@ -75,10 +75,10 @@ struct VolumeIndex {
 };
 auto& volumes=*new array<VolumeIndex,26>;
 atomic<ULONGLONG> refreshVersion{0};
-void expireVolumes(bool clearAll=false){
+void expireVolumes(bool clearAll=false,ULONGLONG idle=600000){
     for(auto& v:volumes){
         unique_lock lock(v.gate,try_to_lock);
-        if(lock&&v.touched&&(clearAll||GetTickCount64()-v.touched>600000))v.clear();
+        if(lock&&v.touched&&(clearAll||GetTickCount64()-v.touched>idle))v.clear();
     }
 }
 bool partial=false;

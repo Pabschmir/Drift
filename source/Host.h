@@ -783,6 +783,15 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(w==bar&&wp==102){KillTimer(bar,102);plusui::sampleGlass();return 0;}
         if(w==bar&&wp==103){KillTimer(bar,103);if(plusui::updates)plusui::checkUpdate(false);return 0;}
         if(w==bar&&wp==54)sticky::tick();
+        if(w==bar&&wp==59&&health::sample())background([]{launcher::expireVolumes(false,30000);});
+        if(w==bar&&health::guard.saving&&panel==NONE){
+            static ULONGLONG nextScan=0,nextSwitch=0;
+            if(wp==54||wp==57){
+                auto& next=wp==54?nextScan:nextSwitch;
+                auto now=GetTickCount64();if(now<next)return 0;
+                next=now+(wp==54?15000:6000);
+            }
+        }
         if(w==bar&&plusui::conserve()&&panel==NONE){
             if(wp==44||wp==54||wp==57||wp==45||wp==48||wp==105)return 0;
             if(wp==118){KillTimer(bar,118);return 0;}
@@ -945,6 +954,7 @@ int statusLine()try{
 #include "Check.h"
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     if(!wcsncmp(args,L"--guard ",8))return guardMain(wcstoul(args+8,nullptr,10));
+    health::safe=!wcscmp(args,L"--safe");
     test=!wcscmp(args,L"--test");
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     winrt::init_apartment(winrt::apartment_type::single_threaded);
@@ -954,7 +964,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         for(int i=0;i<4;i++)if(!recorder::prepare(i))return 3;
         return 0;
     }
-    if(!test&&!hasIdentity()&&lower(appPath()).find(L"\\registereddrift\\")==Str::npos){
+    if(!test&&!health::safe&&!hasIdentity()&&lower(appPath()).find(L"\\registereddrift\\")==Str::npos){
         bool installed=PathFileExistsW((fs::path(appPath()).parent_path()/L"AppxManifest.xml").c_str());
         const wchar_t* target=installed?L"shell:AppsFolder\\Drift.Desktop_sdwnykv89he3t!Drift":L"shell:AppsFolder\\Drift.DesktopPreview_sdwnykv89he3t!Drift";
         UINT32 count=0,length=0;
@@ -1004,13 +1014,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             islandEvents::enabled=GetPrivateProfileIntW(L"Experience",L"IslandEvents",1,settings.c_str())!=0;
             registerDrops();
             taskbarCreated=RegisterWindowMessage(L"TaskbarCreated");
+            if(health::safe){opt.winStart=false;notifyEnabled=false;notifyPaused=true;}
             if(!bindStartKey(opt.winStart)){opt.winStart=false;opt.profile(true);}
-            bindings::init();doubleClick::load();
+            if(!health::safe){bindings::init();doubleClick::load();}
             RegisterHotKey(bar,1,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,'D');
             ShowWindow(bar,SW_SHOWNOACTIVATE);ShowWindow(dock,SW_SHOWNOACTIVATE);
             clockTimer();watchBin();refreshBin();syncTrack();scanTray();connectNotices(hasIdentity()&&!askedBefore&&!notifyPaused);
-            if(!personal::pack.empty())packs::load(personal::pack);
-            loadTaskbarPreference();sticky::reopen();floating::restoreDesktop();
+            if(!health::safe){
+                if(!personal::pack.empty())packs::load(personal::pack);
+                loadTaskbarPreference();sticky::reopen();floating::restoreDesktop();
+            }
             SetTimer(bar,102,2500,nullptr);SetTimer(bar,103,18000,nullptr);SetTimer(bar,105,180,nullptr);
             plusui::snapHook=SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART,EVENT_SYSTEM_MOVESIZEEND,nullptr,plusui::dragWindow,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             reloadSchedule();syncHolidays();getWeather();if(opt.visible(ui::WifiButton)||opt.visible(ui::BluetoothButton))radios();localData();samplePC();

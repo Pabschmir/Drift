@@ -88,6 +88,7 @@ void profiles(bool importing){
 bool checking=false;
 void checkUpdate(bool manual){
     if(test||checking||updater::busy)return;
+    if(health::blockLookups){if(manual)utility::tell(L"Online lookups blocked in General.");return;}
     FILETIME ft{};GetSystemTimeAsFileTime(&ft);
     unsigned day=unsigned(((uint64_t(ft.dwHighDateTime)<<32)|ft.dwLowDateTime)/864000000000ULL);
     if(!manual&&GetPrivateProfileIntW(L"Updates",L"Day",0,settings.c_str())==day)return;

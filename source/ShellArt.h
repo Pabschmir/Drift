@@ -85,9 +85,10 @@ ID2D1Bitmap* iconBitmap(Paint& p,const Art& logo){
     if(!logo)return nullptr;
     struct Cached{weak_ptr<Pixels> owner;Ptr<ID2D1Bitmap> bitmap;};
     static map<const Pixels*,Cached> cache;
-    if(cache.size()>=192){
+    const size_t limit=health::guard.saving?96:192;
+    if(cache.size()>=limit&&!cache.contains(logo.get())){
         erase_if(cache,[](auto& entry){return entry.second.owner.expired();});
-        if(cache.size()>=192)cache.clear();
+        while(cache.size()>=limit)cache.erase(cache.begin());
     }
     auto& entry=cache[logo.get()];
     if(entry.owner.expired()){

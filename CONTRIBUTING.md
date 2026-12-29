@@ -15,13 +15,25 @@ Use arm64 on an ARM64 PC. The build runs native checks automatically on the host
 
 ## Refresh the screenshots
 
-Run the x64 test above from the repository root. Check the exit code and read check.txt for skipped hardware checks. Inspect the generated Drift-*.png previews for clipping and personal data. Copy each approved capture to docs/images without the Drift- prefix. For example, Drift-materials.png becomes docs/images/materials.png. Keep drift.png as the app logo.
+Run `./tools/Refresh-Screenshots.ps1` after building x64, or specify `-Arch arm64` on ARM64. It runs the test in a new build folder, checks all 13 PNGs and updates the gallery images. For a manual refresh, run the x64 test above from the repository root. Check the exit code and read check.txt for skipped hardware checks. Inspect the generated Drift-*.png previews for clipping and personal data. Copy each approved capture to docs/images without the Drift- prefix. For example, Drift-materials.png becomes docs/images/materials.png. Keep drift.png as the app logo.
 
 Update the [gallery](docs/Gallery.md) and [quick guide](Quick-guide.md) when controls change. Label features that are newer than the downloadable release. Keep local logs, installer binaries, settings and signing keys out of commits.
 
 ## Widget dependencies
 
 The offline QR tools use [quirc](https://github.com/dlbeer/quirc/tree/92ebeb5430247769c13c7836e6855fd75b75c850) and [Nayuki QR Code generator](https://github.com/nayuki/QR-Code-generator/tree/9a217d443937f60cc56c1458c39a211d7f2d3af5). The emoji picker uses English annotations from [Unicode CLDR 47](https://github.com/unicode-org/cldr/blob/release-47/common/annotations/en.xml). Licenses are bundled in the Windows resources. The hidden test checks QR encoding and decoding, lyrics timestamps and key launcher commands. Set DRIFT_CHECK_SPEED to 1 to opt into a 10 MB Cloudflare speed check during testing.
+
+## Investigate resource spikes
+
+With Drift open, run `./tools/Measure-Drift.ps1 -Seconds 600 -Interval 2`. Add `-ProcessId 1234` to select one Drift process. The CSV in build/health records elapsed time, CPU as a percentage of one logical processor, private memory, handles and threads. No window titles or command text are logged.
+
+For a repeatable check, let Drift settle, open and close the same panels repeatedly, then leave it idle. Compare several cycles on the same build. A higher peak alone does not prove a leak. Look for continuing growth after each idle period. Use an interval of one second to capture shorter spikes.
+
+## Release checks
+
+Run `./tools/Set-Version.ps1` to verify the current version across the build, source and installer. Preview a future change with `./tools/Set-Version.ps1 -Version 0.9.15 -WhatIf`. Omit `-WhatIf` to apply it, then rebuild. Update release links only once the assets exist.
+
+The native checks exercise the resource guard with simulated load. For the optional routing check, set `DRIFT_CHECK_ROUTE=1` in the test environment. It needs two outputs and no existing route for the test app. It temporarily changes the test app route and verifies restoration. Review check.txt for skipped hardware tests.
 
 ## Package both architectures
 

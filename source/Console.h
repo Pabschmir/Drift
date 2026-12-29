@@ -191,6 +191,7 @@ void endInline(){
 }
 void consolePage(bool edit,Str command,Str cwd){
     if(test)return;
+    if(!edit&&!command.empty()&&!health::confirm(L"Run this command in "+studioPrefs::shells[studioPrefs::shell]+L"?\n\n"+command))return;
     if(sticky::windows.contains(-2)){
         auto old=sticky::windows.at(-2);
         bool prior=exchange(inMenu,true);

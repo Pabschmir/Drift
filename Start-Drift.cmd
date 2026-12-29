@@ -18,6 +18,7 @@ if not defined buildOnly if exist "%exe%" goto launch
 if not defined buildOnly goto extract
 if not exist "source\Drift.cpp" goto extract
 set "cache=Drift-build"
+set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules;%PSModulePath%"
 set "ps=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 set "curl=%SystemRoot%\System32\curl.exe"
 set "tar=%SystemRoot%\System32\tar.exe"
@@ -117,7 +118,11 @@ echo Ready: %exe%
 if defined buildOnly goto success
 :launch
 set "stage=starting Drift"
-start "" "%CD%\%exe%"
+if /i "%~1"=="--safe" (
+    start "" "%CD%\%exe%" --safe
+) else (
+    start "" "%CD%\%exe%"
+)
 if errorlevel 1 goto failed
 :success
 popd
