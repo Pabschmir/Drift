@@ -3,7 +3,7 @@
 void contactSheet(bool widgets=false,bool settingsPreview=false,int samplePage=1){
     Ptr<ID2D1DeviceContext> dc;check(d2->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&dc));
     Ptr<ID2D1Bitmap1> surface,readback;
-    UINT w=samplePage==22?1100:samplePage==21?1100:samplePage==20?656:samplePage==18?1104:samplePage==17?1136:samplePage==16?1104:settingsPreview?840:widgets?2330:1120,h=samplePage==23?498:samplePage==22?620:samplePage==21?740:samplePage==20?216:samplePage==18?829:samplePage==17?347:samplePage==16?594:settingsPreview?884:widgets?1610:656;
+    UINT w=samplePage==22?1100:samplePage==21?1100:samplePage==20?656:samplePage==18?1104:samplePage==17?1136:samplePage==16?1104:settingsPreview?840:widgets?2330:1120,h=samplePage==23?996:samplePage==22?620:samplePage==21?740:samplePage==20?216:samplePage==18?829:samplePage==17?347:samplePage==16?594:settingsPreview?884:widgets?1610:656;
     auto format=D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
     auto desc=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,format);
     check(dc->CreateBitmap(D2D1::SizeU(w,h),nullptr,0,&desc,&surface));
@@ -65,12 +65,12 @@ void contactSheet(bool widgets=false,bool settingsPreview=false,int samplePage=1
             }
         }
         p.area=personal::Panels;p.light=false;
-        int i=0;for(int finish:{personal::Matte,personal::Frost,personal::Liquid}){
-            personal::material[p.area]=finish;float left=24+i*362;
-            at(left,98);
+        int i=0;for(int finish:{personal::Matte,personal::Satin,personal::Smoked,personal::Frost,personal::Liquid,personal::Clear}){
+            personal::material[p.area]=finish;float left=24+(i%3)*362,top=(i/3)*498;
+            at(left,top+98);
             p.text(personal::names[finish],0,-54,342,40,19,white,true,true);
             int offset=0;studio::paint(p,FOCUSVIEW,offset);
-            at(left,394);
+            at(left,top+394);
             p.glass(1,1,342,62,20,.93f);
             p.glyph(0xE916,34,32,21,accent);p.text(L"Focus session",62,8,190,24,14,white,false,true);
             p.text(L"18 min left",62,29,175,23,12,dim);p.box(231,28,89,5,2,white,.16f);p.box(231,28,28,5,2,accent);

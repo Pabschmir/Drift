@@ -1,10 +1,20 @@
 # Drift 0.9.14 quick guide
 
+[Install or update](INSTALL.md) · [Screenshot gallery](docs/Gallery.md) · [Command list](#commands)
+
 ## Personalisation
 
 New installs open **Set up Drift**. On an existing desktop, run it from General. Choose a look, launcher layout and motion style. Use Left and Right to select, Enter to continue, Backspace to go back or Escape to skip. Changes apply when you finish.
 
 In **Settings → Appearance** you can mix finishes. Try a matte bar with a Liquid glass dock and frosted launcher. Each of the six material menus can follow the theme or use its own finish. Select **Follow theme** to clear an override. Backdrop blur depends on the Windows compositor. Floating widgets use a tinted surface. Quick Notes, Translate and terminal editors retain their own backgrounds.
+
+### Comparing finishes on main
+
+For a bar that hides the desktop behind it, choose **Matte** or **Satin**. Satin adds a soft highlight. Try **Smoked glass** for a darker tint, **Frosted** for a lighter tint or **Clear** to see more of the desktop. **Liquid glass** adds a brighter edge. Satin and Smoked glass are newer than the 0.9.14 download.
+
+![Focus timer across six finishes](docs/images/materials.png)
+
+### Icons, wallpaper and motion
 
 - **Icon pack** reads up to 256 local PNG or ICO files (4 MB each). Use executable stems such as `explorer.png` or app names such as `Visual Studio Code.png`. You can include both names when a shortcut differs from the running app. Choose Reload after editing files. Missing icons fall back to Windows. System icons restores the original set.
 - **Wallpaper colours** samples a small copy of your main display's wallpaper locally when enabled and when Windows reports a wallpaper change. Use Wallpaper intensity to blend the colour into your accent and surface tints.

@@ -16,7 +16,7 @@ struct SettingsOffset{
 int page=0,pageScroll=0,settingsHover=-1;
 int settingsRoom();
 int prefsHeight(){return prefsH?prefsH:clamp(settingsRoom(),380,852);}
-constexpr int rowTop=92, rowPitch=58, rowHeight=51;
+constexpr int rowTop=92, rowPitch=54, rowHeight=50;
 int pageRows(){return max(1,(prefsHeight()-rowTop-33)/rowPitch);}
 int settingsRowAt(int x,int y){
     if(x<201||x>=636+prefsExtra()||y<rowTop)return -1;
@@ -27,7 +27,7 @@ int settingsRowAt(int x,int y){
 }
 const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"AI usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates",L"Appearance",L"Keybinds",L"Advanced"};
 const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Use Windows time zones and a local or synced .ics file.",L"Start playing something to see the app here.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Account limits · Codex or a linked local usage feed.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.9.14   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it.",L"Diagnostics, performance and recovery for this PC."};
-constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895,0xE790,0xE765,0xE90F};
+constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895,0xE790,0xE765,0xE9F5};
 constexpr int navOrder[]={0,5,8,14,17,15,1,2,10,13,11,16,12,4,3,6,7,9};
 struct NavGroup{int first;const wchar_t* label;};
 constexpr NavGroup groupsNav[]={{0,L"SYSTEM"},{5,L"DESKTOP & STYLE"},
@@ -352,7 +352,7 @@ void settingsRows(){
     pageScroll=clamp(pageScroll,0,max(0,(int)rows.size()-pageRows()));
 }
 // Keep all sections reachable on short displays, even without a scrollable sidebar.
-int groupSpace(){return prefsHeight()>=620?30:prefsHeight()>=505?21:0;}
+int groupSpace(){return prefsHeight()>=620?27:prefsHeight()>=505?20:0;}
 int tabStep(){return min(38,(prefsHeight()-88-int(size(groupsNav))*groupSpace())/pageCount);}
 int navTop(int i){
     int y=80+i*tabStep();
@@ -514,6 +514,29 @@ UINT categoryInk(bool light,int id){
     constexpr UINT hues[]={0x88baff,0x77d8da,0xc1a4ff,0x8de5ba,0xfba4c2,0xffbe80,0xffd174,0xa2c5ff,0x66d8c5,0xc5b0ff,0x9daff6,0x81c8fa,0x95deb4,0xedac86,0x86c6ff,0xe9a2ec,0xb7bbfb};
     return appearance::colorful?appearance::legible(hues[id%size(hues)],light):dim;
 }
+// Stable page IDs keep colour identity when the navigation order changes.
+void categoryTile(Paint& p,int id,float cx,float cy,float side){
+    constexpr UINT tones[]={
+        0x677386,0x007ec4,0x6850da,0x099567,0xe32f69,0xe23c42,
+        0xe47a08,0x00958c,0x087bf0,0x8c46e1,0x4963cc,0x1676d8,
+        0x0c9970,0xe46825,0x2473ef,0xd73c98,0x565ac4,0x566377};
+    static_assert(size(tones)==size(pages));
+    float font=min(14.f,side*.68f);
+    if(!style13::filled){p.glyph(pageIcon[id],cx,cy,font,categoryInk(p.light,id));return;}
+    UINT tone=appearance::colorful?tones[id]:0x606772;
+    UINT start=appearance::blend(tone,0xffffff,22);
+    UINT end=appearance::blend(tone,0x000000,14);
+    if(appearance::colorful&&id==15){start=0xff9143;end=0x8552ff;}
+    float r=side*.5f;
+    D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(start)},{.56f,D2D1::ColorF(tone)},{1,D2D1::ColorF(end)}};
+    Ptr<ID2D1GradientStopCollection> colors;Ptr<ID2D1LinearGradientBrush> fill;
+    auto shape=D2D1::RoundedRect({cx-r,cy-r,cx+r,cy+r},side*.265f,side*.265f);
+    if(SUCCEEDED(p.dc->CreateGradientStopCollection(stops,3,&colors))&&
+       SUCCEEDED(p.dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({cx-r*.56f,cy-r},{cx+r*.56f,cy+r}),colors.Get(),&fill)))
+        p.dc->FillRoundedRectangle(shape,fill.Get());
+    else p.box(cx-r,cy-r,side,side,side*.265f,tone);
+    p.glyph(pageIcon[id],cx,cy,font,0xffffff);
+}
 #include "Welcome.h"
 void settingsUI(Paint& p){
     if(personal::wizard>=0){personal::welcome(p);return;}
@@ -535,24 +558,15 @@ void settingsUI(Paint& p){
     if(finding)p.glyph(0xE711,156,61,10,dim);
     if(prefFocus)p.box(21,75,139,1,1,accent,.8f);
     if(groupSpace())for(auto group:groupsNav)
-        p.text(group.label,20,navTop(group.first)-23,151,22,10.5f,dim,false,true);
+        p.text(group.label,20,navTop(group.first)-groupSpace()+1,149,groupSpace()-1,10.f,dim,false,true);
     int hovered=motion::pointer.x>=10&&motion::pointer.x<171?navAt(motion::pointer.y):-1;
     for(int i=0;i<pageCount;i++){
         int id=navOrder[i],y=navTop(i);bool selected=id==page&&!finding;
-        if(!selected&&hovered==id)
-            p.box(10,y,161,step-2,8,white,.055f);
-        if(selected){
-            p.box(10,y,161,step-2,10,accent,.195f);
-            p.box(10,y,161,step-2,10,white,.09f,true);
-
-        }
-        auto hue=categoryInk(p.light,id);
-        if(style13::filled){
-            p.box(18,y+step/2-12,22,22,7,hue,.93f);
-            p.box(19,y+step/2-11,20,9,6,0xffffff,.16f);
-        }
-        p.glyph(pageIcon[id],29,y+step/2-1,14,style13::filled?(appearance::luma(hue)>145?0x11171f:0xfafcff):hue);
-        p.text(pages[id],45,y,125,step-2,13,selected?white:dim,false,selected);
+        float cy=y+(step-2)*.5f;
+        if(selected||hovered==id)
+            p.box(12,y,158,step-2,8,white,selected?.145f:.062f);
+        categoryTile(p,id,30,cy,min(21.f,float(step-5)));
+        p.text(pages[id],50,y,119,step-2,13,white,false,selected);
     }
     p.text(finding?L"Search results":pages[page],204,15,385,38,22,white,false,true);p.glyph(0xE711,prefsWidth()-30,31,14);
     if(page==15&&!finding){
@@ -569,15 +583,15 @@ void settingsUI(Paint& p){
         int at=pageScroll+i, y=rowTop+rowPitch*i;
         const auto& r=rows[at];
         bool marked=finding?at==prefSelection:at==highlightRow;
-        p.box(201,y,435+prefsExtra(),rowHeight,13,white,rowGlow[i].display(marked?.145f:settingsHover==i&&r.id?.112f:.061f,false,170));
+        p.box(201,y,435+prefsExtra(),rowHeight,9,white,rowGlow[i].display(marked?.145f:settingsHover==i&&r.id?.112f:.048f,false,170));
         y+=(rowHeight-41)/2;
         if(marked)p.box(201,y+13,3,15,1.5,accent);
         auto slider=sliderFor(r.id);
         auto rowColor=categoryInk(p.light,finding?matches[at].target:page);
-        if(style13::filled)p.box(209,y+8,24,24,7,rowColor,.2f);
-        p.glyph(finding?pageIcon[matches[at].target]:settingSymbol(r.id),221,y+20,15,rowColor);
+        if(style13::filled)p.box(211,y+9,22,22,6,rowColor,.14f);
+        p.glyph(finding?pageIcon[matches[at].target]:settingSymbol(r.id),222,y+20,14,rowColor);
         int labelWidth=r.id==AccentChoice?127:r.toggle?334:isBarWidget(r.id)?152:slider.field?160:finding?224:184;
-        labelWidth=(r.id==IslandMode?88:labelWidth)+prefsExtra();
+        labelWidth=(r.id==IslandMode?88:labelWidth)+prefsExtra()-4;
         Str label=r.title;
         if(launcher::textWidth(label,14)>labelWidth-4){
             int count=int(label.size());
@@ -585,9 +599,9 @@ void settingsUI(Paint& p){
         }
         if(finding){
             auto i=lower(label).find(lower(prefQuery));
-            if(i!=Str::npos)p.box(238+launcher::textWidth(label.substr(0,i),14),y+10,launcher::textWidth(label.substr(i,prefQuery.size()),14)+3,21,4,accent,.2f);
+            if(i!=Str::npos)p.box(242+launcher::textWidth(label.substr(0,i),14),y+10,launcher::textWidth(label.substr(i,prefQuery.size()),14)+3,21,4,accent,.2f);
         }
-        p.text(label,239,y,labelWidth,41,14,white,false,true);
+        p.text(label,243,y,labelWidth,41,14,white,false,marked);
         SettingsOffset alignControls(p,prefsExtra());
         if(r.id==appearance::Background||r.id==appearance::TextColor||r.id==appearance::IconColor)
             wheel::swatch(p,446,y+20,9,r.id==appearance::Background?appearance::base:r.id==appearance::TextColor?appearance::foreground:appearance::icons);

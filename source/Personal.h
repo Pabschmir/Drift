@@ -1,8 +1,8 @@
 #pragma once
 namespace personal {
 enum Area {Bar,Dock,Launcher,Panels,Settings,Widgets,Count};
-enum Finish {Default,Frost,Clear,Matte,Solid,Liquid};
-const vector<Str> names{L"Follow theme",L"Frosted",L"Transparent",L"Matte",L"Solid",L"Liquid glass"};
+enum Finish {Default,Frost,Clear,Matte,Solid,Liquid,Satin,Smoked};
+const vector<Str> names{L"Follow theme",L"Frosted",L"Clear",L"Matte",L"Solid",L"Liquid glass",L"Satin",L"Smoked glass"};
 constexpr PCWSTR areas[]={L"Bar",L"Dock",L"Launcher",L"Panels",L"Settings",L"Widgets"};
 int material[Count]{},intensity=42,spring=20;
 bool wallpaper=false,morph=true,fresh=false,songPopups=false;
@@ -21,7 +21,7 @@ void io(bool save){
         else n=clamp(int(GetPrivateProfileIntW(L"Personalisation",name,n,settings.c_str())),0,limit);
         return n;
     };
-    for(int i=0;i<Count;i++)material[i]=value(areas[i],material[i],Liquid);
+    for(int i=0;i<Count;i++)material[i]=value(areas[i],material[i],Smoked);
     intensity=value(L"Intensity",intensity,100);spring=value(L"Spring",spring,100);
     songPopups=value(L"SongPopups",songPopups,1);
     wallpaper=value(L"Wallpaper",wallpaper,1);morph=value(L"Morph",morph,1);

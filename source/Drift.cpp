@@ -139,23 +139,37 @@ struct Paint{
         bool liquid=finish==personal::Liquid;
         if(opacity<=0)return;
         UINT base=personal::tint(a::surface(light));
+        // Opaque finishes have no desktop contribution, including at low coverage.
         if(finish==personal::Solid||finish==personal::Matte){
-            if(finish==personal::Matte)base=a::blend(base,light?0xf4f4f5:0x090a0c,62);
-            box(x,y,w,h,r,base,finish==personal::Solid?1.f:.99f);
-            if(r&&finish==personal::Matte)box(x,y,w,h,r,0xffffff,a::edge*.005f,true);
+            if(finish==personal::Matte)base=light?0xf4f4f4:0x040404;
+            box(x,y,w,h,r,base);
             return;
         }
-        if(finish==personal::Clear)opacity*=.36f;
-        else if(finish==personal::Frost)opacity*=.86f;
-        else if(liquid){
+        if(finish==personal::Clear){
+            box(x,y,w,h,r,base,.36f*opacity*surfaceOpacity);
+            return;
+        }
+        if(finish==personal::Smoked||finish==personal::Frost){
+            bool smoke=finish==personal::Smoked;
+            UINT tint=smoke?(light?0xe3e2df:0x100f0e):(light?0xf7f9fc:0x353940);
+            float density=clamp(opacity*a::coverage*.01f,.32f,1.f);
+            box(x,y,w,h,r,a::blend(base,tint,86),surfaceOpacity*density*(smoke?.91f:.75f));
+            if(r&&a::edge)box(x,y,w,h,r,0xffffff,a::edge*.006f*surfaceOpacity,true);
+            return;
+        }
+        bool satin=finish==personal::Satin;
+        if(satin){
+            base=a::blend(base,light?0xe6e6e6:0x18191b,80);
+            opacity=1.f;
+        }else if(liquid){
             bool small=area==personal::Dock||area==personal::Bar;
-            opacity=clamp(opacity*a::coverage*.009f,small?.32f:.60f,small?.62f:.76f);
-            base=a::blend(base,light?0xe9eff6:0x10151e,26);
+            opacity=clamp(opacity*a::coverage*.007f,small?.24f:.36f,small?.50f:.61f);
+            base=a::blend(base,light?0xf3f6fa:0x07131c,68);
         }else opacity*=a::coverage*.01f;
-        opacity*=surfaceOpacity;
-        if(r&&a::shadow)box(x,y+1,w,h,r,0,a::shadow*.003f*opacity);
+        if(!satin)opacity*=surfaceOpacity;
+        if(!satin&&r&&a::shadow)box(x,y+1,w,h,r,0,a::shadow*.003f*opacity);
         D2D1_GRADIENT_STOP stops[]={
-            {0,D2D1::ColorF(a::blend(base,0xffffff,liquid?13:light?22:9),opacity)},
+            {0,D2D1::ColorF(a::blend(base,0xffffff,satin?4:liquid?8:light?22:9),opacity)},
             {liquid?.32f:.54f,D2D1::ColorF(base,opacity)},
             {1,D2D1::ColorF(a::blend(base,0,light?6:14),opacity)}};
         Ptr<ID2D1GradientStopCollection> colors;Ptr<ID2D1LinearGradientBrush> fade;
@@ -164,14 +178,14 @@ struct Paint{
         auto shape=D2D1::RoundedRect({x,y,x+w,y+h},r,r);
         dc->FillRoundedRectangle(shape,fade.Get());
         if(liquid&&a::edge){
-            float a1=min(1.f,a::edge*.039f);
+            float a1=min(1.f,a::edge*.031f);
             D2D1_GRADIENT_STOP rim[]={{0,D2D1::ColorF(0xffffff,a1)},{.33f,D2D1::ColorF(0xffffff,a1*.27f)},
                 {.72f,D2D1::ColorF(0xb4d2ea,a1*.13f)},{1,D2D1::ColorF(0xffffff,a1*.65f)}};
             Ptr<ID2D1GradientStopCollection> edges;Ptr<ID2D1LinearGradientBrush> line;
             check(dc->CreateGradientStopCollection(rim,4,&edges));
             check(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({x,y},{x+w*.65f,y+h}),edges.Get(),&line));
             dc->DrawRoundedRectangle(shape,line.Get(),1.f);
-        }else if(r>0)box(x,y,w,h,r,0xffffff,a::edge*.01f*opacity,true);
+        }else if(r>0)box(x,y,w,h,r,0xffffff,a::edge*(satin?.002f:.01f)*opacity,true);
     }
     void text(const Str& str,float x,float y,float w,float h,float size=13,UINT col=white,bool mid=false,bool bold=false,bool icon=false,bool right=false){
         if(str.empty()||w<=0||h<=0)return;

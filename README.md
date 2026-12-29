@@ -11,7 +11,8 @@
 
 <p align="center">
   <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.14">Download 0.9.14</a></strong>
-  &nbsp; · &nbsp; <a href="#install-or-update">Installation</a>
+  &nbsp; · &nbsp; <a href="INSTALL.md">Installation</a>
+  &nbsp; · &nbsp; <a href="docs/Gallery.md">Screenshots</a>
   &nbsp; · &nbsp; <a href="Quick-guide.md">Quick guide</a>
   &nbsp; · &nbsp; <a href="CONTRIBUTING.md">Build from source</a>
 </p>
@@ -20,9 +21,44 @@
 
 <p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Preview builds &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
-## New in 0.9.14
+## Install or update
 
-![Drift Focus and activity panels in matte, frosted and liquid glass finishes](docs/images/materials.png)
+Choose one installer for Windows 11. Both include x64 and ARM64.
+
+| I want to… | Download | First step |
+| --- | --- | --- |
+| Install Drift for my Windows account | [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.14/Drift-Setup.exe) | [Check the file](INSTALL.md#check-a-download), run Setup and open Drift from Start. Notification registration may be limited. |
+| Sync Windows notifications using MSIX | [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.9.14/Drift.msixbundle) | Follow the [certificate and installation guide](INSTALL.md#msix-with-notification-support) first. This self-signed preview requires administrator access to establish trust. |
+
+**Already installed?** From 0.9.10 onward use **Settings → Updates → Check for updates**. For earlier versions, portable copies or a change of installer, follow the [upgrade steps](INSTALL.md#update-drift).
+
+## Quick start
+
+1. Open Drift from Windows Start. Choose a look, launcher layout and motion style in **Set up Drift**. Reopen it anytime under **Settings → General**.
+2. Click the **three strokes** at the top left for Settings. Keep the Windows taskbar visible while you try Drift. Later, enable **Launch at sign-in** and **Replace Windows taskbar** for automatic replacement at login. Move the pointer to the bottom edge to reveal the dock.
+3. Drag apps into your preferred order. Right-click for folders and separators. Hold **Ctrl** and drag an app onto a folder to add a shortcut.
+4. Click the **sliders** on the bar to open Control Center. Click the **pencil** to add controls, drag to reorder or click a tile to resize or remove it.
+
+**Quit anytime** with <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd>.
+
+<details>
+<summary><strong>Windows taskbar and live tray icons</strong></summary>
+
+Keep the Windows taskbar visible for your first run. Some tray icons can show an older image in this mode. For live updates such as Discord voice status, try **Settings → Dock & taskbar → Replace Windows taskbar**.
+
+This hides Explorer taskbars on all connected displays. Turn replacement off or quit Drift to restore them.
+
+</details>
+
+## On the main branch
+
+The screenshots show the latest development build. It adds Satin and Smoked glass finishes, refines opacity and updates the Settings icons and spacing. The [published 0.9.14 installers](https://github.com/Pabschmir/Drift/releases/tag/v0.9.14) predate these changes.
+
+![Focus timer and activity panels in Matte, Satin, Smoked glass, Frosted, Liquid glass and Clear](docs/images/materials.png)
+
+[Browse all 13 screenshots](docs/Gallery.md) · [Build this version](CONTRIBUTING.md#build-on-windows-11)
+
+## New in 0.9.14
 
 **Personalisation.** Mix materials on six surfaces, load a local icon pack and tint Drift with your wallpaper. Tune the spring bounce or turn motion off. New users get a three-step setup guide. Song-change popups are off by default.
 
@@ -30,7 +66,7 @@
 
 **Everyday tools.** Create reminders, work with images and PDFs, manage transfers and access file actions from the launcher. See the [quick guide](Quick-guide.md) for commands and limitations.
 
-## Earlier highlights
+## Launcher and desktop shortcuts
 
 - **Terminal in the launcher.** Type `>terminal` or `> ipconfig`. Choose PowerShell, CMD or Linux in **Settings → Start & search → Default shell**. Linux uses your existing WSL distribution. Expand the terminal to keep the session when you switch apps.
 - **Search and workflows.** Try `@ Steam`, `# Bluetooth`, `:theme Sage` or `:widgets`. Press Tab on a file for actions. Build your own shortcuts in **Commands & workflows**.
@@ -52,22 +88,6 @@
 Open Start and type `>help` to browse commands by name or description. Pin a **file shelf**, **focus timer**, **gaming dashboard**, **audio visualizer** or **device hub** above your apps. Select a video in search and press **Space** to play it muted in Quick View. Press **Backspace** or **Esc** to return to your results.
 
 Left-click File Explorer on the dock to reuse its window. Middle-click for a new one. See the [quick guide](Quick-guide.md) for shortcuts and battery compatibility.
-
-## Install or update
-
-For a manual install, choose **one** installer from the [0.9.14 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.14). Both support Intel and AMD x64 PCs and Windows on ARM64.
-
-| Download | When to use it |
-| --- | --- |
-| **[Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/tag/v0.9.14)** | Recommended for notification sync. On a standard Windows 11 PC, you can use it without Developer Mode. Read the certificate steps below first. |
-| **[Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.14/Drift-Setup.exe)** | Classic per-user install. Windows may block notification registration without Developer Mode. |
-
-> [!IMPORTANT]
-> This preview is self-signed. Before installing the MSIX, [verify the public certificate and follow the one-time administrator steps](https://github.com/Pabschmir/Drift/releases/tag/v0.9.14). Only trust it if you can confirm the fingerprint with the developer. Windows will ask separately before Drift can read notifications from other apps.
-
-**Already using an installed version from 0.9.10 onward?** Open **Settings → Updates → Check for updates** and confirm the installation.
-
-**Coming from 0.9.9 or earlier?** Install 0.9.14 manually once. Keep the same installation method and leave your existing copy installed during the upgrade. Drift downloads `Drift-update.p7m` automatically for future updates. Portable copies still need a manual download. Before switching methods, back up your notes and settings, quit Drift and uninstall the previous copy. [Verify the download with SHA-256](https://github.com/Pabschmir/Drift/releases/download/v0.9.14/SHA256SUMS.txt).
 
 ## A tour of Drift
 
@@ -130,24 +150,6 @@ Drag the Settings header to move the window or any edge to resize it. Under **De
 | **Clocks & calendar** | Display up to three time zones, read events from a local `.ics` file and highlight Indonesian public holidays and joint leave dates. |
 | **System widgets** | Track CPU, GPU, RAM, disk usage and network speed. See local weather and wireless device battery levels. |
 | **Screen recording** | Choose desktop audio and microphone independently. Stop an OBS recording from either Drift bar. |
-
-</details>
-
-## Quick start
-
-1. Run the installer above or launch Drift from Windows Start.
-2. Click the **three strokes** at the top left for Settings. Enable **Launch at sign-in** and **Replace Windows taskbar** for automatic replacement at login. Move the pointer to the bottom edge to reveal the dock.
-3. Drag apps into your preferred order. Right-click for folders and separators. Hold **Ctrl** and drag an app onto a folder to add a shortcut.
-4. Click the **sliders** on the bar to open Control Center. Click the **pencil** to add controls, drag to reorder or click a tile to resize or remove it.
-
-**Quit anytime** with <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd>.
-
-<details>
-<summary><strong>Windows taskbar and live tray icons</strong></summary>
-
-Keep the Windows taskbar visible for your first run. Some tray icons can show an older image in this mode. For live updates such as Discord voice status, try **Settings → Dock & taskbar → Replace Windows taskbar**.
-
-This hides Explorer taskbars on all connected displays. Turn replacement off or quit Drift to restore them.
 
 </details>
 

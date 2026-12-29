@@ -290,7 +290,7 @@ struct Frost {
         int width=r.right-r.left,height=r.bottom-r.top;
         bool popup=front==pop;
         int finish=personal::finish(isDock?personal::Dock:!popup?personal::Bar:panel==PREFS?personal::Settings:panel==START_APPS?personal::Launcher:personal::Panels);
-        if((isDock&&(tucked||fullscreen))||finish==personal::Solid||finish==personal::Matte||finish==personal::Clear||!appearance::blur||(front==bar&&minimalBar()&&!style13::expanded)||(!opt.opacity&&!popup)||(popup&&(panel==NONE||picker::active))||!IsWindowVisible(front)||width<3||height<3){
+        if((isDock&&(tucked||fullscreen))||finish==personal::Solid||finish==personal::Satin||finish==personal::Matte||finish==personal::Clear||!appearance::blur||(front==bar&&minimalBar()&&!style13::expanded)||(!opt.opacity&&!popup)||(popup&&(panel==NONE||picker::active))||!IsWindowVisible(front)||width<3||height<3){
             if(window)ShowWindow(window,SW_HIDE);
             return;
         }
