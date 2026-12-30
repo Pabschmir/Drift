@@ -33,7 +33,7 @@ void queuePaint(){
         pending=false;
         if(!receiver||closing)return;
         overlay(tray);
-        drawBar();drawPanel();
+        if(!plusui::conserve())drawBar();redrawTrayPanel();
     });
 }
 void update(const COPYDATASTRUCT& msg){
@@ -58,7 +58,7 @@ void update(const COPYDATASTRUCT& msg){
             memcpy(tip,(BYTE*)msg.lpData+sizeof(words),min<DWORD>(256,words[2]-24));
             batteryTips[id]={owner,tip};
         }
-        post(bar,[]{mergeBatteries();drawBar();drawPanel();});
+        post(bar,[]{mergeBatteries();if(!plusui::conserve())drawBar();redrawTrayPanel();});
     }
     if(words[1]!=NIM_DELETE&&!(words[5]&NIF_ICON))return;
     if(words[1]==NIM_DELETE||!words[7]){

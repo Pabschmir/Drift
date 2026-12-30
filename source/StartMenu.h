@@ -45,6 +45,10 @@ int choose(const vector<Str>& options,Str current,bool fileActions=false){
                         else if(i<int(size(icons)))mark=i==9&&s.starts_with(L"Unpin")?0xE77A:icons[i];
                         if(hot==i)color=accent;
                     }
+                    if(count>=int(size(design::symbols))&&count<=int(size(design::symbols))+1){
+                        int j=i-(count-int(size(design::symbols)));
+                        if(j>=0&&s==design::symbols[j].name)mark=design::symbols[j].key;
+                    }
                     if(hot==i)p.box(7,y,w-14,31,9,color,.12f);
                     if(mark)p.glyph(mark,25,y+16,14,color);
                     int x=mark?44:19;

@@ -93,7 +93,7 @@ void trayUI(Paint& p){
 void showPanel(PanelType type);
 #include "Controls.h"
 void extraClick(int x,int y){
-    if((panel==CENTER||panel==ENERGY)&&x>290&&y<48){hidePanel();return;}
+    if(((panel==CENTER&&!center::editing)||panel==ENERGY)&&x>290&&y<48){hidePanel();return;}
     if(panel==CENTER){
         centerClick(x,y);
     }else if(panel==ENERGY&&y>=122&&y<242&&x>=16&&x<328){

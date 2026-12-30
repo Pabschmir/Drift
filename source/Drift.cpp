@@ -98,6 +98,7 @@ Ptr<ID2D1Device> d2;
 Ptr<IDCompositionDesktopDevice> comp;
 Ptr<IDWriteFactory> dw;
 #include "Style13.h"
+#include "Design.h"
 Ptr<IWICImagingFactory> wic;
 void initGraphics(){
     auto create=[](D3D_DRIVER_TYPE type){return D3D11CreateDevice(nullptr,type,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&gpu,nullptr,nullptr);};
@@ -112,13 +113,29 @@ constexpr UINT white=0xFAFAFA,dim=0xC3C3C3,accent=0xF3F3F3,slate=0x2B2B2B,night=
 #include "Options.h"
 #include "Appearance.h"
 #include "Personal.h"
+struct GlassGradient {
+    D2D1_GRADIENT_STOP previous[4]{};
+    Ptr<ID2D1LinearGradientBrush> brush;
+    ID2D1LinearGradientBrush* get(ID2D1DeviceContext* dc,const D2D1_GRADIENT_STOP* stops,UINT count,D2D1_POINT_2F a,D2D1_POINT_2F b){
+        if(!brush||memcmp(previous,stops,count*sizeof(*stops))){
+            Ptr<ID2D1GradientStopCollection> colors;
+            check(dc->CreateGradientStopCollection(stops,count,&colors));
+            brush.Reset();
+            check(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(a,b),colors.Get(),&brush));
+            memcpy(previous,stops,count*sizeof(*stops));
+        }else{brush->SetStartPoint(a);brush->SetEndPoint(b);}
+        return brush.Get();
+    }
+};
 struct Paint{
+    GlassGradient local[2],*gradients=local;
     ID2D1DeviceContext* dc;
     Ptr<ID2D1SolidColorBrush> brush;
-    Paint(ID2D1DeviceContext* p):dc(p){check(dc->CreateSolidColorBrush(D2D1::ColorF(0u),&brush));}
+    Paint(ID2D1DeviceContext* p,ID2D1SolidColorBrush* cached=nullptr):dc(p){if(cached)brush=cached;else check(dc->CreateSolidColorBrush(D2D1::ColorF(0u),&brush));}
+    bool liveLens=false,solidSymbols=false;
     bool light=false,joined=false,monochrome=false;
     int area=personal::Panels;
-    float surfaceOpacity=1;
+    float surfaceOpacity=1,elementOpacity=1;
     ID2D1Brush* ink(UINT c,float alpha=1){
         if(c==accent){
             c=appearance::shade(light,appearance::color);
@@ -126,13 +143,14 @@ struct Paint{
         }
         else if(appearance::useText&&c==white)c=appearance::legible(appearance::foreground,light);
         else if(light&&(c==white||c==dim||c==night||c==slate||c==0x222222||c==0x191919||c==0x090909))c^=0xffffff;
-        brush->SetColor(D2D1::ColorF(c,alpha));return brush.Get();}
+        brush->SetColor(D2D1::ColorF(c,alpha*elementOpacity));return brush.Get();}
     void box(float x,float y,float w,float h,float r,UINT c,float a=1,bool outline=false){
         auto shape=D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),r,r);
         if(outline)dc->DrawRoundedRectangle(shape,ink(c,a),1);
         else dc->FillRoundedRectangle(shape,ink(c,a));
     }
     void glass(float x,float y,float w,float h,float r,float opacity){
+        if(liveLens&&(area==personal::Bar||area==personal::Dock||(x<=2&&y<=2)))return;
         if(joined&&x<=1&&y<=1&&w>=340)return;
         namespace a=appearance;
         r=min({a::curve(r),w*.5f,h*.5f});
@@ -165,7 +183,7 @@ struct Paint{
         }else if(liquid){
             bool small=area==personal::Dock||area==personal::Bar;
             opacity=clamp(opacity*a::coverage*.007f,small?.24f:.36f,small?.50f:.61f);
-            base=a::blend(base,light?0xf3f6fa:0x07131c,68);
+            base=a::blend(light?0xf5f5f5:0x101010,personal::tint(a::base),a::strength);
         }else opacity*=a::coverage*.01f;
         if(!satin)opacity*=surfaceOpacity;
         if(!satin&&r&&a::shadow)box(x,y+1,w,h,r,0,a::shadow*.003f*opacity);
@@ -173,29 +191,25 @@ struct Paint{
             {0,D2D1::ColorF(a::blend(base,0xffffff,satin?4:liquid?8:light?22:9),opacity)},
             {liquid?.32f:.54f,D2D1::ColorF(base,opacity)},
             {1,D2D1::ColorF(a::blend(base,0,light?6:14),opacity)}};
-        Ptr<ID2D1GradientStopCollection> colors;Ptr<ID2D1LinearGradientBrush> fade;
-        check(dc->CreateGradientStopCollection(stops,3,&colors));
-        check(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({x+w*.42f,y},{x+w*.58f,y+h}),colors.Get(),&fade));
+        auto fade=gradients[0].get(dc,stops,3,{x+w*.42f,y},{x+w*.58f,y+h});
         auto shape=D2D1::RoundedRect({x,y,x+w,y+h},r,r);
-        dc->FillRoundedRectangle(shape,fade.Get());
+        dc->FillRoundedRectangle(shape,fade);
         if(liquid&&a::edge){
             float a1=min(1.f,a::edge*.031f);
             D2D1_GRADIENT_STOP rim[]={{0,D2D1::ColorF(0xffffff,a1)},{.33f,D2D1::ColorF(0xffffff,a1*.27f)},
-                {.72f,D2D1::ColorF(0xb4d2ea,a1*.13f)},{1,D2D1::ColorF(0xffffff,a1*.65f)}};
-            Ptr<ID2D1GradientStopCollection> edges;Ptr<ID2D1LinearGradientBrush> line;
-            check(dc->CreateGradientStopCollection(rim,4,&edges));
-            check(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({x,y},{x+w*.65f,y+h}),edges.Get(),&line));
-            dc->DrawRoundedRectangle(shape,line.Get(),1.f);
+                {.72f,D2D1::ColorF(0xffffff,a1*.13f)},{1,D2D1::ColorF(0xffffff,a1*.65f)}};
+            auto line=gradients[1].get(dc,rim,4,{x,y},{x+w*.65f,y+h});
+            dc->DrawRoundedRectangle(shape,line,1.f);
         }else if(r>0)box(x,y,w,h,r,0xffffff,a::edge*(satin?.002f:.01f)*opacity,true);
     }
     void text(const Str& str,float x,float y,float w,float h,float size=13,UINT col=white,bool mid=false,bool bold=false,bool icon=false,bool right=false){
         if(str.empty()||w<=0||h<=0)return;
-        using Key=tuple<float,bool,bool,bool,bool,Str>;
+        using Key=tuple<float,bool,bool,bool,bool,Str,int,int,int>;
         static map<Key,Ptr<IDWriteTextFormat>> formats;
         if(formats.size()>=(health::guard.saving?96u:192u))formats.erase(formats.begin());
-        auto& f=formats[{size,mid,bold,icon,right,style13::family}];
+        auto& f=formats[{size,mid,bold,icon,right,style13::family,design::weight,design::tracking,design::leading}];
         if(!f){
-            check(dw->CreateTextFormat(icon?L"Segoe Fluent Icons":style13::face(),icon?nullptr:style13::fonts(),bold?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"en-US",&f));
+            check(dw->CreateTextFormat(icon?L"Segoe Fluent Icons":style13::face(),icon?nullptr:style13::fonts(),bold?DWRITE_FONT_WEIGHT(design::weight):DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"en-US",&f));
             f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             if(right)f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -203,12 +217,24 @@ struct Paint{
         }
         using LayoutKey=tuple<Key,float,float,Str>;
         static map<LayoutKey,Ptr<IDWriteTextLayout>> layouts;
-        LayoutKey key{{size,mid,bold,icon,right,style13::family},w,h,str};
+        LayoutKey key{{size,mid,bold,icon,right,style13::family,design::weight,design::tracking,design::leading},w,h,str};
         static deque<decltype(layouts)::iterator> insertionOrder;
         auto it=layouts.find(key);
         if(it==layouts.end()){
             Ptr<IDWriteTextLayout> line;
             check(dw->CreateTextLayout(str.c_str(),UINT(str.size()),f.Get(),w,h,&line));
+            if(!icon){
+                if(bold&&style13::family==L"Onest"){
+                    Ptr<IDWriteTextLayout4> variable;
+                    DWRITE_FONT_AXIS_VALUE axis{DWRITE_FONT_AXIS_TAG_WEIGHT,float(design::weight)};
+                    if(SUCCEEDED(line.As(&variable)))variable->SetFontAxisValues(&axis,1,{0,UINT(str.size())});
+                }
+                if(design::tracking){
+                    Ptr<IDWriteTextLayout1> spaced;
+                    if(SUCCEEDED(line.As(&spaced)))spaced->SetCharacterSpacing(0,design::tracking*.05f,0,{0,UINT(str.size())});
+                }
+                if(design::leading!=100)line->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,size*1.25f*design::leading/100,size*.96f);
+            }
             // Evict one old entry instead of flushing the entire text cache at capacity.
             while(layouts.size()>=(health::guard.saving?192u:512u)){
                 layouts.erase(insertionOrder.front());insertionOrder.pop_front();
@@ -229,6 +255,7 @@ struct Paint{
     }
     void glyph(wchar_t c,float x,float y,float size=16,UINT color=white){
         if(appearance::useIcons&&(color==white||color==dim))color=appearance::legible(appearance::icons,light);
+        if(design::draw(dc,ink(color),c,x,y,size,solidSymbols))return;
         text(Str(1,c),x-size,y-size,size*2,size*2,size,color,true,false,true);
     }
     void image(HICON ico,float x,float y,float size){
@@ -241,7 +268,14 @@ struct Paint{
         }else glyph(0xECAA,x+size/2,y+size/2,size*.8f,accent);
     }
 };
+#ifdef DRIFT_MATERIAL_LAB
+#include "materials/Lab.h"
+#else
+#include "materials/LiveOptions.h"
 struct Layer{
+    GlassGradient glassBrushes[2];
+    Ptr<ID2D1SolidColorBrush> inkBrush;
+    bool liveLens=false;
     Ptr<IDCompositionVisual2> visual;
     Ptr<IDCompositionSurface> surface;
     int width=0,height=0;
@@ -257,15 +291,19 @@ struct Layer{
         dc->SetDpi(96,96);
         dc->SetTransform(D2D1::Matrix3x2F(dpi*factor,0,0,dpi*factor,(float)pt.x,(float)pt.y));
         dc->Clear(D2D1::ColorF(0u,0.f));dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        Paint p(dc.Get());render(p);
+        Paint p(dc.Get(),inkBrush.Get());if(!inkBrush)inkBrush=p.brush;p.gradients=glassBrushes;p.liveLens=liveLens;render(p);
         check(surface->EndDraw());
     }
 };
 struct Panel: Layer{
     Ptr<IDCompositionTarget> target;
+    Ptr<IDCompositionVisual2> root,optical;
     void attach(HWND hwnd){
         init();check(comp->CreateTargetForHwnd(hwnd,hwnd!=pop,&target));
-        check(target->SetRoot(visual.Get()));
+        check(comp->CreateVisual(&root));check(comp->CreateVisual(&optical));
+        check(root->AddVisual(optical.Get(),FALSE,nullptr));
+        check(root->AddVisual(visual.Get(),TRUE,optical.Get()));
+        check(target->SetRoot(root.Get()));
     }
 } strip,shelf,fly,tooltip;
 HWND tip=nullptr;
@@ -296,3 +334,4 @@ namespace sticky {void open(int id=0,Str query={});void create(Str initial);void
 #include "ShellControls.h"
 #include "Panels.h"
 #include "Host.h"
+#endif

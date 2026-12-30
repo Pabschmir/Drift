@@ -1,16 +1,16 @@
 # Install Drift on Windows 11
 
-[Drift 0.9.14](https://github.com/Pabschmir/Drift/releases/tag/v0.9.14) supports x64 and ARM64. Each installer includes both builds. Choose one method per PC. If you already have Drift, jump to [updating](#update-drift).
+[Drift 0.10.3](https://github.com/Pabschmir/Drift/releases/tag/v0.10.3) supports x64 and ARM64. Each installer includes both builds. Choose one method per PC. If you already have Drift, jump to [updating](#update-drift).
 
 ## Classic installer
 
-1. Download [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.14/Drift-Setup.exe). [Check the file](#check-a-download) before opening it.
+1. Download [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.10.3/Drift-Setup.exe). [Check the file](#check-a-download) before opening it.
 2. Run the installer under your Windows account. When it finishes, open **Drift** from Windows Start.
 3. [Set up your desktop](#first-launch). Windows may restrict notification registration for classic installs. If syncing other apps’ alerts is important, consider the MSIX option before installing.
 
 ## MSIX with notification support
 
-Download [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.9.14/Drift.msixbundle) and [Drift-Friends.cer](https://github.com/Pabschmir/Drift/releases/download/v0.9.14/Drift-Friends.cer). [Check both downloads](#check-a-download).
+Download [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.10.3/Drift.msixbundle) and [Drift-Friends.cer](https://github.com/Pabschmir/Drift/releases/download/v0.10.3/Drift-Friends.cer). [Check both downloads](#check-a-download).
 
 > [!IMPORTANT]
 > This preview is self-signed. Trusting its certificate affects every account on this PC and requires administrator access. Confirm the certificate file’s SHA-256 with the developer through a separate trusted channel. Stop if you cannot verify it. On a managed PC, ask your administrator.
@@ -32,9 +32,11 @@ Get-FileHash .\Drift.msixbundle -Algorithm SHA256
 Get-FileHash .\Drift-Friends.cer -Algorithm SHA256
 ```
 
-Compare the full hash for each filename with [SHA256SUMS.txt](https://github.com/Pabschmir/Drift/releases/download/v0.9.14/SHA256SUMS.txt). Stop if any value differs. Matching the release list checks file integrity. Verify the certificate independently before trusting it.
+Compare the full hash for each filename with [SHA256SUMS.txt](https://github.com/Pabschmir/Drift/releases/download/v0.10.3/SHA256SUMS.txt). Stop if any value differs. Matching the release list checks file integrity. Verify the certificate independently before trusting it.
 
 ## First launch
+
+For a capture-free desktop, open **Settings → Appearance** and choose **Native · no capture**. If you upgrade with Balanced or Full enabled, check this setting after installation.
 
 Choose a look, launcher layout and motion style in **Set up Drift**. Press Enter to continue, Backspace to go back or Esc to skip. Reopen the wizard under **Settings → General**.
 
@@ -56,6 +58,6 @@ Keep the Windows taskbar visible while you try Drift. Open Drift Start and type 
 | Windows reports an untrusted publisher for the bundle | Verify the certificate and the Local Machine → Trusted People store. Check that both files came from the same release. |
 | No alerts appear | Check Windows notification access and retry **Notifications → Set up access**. Sync is experimental. |
 | The Windows taskbar disappeared | Turn off **Replace Windows taskbar** or quit Drift with **Ctrl+Alt+Shift+D**. |
-| The app looks different from the gallery | The gallery follows the main branch. [Release screenshots](https://github.com/Pabschmir/Drift/tree/v0.9.14/docs/images) show the packaged version. |
+| The app looks different from the gallery | The gallery follows the main branch. [Release screenshots](https://github.com/Pabschmir/Drift/tree/v0.10.3/docs/images) show the packaged version. |
 
-Back up your notes and settings, then open **Windows Settings → Apps → Installed apps → Drift → Uninstall**. If you added the certificate and no longer need it, open `certlm.msc` and find **Trusted People → Certificates**. For 0.9.14, remove only the Drift entry with thumbprint `B303BC50DA5401CA44FA2F163B3379FC9E726832`. Future MSIX installs using that certificate will require trust again.
+Back up your notes and settings, then open **Windows Settings → Apps → Installed apps → Drift → Uninstall**. If you added the certificate and no longer need it, open `certlm.msc` and find **Trusted People → Certificates**. For 0.10.3, remove only the Drift entry with thumbprint `B303BC50DA5401CA44FA2F163B3379FC9E726832`. Future MSIX installs using that certificate will require trust again.

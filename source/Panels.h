@@ -1,5 +1,6 @@
 enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE,COUNTDOWN,SPEEDVIEW,QRVIEW,LYRICVIEW,SHELFVIEW,FOCUSVIEW,GAMEVIEW,VISUALVIEW,DEVICEVIEW,AIUSAGE};
 PanelType panel=NONE;
+bool centerChild=false;
 namespace studio {void startFocus(int);}
 namespace floating {void manage();void refreshTheme();void open(PanelType);void updatePlayer();bool hasPlayer();bool visiblePlayer();bool visibleLyrics();}
 int dockWidget=-1;
@@ -51,6 +52,11 @@ int choose(const vector<Str>&,Str);
 #include "Translate.h"
 #include "Flyouts.h"
 #include "Folders.h"
+bool center::renamePage(Str& name){
+    NameDialog d{name,true,L"Page name"};
+    if(!inputName(d)||d.text.empty())return false;
+    name=d.text.substr(0,32);return true;
+}
 Str lyrics::askForSong(Str text){
     NameDialog d{text,true,L"LRCLIB · Artist - Song title"};
     return inputName(d)?d.text:Str{};
@@ -70,8 +76,8 @@ ULONGLONG folderOpened=0;
 motion::Value shortcutHover[12],folderMenuHover[2];
 bool folderClosing=false;
 void hidePanel(bool switching){
-    bindings::editing=-1;
     if(panel==PREFS){
+        bindings::editing=-1;
         personal::wizard=-1;
         adjustingPrefs=false;
         SetWindowLongPtrW(pop,GWL_STYLE,GetWindowLongPtrW(pop,GWL_STYLE)&~LONG_PTR(WS_THICKFRAME));
@@ -128,7 +134,10 @@ int trayIconCenter(const TrayItem& item){
     return trayCenter;
 }
 Button hitBar(int x){for(auto b:buttons)if(x>=b.x&&x<b.x+b.w)return b.id;return EMPTY;}
+void updateNotches();
+void redrawTrayPanel(){if(panel==TRAY||panel==CENTER)drawPanel();}
 void drawBar(){
+    if(!test&&islandActive())updateNotches();
     if(!fullscreen||test){
         strip.draw(barSide()?barHeight:barWidth,barSide()?barWidth:barHeight,paintBar,barFactor());songStrip.update(false);
     }else if(!companion::display)return;
@@ -397,11 +406,21 @@ void renderPanel(bool commit){
     playerSong.update(false,fly,companion::opened?companion::popupScale/dpi:1.f,true);
     if(commit)check(comp->Commit());
 }
-void drawPanel(){renderPanel(true);}
+void drawPanel(){renderPanel(true);if(preferencesWindow::visible())preferencesWindow::paint();}
 bool fromBarIcon=false;
 void showPanel(PanelType type,int widget,bool navigation){
+    if(type==PREFS){openPrefs();return;}
+    static POINT origin{};
+    bool opening=panel==CENTER&&navigation,returning=type==CENTER&&navigation;
+    if(opening){
+        float units=companion::opened?companion::popupScale:dpi;
+        origin={LONG(lround(motion::touchX*units)),LONG(lround(motion::touchY*units))};
+        ClientToScreen(pop,&origin);
+    }
+    centerChild=opening;
+    bool shared=(opening||returning)&&motion::enabled&&design::intensity;
     bool nested=panel!=NONE&&companion::opened&&GetForegroundWindow()==pop&&
-        (type==RECORDING||type==WIFI_LIST||type==BT_LIST||type==PREFS||(type==CENTER&&(panel==WIFI_LIST||panel==BT_LIST||panel==RECORDING)));
+        ((opening&&(type==MIX||type==PLAYER))||type==RECORDING||type==WIFI_LIST||type==BT_LIST||type==PREFS||(type==CENTER&&(returning||panel==WIFI_LIST||panel==BT_LIST||panel==RECORDING)));
     bool second=nested||companion::invoking;
     int direction=panelDirection(panel,type,navigation);
     bool same=panel==type&&companion::opened==second;bool switching=panel!=NONE&&!same;
@@ -431,12 +450,21 @@ void showPanel(PanelType type,int widget,bool navigation){
     fly.visual->SetOffsetX(0.f);
     int effect=studioPrefs::effect;
     Ptr<IDCompositionEffectGroup> fade;
-    if(motion::enabled&&SUCCEEDED(comp->CreateEffectGroup(&fade))){
+    if(!shared&&design::intensity&&motion::enabled&&SUCCEEDED(comp->CreateEffectGroup(&fade))){
         fade->SetOpacity(tween(effect==1?.3f:effect==4?0.f:.74f,1,.16f).Get());
     }
     fly.visual->SetEffect(fade.Get());
-    if(!motion::enabled||effect==4){fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(static_cast<IDCompositionTransform*>(nullptr));}
-    else if(dockWidget>=0||panel==TOOLS){
+    if(!motion::enabled||!design::intensity||effect==4){fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(static_cast<IDCompositionTransform*>(nullptr));}
+    else if(shared){
+        Ptr<IDCompositionScaleTransform> transform;check(comp->CreateScaleTransform(&transform));
+        POINT pivot=origin;ScreenToClient(pop,&pivot);
+        transform->SetCenterX(float(pivot.x));
+        transform->SetCenterY(float(pivot.y));
+        float strength=design::intensity/100.f;
+        auto k=tween(1+(returning?.13f:-.56f)*strength,1.f,.21f);
+        transform->SetScaleX(k.Get());transform->SetScaleY(k.Get());
+        fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(transform.Get());
+    }else if(dockWidget>=0||panel==TOOLS){
         Ptr<IDCompositionScaleTransform> zoomIn;
         check(comp->CreateScaleTransform(&zoomIn));
         RECT bounds{},base{};GetWindowRect(pop,&bounds);GetWindowRect(dock,&base);
@@ -562,7 +590,7 @@ void panelClick(int x,int y){
         else if(!stacks::linked()&&x>286&&y<50&&folderApps().size()<12){hideTip();pickTarget(activeFolder);}
     }else if(panel==CALENDAR){monthClick(x,y);
     }else if(panel==MIX){
-        if(y<45&&x>287){hidePanel();return;}
+        if(y<45&&x>287){if(centerChild)navigatePanel(CENTER);else hidePanel();return;}
         mixerClick(x,y);
         drawPanel();
     }

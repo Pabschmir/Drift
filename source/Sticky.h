@@ -362,7 +362,7 @@ void open(int id,Str query){
 void create(Str initial){
     load();int key=nextId++;
     JObject n;put(n,L"created",now());put(n,L"updated",now());put(n,L"plain",initial);
-    put(n,L"color",colors().GetNamedString(L"color",L"#354f40").c_str());
+    put(n,L"color",colors().GetNamedString(L"color",L"#060607").c_str());
     if(!store(key,n)){if(!test)utility::tell(L"Could not create a note. Check storage and permissions.");return;}
     refreshList();open(key,{});
 }

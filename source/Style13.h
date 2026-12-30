@@ -4,11 +4,11 @@ bool applications=true,suggested=true,compactMusic=true,musicHover=true,filled=t
 bool expanded=false;
 int headerMode=1;
 const vector<Str> headers{L"Off",L"Date and time",L"Weather and time",L"Now playing",L"CPU and memory"};
-Str family=L"Segoe UI";
+Str family=L"Onest";
 Ptr<IDWriteFontCollection1> collection;
 Ptr<IDWriteInMemoryFontFileLoader> loader;
 PCWSTR face(){return family==L"DM Sans"?L"DM Sans 14pt":family.c_str();}
-IDWriteFontCollection* fonts(){return family==L"Inter"||family==L"DM Sans"?collection.Get():nullptr;}
+IDWriteFontCollection* fonts(){return family==L"Inter"||family==L"DM Sans"||family==L"Onest"?collection.Get():nullptr;}
 void loadFonts(){
     if(collection)return;
     Ptr<IDWriteFactory5> factory;
@@ -16,7 +16,7 @@ void loadFonts(){
        FAILED(factory->RegisterFontFileLoader(loader.Get())))return;
     Ptr<IDWriteFontSetBuilder1> builder;
     if(FAILED(factory->CreateFontSetBuilder(&builder)))return;
-    for(int i=140;i<=143;i++){
+    for(int i:{140,141,142,143,146}){
         auto r=FindResourceW(nullptr,MAKEINTRESOURCEW(i),RT_RCDATA);if(!r)continue;
         Ptr<IDWriteFontFile> f;
         if(SUCCEEDED(loader->CreateInMemoryFontFileReference(factory.Get(),LockResource(LoadResource(nullptr,r)),SizeofResource(nullptr,r),nullptr,&f)))
@@ -38,9 +38,9 @@ void io(bool save){
         WritePrivateProfileStringW(L"DesktopStyle",L"Font",family.c_str(),settings.c_str());
     }else{
         headerMode=clamp(int(GetPrivateProfileIntW(L"DesktopStyle",L"Header",1,settings.c_str())),0,4);
-        wchar_t name[100]{};GetPrivateProfileStringW(L"DesktopStyle",L"Font",L"Segoe UI",name,100,settings.c_str());family=name;
+        wchar_t name[100]{};GetPrivateProfileStringW(L"DesktopStyle",L"Font",L"Onest",name,100,settings.c_str());family=name;
     }
-    if(family==L"Inter"||family==L"DM Sans")loadFonts();
+    if(family==L"Inter"||family==L"DM Sans"||family==L"Onest")loadFonts();
 }
 
 }

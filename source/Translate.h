@@ -24,10 +24,11 @@ vector<Str> segments(const Str& s){
     }
     return parts;
 }
-pair<Str,Str> translate(const Str& value,Str from,const Str& to){
+pair<Str,Str> translate(const Str& value,Str from,const Str& to,const shared_ptr<atomic<bool>>& cancel={}){
     Str result,detected;
     if(from==L"auto")from=L"autodetect";
     for(auto& part:segments(value)){
+        if(cancel&&cancel->load())return {};
         auto start=part.find_first_not_of(L" \r\n\t");
         if(start==Str::npos||from==to){result+=part;continue;}
         auto end=part.find_last_not_of(L" \r\n\t")+1;
@@ -51,6 +52,8 @@ pair<Str,Str> translate(const Str& value,Str from,const Str& to){
 struct Widget final:sticky::Page{
     Widget():Page(-1){}
     bool running=false,verified=false;
+    shared_ptr<atomic<bool>> cancelled;
+    void finish() override{if(cancelled)*cancelled=true;queued=nullptr;}
     JObject queued{nullptr};
     void render() override{
         if(!ready)return;
@@ -78,10 +81,11 @@ struct Widget final:sticky::Page{
         auto serial=input.GetNamedNumber(L"serial");
         running=true;
         auto weak=weak_ptr<Widget>(static_pointer_cast<Widget>(shared_from_this()));
-        background([weak,from,to,value,serial]{
+        cancelled=make_shared<atomic<bool>>(false);
+        background([weak,from,to,value,serial,cancel=cancelled]{
             Str translated,language;
             try{
-                auto result=translate(value,from,to);
+                auto result=translate(value,from,to,cancel);
                 translated=result.first;language=result.second;
             }catch(...){}
             post(bar,[weak,serial,translated,language]{
@@ -113,7 +117,7 @@ struct Widget final:sticky::Page{
         }else if(op==L"copy"&&!test){
             auto data=text(input,L"value");JObject reply;
             put(reply,L"info",!data.empty()&&picker::copy(data)?L"Copied":L"Could not copy");send(reply);
-        }else if(op==L"cancel")queued=nullptr;
+        }else if(op==L"cancel")finish();
         else if(op==L"translate"||op==L"web")request(input);
         else if(test&&op==L"verified")verified=true;
     }

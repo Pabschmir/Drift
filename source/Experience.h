@@ -10,9 +10,17 @@ bool autoGame=true,playingGame=false,barLyrics=false,onlineLyrics=false;
 int island=0;
 const vector<Str> barStyles={L"Bar",L"Pill",L"Notch",L"Multi-notch"};
 Str gamePath;
-bool gaming(){return (game&&fullscreen)||(autoGame&&playingGame);}
+vector<Str> efficiencyExceptions;
+bool exempt=false,foregroundGame=false;
+atomic<bool> deferIndex{false};
+void saveExceptions(){
+    Str paths;
+    for(auto& path:efficiencyExceptions){if(!paths.empty())paths+=L'|';paths+=path;}
+    if(!test)WritePrivateProfileStringW(L"Experience",L"EfficiencyExceptions",paths.c_str(),settings.c_str());
+}
+bool gaming(){return !exempt&&((game&&fullscreen)||(autoGame&&foregroundGame));}
 bool reticlePriority=false;
-bool conserve(){return gaming()||reticlePriority;}
+bool conserve(){return gaming()||(!exempt&&reticlePriority);}
 ULONGLONG timerLength=0;
 bool focusing=false;
 bool quiet(){return opt.quiet||focusing;}
@@ -38,6 +46,10 @@ void settingsIO(bool write){
         wchar_t path[4096]{};
         GetPrivateProfileStringW(L"LocalTools",L"Game",L"",path,4096,settings.c_str());
         gamePath=path;
+        wchar_t raw[8192]{};
+        GetPrivateProfileStringW(L"Experience",L"EfficiencyExceptions",L"",raw,8192,settings.c_str());
+        wistringstream paths(raw);Str entry;efficiencyExceptions.clear();
+        while(getline(paths,entry,L'|'))if(!entry.empty())efficiencyExceptions.push_back(entry);
         GetPrivateProfileStringW(L"LocalTools",L"ProfileApp",L"",path,4096,settings.c_str());
         appearance::linkedApp=path;onlineLyrics=GetPrivateProfileIntW(L"LocalTools",L"LyricsOnline",0,settings.c_str())!=0;
     }

@@ -47,7 +47,7 @@ void endDrop(bool cancel){
         if(action.item.path.empty()){if(!test)opt.profile(true);}else persist();
         hidePanel();drawBar();return;
     }
-    if(!action.item.path.empty()){hidePanel();activateTray(action.item);return;}
+    if(!action.item.path.empty()){hidePanel();if(action.owner==bar)queueTrayClick(action.item);else activateTray(action.item);return;}
     if(action.id>=BADGE0&&action.id<PIN0){
         if(!openSource(action.source))showPanel(INBOX);
         else markApp(action.source);

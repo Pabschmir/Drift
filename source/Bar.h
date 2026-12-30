@@ -167,19 +167,63 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
 }
 bool minimalBar(){return !test&&style13::minimal&&opt.barEdge==ABE_TOP&&barWidth>=550;}
 bool islandActive(){return (plusui::island||minimalBar())&&!barSide()&&barWidth>=550;}
-int islandWidth(){return min(plusui::island==3?838:744,barWidth-18);}
+namespace notch {
+bool expanded[3]{};
+float progress[3]{1,1,1};
+motion::Value reveal[3],musicWidth;
+int span=838;
+bool split(){return plusui::island==3&&barWidth>=610;}
+bool collapsed(int i){return split()&&design::visibility[i]&&!expanded[i];}
+bool absent(int i){return split()&&design::visibility[i]==2;}
+void update(){
+    int desired=clamp(610+int(min<size_t>(track.title.size(),32))*7+(recorder::active?30:0),610,838);
+    span=lround(musicWidth.display(float(min(desired,barWidth-4)),true,210));
+    for(int i=0;i<3;i++)progress[i]=reveal[i].display(collapsed(i)?0.f:1.f,true,175);
+}
+// Two tangent quarter-ellipses meet at the inflection of each shoulder.
+float inset(float t){
+    t=clamp(t,0.f,1.f);
+    float u=2*min(t,1-t);
+    float k=sqrtf(u*(2-u));
+    return 14*(t<=.5f?k:2-k);
+}
+int depth(int i){return !split()?30:absent(i)?0:4+lround(26*progress[i]);}
+float margin(int i,int width,float t){
+    if(!split())return inset(t);
+    return (width-min(74,width))*.5f*(1-progress[i])+inset(t)*progress[i];
+}
+}
+int islandWidth(){return min(plusui::island==3?notch::span:744,barWidth-4);}
 vector<pair<int,int>> islandParts(){
     int span=islandWidth(),left=(barWidth-span)/2;
-    if(plusui::island==3)return {{left,76},{left+83,span-323},{left+span-233,233}};
+    if(notch::split()){
+        int center=span-359;
+        return {{0,92},{clamp((barWidth-center)/2,96,barWidth-center-257),center},{barWidth-253,253}};
+    }
     return {{left,span}};
 }
-void islandShape(Paint& p,int left,int span,int style,bool bottom){
+void islandShape(Paint& p,int left,int span,int style,bool bottom,int index){
     float alpha=clamp(tint(),.78f,.96f);
     if(style==1){p.glass(left,1,span,28,14,alpha);return;}
-    p.dc->PushAxisAlignedClip({float(left),0,float(left+span),30},D2D1_ANTIALIAS_MODE_ALIASED);
-    p.glass(left,bottom?0:-17,span,47,17,alpha);
-    p.dc->PopAxisAlignedClip();
-    if(personal::finish(p.area)==personal::Default)p.box(left+12,bottom?0:29,span-24,1,0,white,.09f);
+    int h=notch::depth(index);if(!h)return;
+    if(h==4){p.box(left+(span-74)*.5f,bottom?26:0,74,4,2,accent,.91f);return;}
+    struct Outline{Ptr<ID2D1PathGeometry> path;int width=0,depth=0,x=0;bool bottom=false;};
+    static Outline cache[3];auto& o=cache[index];
+    if(!o.path||o.x!=left||o.width!=span||o.depth!=h||o.bottom!=bottom){
+        o={};o.width=span;o.depth=h;o.x=left;o.bottom=bottom;
+        Ptr<ID2D1Factory> f;p.dc->GetFactory(&f);
+        Ptr<ID2D1GeometrySink> pen;check(f->CreatePathGeometry(&o.path));check(o.path->Open(&pen));
+        for(int j=0;j<=120;j++){
+            float t=(j<=60?j:120-j)/60.f;
+            float offset=notch::margin(index,span,t);
+            D2D1_POINT_2F point{left+(j<=60?offset:span-offset),bottom?30-t*h:t*h};
+            if(j==0)pen->BeginFigure(point,D2D1_FIGURE_BEGIN_FILLED);else pen->AddLine(point);
+        }
+        pen->EndFigure(D2D1_FIGURE_END_CLOSED);check(pen->Close());
+    }
+    p.dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(),o.path.Get()),nullptr);
+    p.glass(left,0,span,30,0,alpha);
+    p.dc->PopLayer();
 }
 void morphPlay(Paint& p,float x,bool second){
     static motion::Value state[2];
@@ -228,17 +272,23 @@ void renderBar(Paint& p,bool second){
     if(!second&&islandActive()){
         int span=islandWidth(),left=(barWidth-span)/2,x=left+9;
         widgetBoxes.clear();
-        bool split=plusui::island==3;
-        for(auto [origin,width]:islandParts())islandShape(p,origin,width,plusui::island,opt.barEdge==ABE_BOTTOM);
+        bool split=notch::split();
+        auto parts=islandParts();int part=0;
+        for(auto [origin,width]:parts)islandShape(p,origin,width,plusui::island,opt.barEdge==ABE_BOTTOM,part++);
+        if(split)x=parts[0].first+16;
+        else if(plusui::island!=1)x+=6;
         auto slot=[&](int widget,Button id,int w){
             widgetBoxes.push_back({widget,x,w});auto c=add(id,x,w);x+=w;return c;
         };
+        if(!split||!notch::collapsed(0)){
         p.glyph(0xE713,add(OPTIONS,x,29),15,14,dim);x+=29;
         Channel masterVolume{};masterVolume.read();
         p.glyph(masterVolume.muted?0xE74F:0xE767,slot(ui::Volume,SOUND,30),15,15,accent);
-        if(split)x+=22;
+        }
+        if(split)x=parts[1].first+16;
+        if(!split||!notch::collapsed(1)){
         if(recorder::active){recorder::indicator(p,add(STOPRECORD,x,30),15);x+=30;}
-        int music=span-(split?46:0)-18-59-32-35-65-146-34-34-24-(recorder::active?30:0);
+        int music=(split?parts[1].second-32-32-35-65-24:span-30-59-32-35-65-146-34-34-24)-(recorder::active?30:0);
         int start=x;
         slot(ui::Music,SONGTEXT,music);
         if(plusui::barLyrics&&!track.title.empty()){
@@ -263,7 +313,8 @@ void renderBar(Paint& p,bool second){
         p.glyph(0xE9E9,slot(ui::Controls,QUICK,35),15,15,accent);
         weatherIcon(p,x+13,15,.83f,conditions,!outlook.hours.empty()&&outlook.hours.front().night);
         p.text(degrees.empty()?L"—":degrees,x+26,0,39,30,12,white,false,true);slot(ui::Weather,CLIMATE,65);
-        if(split)x+=24;
+        }
+        if(split){if(notch::collapsed(2))return;x=parts[2].first+18;}
         SYSTEMTIME st{};GetLocalTime(&st);Str now=dateText(st,L"ddd d MMM")+L"   "+timeText(st);
         if(seconds)now+=(st.wSecond<10?L":0":L":")+to_wstring(st.wSecond);
         p.text(now,x,0,146,30,12,white,true,true);slot(ui::Clock,CLOCK,146);

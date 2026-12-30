@@ -17,6 +17,7 @@ void toggle(Paint& p,float x,float y,bool on,int key){
 }
 }
 namespace crosshair {
+int created=0,uploads=0,positions=0;
 HWND overlay=nullptr;
 bool active=false;
 int held=-1;
@@ -90,8 +91,10 @@ Panel gpu;
 bool composed=false;
 Art shown;
 int opacity=-1;
+POINT placed{};SIZE extent{};
+bool presented=false;
 void destroy(){
-    gpu={};shown.reset();opacity=-1;plusui::reticlePriority=false;
+    presented=false;gpu={};shown.reset();opacity=-1;plusui::reticlePriority=false;
     if(overlay)DestroyWindow(exchange(overlay,nullptr));
 }
 LRESULT CALLBACK overlayProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
@@ -109,7 +112,7 @@ bool createOverlay(bool useGPU){
                 (useGPU?WS_EX_NOREDIRECTIONBITMAP:WS_EX_LAYERED);
     overlay=CreateWindowExW(flags,wc.lpszClassName,L"Drift crosshair",WS_POPUP|WS_DISABLED,
         0,0,1,1,nullptr,nullptr,wc.hInstance,nullptr);
-    composed=useGPU;
+    ++created;composed=useGPU;
     if(!overlay)return false;
     if(useGPU)gpu.attach(overlay);
     return true;
@@ -118,6 +121,7 @@ bool upload(Art art,reticle::Bounds box,POINT dest,bool useGPU)try{
     if(!createOverlay(useGPU))return false;
     int w=box.w,h=box.h;
     if(shown!=art||opacity!=value(3)){
+        ++uploads;
         if(useGPU){
             bool drawn=false;
             // Device pixels, one commit per visual change. Moving only changes the HWND.
@@ -148,7 +152,10 @@ bool upload(Art art,reticle::Bounds box,POINT dest,bool useGPU)try{
         }
         shown=art;opacity=value(3);
     }
-    return SetWindowPos(overlay,HWND_TOPMOST,dest.x,dest.y,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+    if(presented&&dest.x==placed.x&&dest.y==placed.y&&extent.cx==w&&extent.cy==h)return true;
+    ++positions;
+    if(!SetWindowPos(overlay,test?nullptr:HWND_TOPMOST,dest.x,dest.y,w,h,SWP_NOACTIVATE|(test?SWP_NOZORDER:SWP_SHOWWINDOW)))return false;
+    placed=dest;extent={w,h};presented=true;return true;
 }catch(...){destroy();return false;}
 // Include borderless and secondary-monitor games without changing the user's gaming profile.
 bool foregroundGame(){
@@ -169,8 +176,11 @@ bool foregroundGame(){
     return gameApp(path);
 }
 void sync(){
-    if(test)return;
-    if(!active){destroy();return;}
+    if(test&&!GetEnvironmentVariableW(L"DRIFT_STABILITY",nullptr,0))return;
+    if(!active){
+        if(presented&&overlay&&!test)ShowWindow(overlay,SW_HIDE);
+        presented=false;plusui::reticlePriority=false;return;
+    }
     load();
     if(opt.aimStyle==6&&!image){active=false;destroy();return;}
     MONITORINFO info{sizeof(info)};
@@ -188,8 +198,11 @@ void sync(){
 }
 void toggle(){
     if(test)return;
-    if(!active)display=MonitorFromWindow(pop,MONITOR_DEFAULTTONEAREST);
-    active=!active;sync();drawBar();
+    if(!active){
+        HWND target=GetForegroundWindow();
+        display=MonitorFromWindow(panel==NONE&&target?target:pop,MONITOR_DEFAULTTONEAREST);
+    }
+    active=!active;sync();if(!fullscreen)drawBar();
     if(opt.aimStyle==6&&!image)showPanel(RETICLE);
 }
 bool usable(int n){return n!=1?!(n==2&&(opt.aimStyle==1||opt.aimStyle==6)&&!opt.aimDot):opt.aimStyle==0;}

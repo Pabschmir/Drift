@@ -1,4 +1,5 @@
 #pragma once
+#include "LayoutCore.h"
 namespace tiles {
 enum Id {Net,Blue,Night,Quiet,Brightness,Mode,Picker,Eject,Record,Cpu,Ram,Memory,Disk,Traffic,Gpu,Shot,Ocr,Notes,Translate,Shazam,Awake,Topmost,Clip,Microphone,Convert,Reticle,Count};
 constexpr const wchar_t* names[]={L"Network connection",L"Bluetooth",L"Night light",L"Do not disturb",L"Brightness",L"Power modes",L"Color picker",L"Eject devices",L"Record desktop",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"Shazam",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair"};
@@ -29,7 +30,7 @@ struct Box{
 struct Grid {
     std::vector<Box> cells;
     int total=0,fixed=0;
-    Grid(const Config& cfg,bool compact,bool divide=false,bool gallery=false){
+    Grid(const Config& cfg,bool compact,bool divide=false,bool gallery=false,bool vertical=false){
         if(gallery){
             int count=0;
             for(int id=0;id<Count;id++)if(!cfg.has(id)){
@@ -42,6 +43,7 @@ struct Grid {
         bool lower=false;
         int col=0,y=0,rh=0;
         for(int id:cfg.order){
+            if(vertical&&id==Brightness)continue;
             if(divide&&!lower&&!cfg.pinned[id]){
                 if(col)y+=rh+8;
                 col=rh=0;lower=true;fixed=y;
@@ -49,10 +51,9 @@ struct Grid {
             int span=cfg.span[id];
             int h=id==Mode?65:id==Brightness?36:id==Night||id==Quiet?40:
                 id==Net||id==Blue?(compact?46:54):id>=Cpu&&id<=Gpu?54:compact?38:span==1?56:44;
-            if(col+span>4){y+=rh+8;col=0;rh=0;}
-            rh=std::max(rh,h);
-            cells.push_back({id,16+col*80,y,80*span-8,h});
-            col+=span;
+            auto tile=layoutCore::drift_place_tile(col,y,rh,span,h);
+            cells.push_back({id,tile.x,tile.y,tile.width,h});
+            col=tile.nextColumn;y=tile.y;rh=tile.rowHeight;
         }
         total=y+rh;
         if(divide&&!lower)fixed=total;

@@ -1,7 +1,12 @@
-struct TrayItem{Str path,name,tip;Str key;Art snapshot;Str liveName;bool eject=false;};
+struct TrayItem{Str path,name,tip;Str key;Art snapshot;Str liveName;bool eject=false;FILETIME stamp{};Art registryArt;};
 vector<TrayItem> tray;
 TrayItem ejectItem;
 bool trayBusy=false;
+bool sameTrayState(const TrayItem& a,const TrayItem& b){
+    if(a.path!=b.path||a.name!=b.name||a.liveName!=b.liveName||a.tip!=b.tip||a.key!=b.key)return false;
+    return a.snapshot==b.snapshot||(a.snapshot&&b.snapshot&&a.snapshot->w==b.snapshot->w&&
+        a.snapshot->h==b.snapshot->h&&a.snapshot->data==b.snapshot->data);
+}
 int trayScroll=0;
 Str trayHint;
 bool pinnedTray(const Str& path){return find(trayPins.begin(),trayPins.end(),path)!=trayPins.end();}
@@ -12,8 +17,9 @@ void pinTray(Str path){
     else trayHint=L"Up to twelve pins";
     persist();drawPanel();drawBar();
 }
+void redrawTrayPanel();
 #include "TrayUpdates.h"
-vector<TrayItem> liveTray(){
+vector<TrayItem> liveTray(const vector<TrayItem>& prior={}){
     // Registry records are hints for hidden icons. Discard stale owners and shell processes.
     vector<TrayItem> found;
     HKEY key=nullptr;
@@ -46,7 +52,7 @@ vector<TrayItem> liveTray(){
         stamp=changed;
         bytes=sizeof(tip);RegGetValueW(key,entry,L"InitialTooltip",RRF_RT_REG_SZ,nullptr,tip,&bytes);
         if(fresh)found.emplace_back();
-        found[index]={path,label(path),tip,entry};
+        found[index]={path,label(path),tip,entry};found[index].stamp=changed;
     }
     set<Str> live;
     HANDLE processes=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
@@ -63,7 +69,11 @@ vector<TrayItem> liveTray(){
     Ptr<IWICImagingFactory> factory;
     if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))){
         for(auto& app:found){
-            app.snapshot=snapshotArt(factory.Get(),key,app.key.c_str());if(!app.snapshot)app.snapshot=fileArt(app.path);
+            auto cached=find_if(prior.begin(),prior.end(),[&](auto& old){return old.path==app.path&&old.key==app.key&&CompareFileTime(&old.stamp,&app.stamp)==0;});
+            if(cached!=prior.end())app.snapshot=cached->registryArt;
+            if(!app.snapshot)app.snapshot=snapshotArt(factory.Get(),key,app.key.c_str());
+            if(!app.snapshot)app.snapshot=fileArt(app.path);
+            app.registryArt=app.snapshot;
         }
     }
     RegCloseKey(key);
@@ -74,11 +84,17 @@ int trayRows();
 void scanTray(bool periodic=false){
     if(test||trayBusy)return;
     trayBusy=true;if(!periodic)trayHint.clear();
-    background([to=bar]{
-        auto list=liveTray();
+    background([to=bar,periodic,prior=periodic?tray:vector<TrayItem>{}]{
+        auto list=liveTray(prior);
         TrayItem eject;
         try{mergeLiveTray(list,eject);}catch(...){}
-        post(to,[=]{tray=list;trayUpdates::overlay(tray);mergeBatteries();ejectItem=eject;trayBusy=false;trayScroll=clamp(trayScroll,0,(int)tray.size()-trayRows());drawBar();drawPanel();});
+        post(to,[list=std::move(list),eject,periodic]()mutable{
+            trayBusy=false;trayUpdates::overlay(list);
+            if(periodic&&sameTrayState(ejectItem,eject)&&equal(list.begin(),list.end(),tray.begin(),tray.end(),sameTrayState))return;
+            tray=std::move(list);mergeBatteries();ejectItem=eject;
+            trayScroll=clamp(trayScroll,0,(int)tray.size()-trayRows());
+            drawBar();redrawTrayPanel();
+        });
     });
 }
 
@@ -209,7 +225,12 @@ void mergeLiveTray(vector<TrayItem>& list,TrayItem& eject){
         erase_if(list,[task](const auto& item){return item.liveName.empty()&&!batteryWidget(task,item);});
     }
 }
-bool invokeTrayButton(IUIAutomationElement* e,bool right){
+bool invokeTrayButton(IUIAutomationElement* e,bool right,bool primaryDefault=false){
+    if(primaryDefault&&!right){
+        Ptr<IUIAutomationLegacyIAccessiblePattern> action;
+        if(SUCCEEDED(e->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,IID_PPV_ARGS(&action)))&&action)
+            return action->DoDefaultAction()==S_OK;
+    }
     if(right){
         Ptr<IUIAutomationElement3> context;
         return SUCCEEDED(e->QueryInterface(IID_PPV_ARGS(&context)))&&context->ShowContextMenu()==S_OK;
@@ -222,15 +243,28 @@ bool invokeTrayButton(IUIAutomationElement* e,bool right){
 }
 // An app gesture must never focus Explorer, expand the chevron or send keys.
 // Reacquire the element on the worker's COM apartment for each gesture.
-bool invokeIcon(const TrayItem& app,bool right,unsigned request){
+bool invokeIcon(const TrayItem& app,bool right,unsigned request,bool primaryDefault){
     TrayControls controls;
-    for(HWND host:{explorerTaskbar(),overflowWindow(true)}){
-        for(auto& button:controls.read(host)){
-            if(request!=trayRequest)return false;
-            if(app.eject){
-                if(ui::ejectButton(button.name))return invokeTrayButton(button.element.Get(),false);
-            }else if(!ui::ejectButton(button.name)&&button.matches(app))return invokeTrayButton(button.element.Get(),right);
+    // Prefer the current exact label to a fuzzy match on the wrong icon.
+    for(int attempt=0;attempt<2&&request==trayRequest;++attempt){
+        Ptr<IUIAutomationElement> best;int score=0;bool ambiguous=false;
+        for(HWND host:{explorerTaskbar(),overflowWindow(true)}){
+            for(auto& button:controls.read(host)){
+                if(request!=trayRequest)return false;
+                bool eject=ui::ejectButton(button.name);
+                if(app.eject!=eject)continue;
+                int rank=eject?4:!app.liveName.empty()&&lower(app.liveName)==lower(button.name)?3:
+                    !app.tip.empty()&&lower(app.tip)==lower(button.name)?2:button.matches(app)?1:0;
+                if(rank>score){best=button.element;score=rank;ambiguous=false;}
+                else if(rank&&rank==score)ambiguous=true;
+            }
         }
+        if(best&&!ambiguous&&request==trayRequest){
+            BOOL available=FALSE;
+            if(SUCCEEDED(best->get_CurrentIsEnabled(&available))&&available)
+                return invokeTrayButton(best.Get(),right,primaryDefault);
+        }
+        if(!attempt)Sleep(35);
     }
     return false;
 }
@@ -317,10 +351,13 @@ void positionTrayPopup(HWND w){
     if(bounds.left!=at.x||bounds.top!=at.y)
         SetWindowPos(w,nullptr,at.x,at.y,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_ASYNCWINDOWPOS);
 }
-void activateTray(TrayItem item,bool right=false){
+struct TrayGesture{TrayItem item;bool right=false,primaryDefault=false;};
+TrayGesture queuedTray;
+void activateTray(TrayItem item,bool right=false,bool primaryDefault=false){
+    if(!test&&trayActionBusy&&!item.path.empty()){queuedTray={item,right,primaryDefault};return;}
     if(test||trayActionBusy)return;
     bool nativeList=item.path.empty();
-    if(!nativeList&&!item.eject&&opt.trayClickMenu)right=true;
+    if(!nativeList&&!item.eject&&!primaryDefault&&opt.trayClickMenu)right=true;
     expectTrayPopup(item,right);
     if(HWND widget=batteryWidget(explorerTaskbar(),item)){
         RECT r{};GetClientRect(widget,&r);
@@ -331,14 +368,33 @@ void activateTray(TrayItem item,bool right=false){
     trayActionBusy=true;
     auto request=++trayRequest;
     SetTimer(bar,37,3500,nullptr);
-    background([to=bar,item,right,request,nativeList]{
+    background([to=bar,item,right,request,nativeList,primaryDefault]{
         bool ok=false;
-        try{ok=nativeList?openWindowsTray(request):invokeIcon(item,right,request);}catch(...){}
+        try{ok=nativeList?openWindowsTray(request):invokeIcon(item,right,request,primaryDefault);}catch(...){}
         post(to,[item,ok,right,request,nativeList]{
             if(request!=trayRequest)return;
             KillTimer(bar,37);trayActionBusy=false;
+            if(!queuedTray.item.path.empty()){
+                auto next=exchange(queuedTray,TrayGesture{});
+                activateTray(next.item,next.right,next.primaryDefault);return;
+            }
             if(!ok){trayPopup={};trayUnavailable(item,right);}
             else if(nativeList)showOverflowHere();
         });
     });
+}
+
+TrayItem pendingTray;
+constexpr UINT trayClickDelay=217;
+void dispatchSingleTray(){
+    KillTimer(bar,trayClickDelay);
+    if(!pendingTray.path.empty())activateTray(exchange(pendingTray,TrayItem{}));
+}
+void queueTrayClick(TrayItem item){
+    dispatchSingleTray();pendingTray=std::move(item);
+    if(!SetTimer(bar,trayClickDelay,GetDoubleClickTime(),nullptr))dispatchSingleTray();
+}
+void doubleTray(TrayItem item){
+    if(!pendingTray.path.empty()&&pendingTray.path!=item.path)dispatchSingleTray();
+    KillTimer(bar,trayClickDelay);pendingTray={};activateTray(item,false,true);
 }

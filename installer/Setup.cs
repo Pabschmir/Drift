@@ -8,9 +8,9 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
 [assembly: AssemblyTitle("Drift Setup")]
-[assembly: AssemblyVersion("0.9.14.0")]
+[assembly: AssemblyVersion("0.10.3.0")]
 class Setup {
-    const string Version="0.9.14";
+    const string Version="0.10.3";
     const string AppId=@"shell:AppsFolder\Drift.Desktop_sdwnykv89he3t!Drift";
     const string Uninstall=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DriftDesktop";
     static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Drift");

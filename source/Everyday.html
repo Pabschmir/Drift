@@ -12,6 +12,10 @@ main{border:1px dashed var(--line);border-radius:15px;padding:14px;background:va
 main.over{border-color:var(--accent)}canvas{max-height:180px;max-width:100%;margin:0 auto 8px;border-radius:7px}
 .item{text-align:left;border-bottom:1px solid var(--line);padding:7px 0}.item span{flex:1;min-width:100px}.item button{padding:4px 10px}
 section{gap:13px}label{display:grid;gap:5px}input[type=range]{accent-color:var(--accent);padding:6px;width:140px}input[type=number]{width:100px}footer{margin-top:17px}#status{flex:1;min-width:180px}#pages{flex:1} [hidden]{display:none!important}
+/* Shared editor controls */
+button,input,select,textarea{font-family:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #168df5;outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
 </style>
 <header><div><h1 id="title"></h1><small>Processed locally · Originals stay untouched</small></div><button id="pick">Choose files</button></header>
 <input type=file hidden id="files">

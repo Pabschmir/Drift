@@ -7,7 +7,7 @@ constexpr Palette palettes[]={
     {0x15171b,0xbcd4e8,90,91,0},{0xe9f5ff,0x529de1,78,88,0},{0x2c2e32,0xc8ced8,100,100,1},
     {0x10182a,0x88b8ff,94,93,0},{0xd4e4ce,0x42634a,82,94,0},{0xffdbe2,0x9d3857,82,94,0},
     {0xe8dffd,0x62469a,84,94,0},{0x39271e,0xffc987,86,94,0},{0x1c2430,0x9edaff,15,74,0},
-    {0x283743,0x72cfff,80,92,0},{0x24313b,0xaddafb,36,74,0}};
+    {0x283743,0x72cfff,80,92,0},{0x808080,0xaddafb,0,74,0}};
 int base=0x21252b,strength=0,coverage=86,solid=0,edge=15,radius=100,shadow=16,blur=100;
 int foreground=0xeeeeee,icons=0xd3eaff,useText=0,useIcons=0,colorful=1;
 enum Option {Background=320,Tint,Opacity,Border,Radius,Shadow,Finish,Blur,TextColor,IconColor,Colored,SaveTheme,LoadTheme,
@@ -45,6 +45,7 @@ void preset(int i){
 template<class F>void fields(F val){
     auto read=[&](PCWSTR key,int& v,int lo=0,int hi=100){v=clamp(val(key,v),lo,hi);};
     read(L"TintRGB",base,0,0xffffff);read(L"TintStrength",strength);
+    if(theme==Liquid&&base==0x24313b&&strength==36){base=0x808080;strength=0;}
     read(L"GlassCoverage",coverage,55,100);read(L"Matte",solid,0,1);
     read(L"Border",edge,0,50);read(L"Curves",radius,0,130);read(L"Shadow",shadow,0,40);
     read(L"BlurAmount",blur);read(L"SettingsColors",colorful,0,1);

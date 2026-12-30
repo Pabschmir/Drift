@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.9.14">Download 0.9.14</a></strong>
+  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.10.3">Download 0.10.3</a></strong>
   &nbsp; · &nbsp; <a href="INSTALL.md">Installation</a>
   &nbsp; · &nbsp; <a href="docs/Gallery.md">Screenshots</a>
   &nbsp; · &nbsp; <a href="Quick-guide.md">Quick guide</a>
@@ -27,8 +27,8 @@ Choose one installer for Windows 11. Both include x64 and ARM64.
 
 | I want to… | Download | First step |
 | --- | --- | --- |
-| Install Drift for my Windows account | [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.9.14/Drift-Setup.exe) | [Check the file](INSTALL.md#check-a-download), run Setup and open Drift from Start. Notification registration may be limited. |
-| Sync Windows notifications using MSIX | [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.9.14/Drift.msixbundle) | Follow the [certificate and installation guide](INSTALL.md#msix-with-notification-support) first. This self-signed preview requires administrator access to establish trust. |
+| Install Drift for my Windows account | [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.10.3/Drift-Setup.exe) | [Check the file](INSTALL.md#check-a-download), run Setup and open Drift from Start. Notification registration may be limited. |
+| Sync Windows notifications using MSIX | [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.10.3/Drift.msixbundle) | Follow the [certificate and installation guide](INSTALL.md#msix-with-notification-support) first. This self-signed preview requires administrator access to establish trust. |
 
 **Already installed?** From 0.9.10 onward use **Settings → Updates → Check for updates**. For earlier versions, portable copies or a change of installer, follow the [upgrade steps](INSTALL.md#update-drift).
 
@@ -37,7 +37,7 @@ Choose one installer for Windows 11. Both include x64 and ARM64.
 1. Open Drift from Windows Start. Choose a look, launcher layout and motion style in **Set up Drift**. Reopen it anytime under **Settings → General**.
 2. Click the **three strokes** at the top left for Settings. Keep the Windows taskbar visible while you try Drift. Later, enable **Launch at sign-in** and **Replace Windows taskbar** for automatic replacement at login. Move the pointer to the bottom edge to reveal the dock.
 3. Drag apps into your preferred order. Right-click for folders and separators. Hold **Ctrl** and drag an app onto a folder to add a shortcut.
-4. Click the **sliders** on the bar to open Control Center. Click the **pencil** to add controls, drag to reorder or click a tile to resize or remove it.
+4. Click the **sliders** on the bar to open Control Center. Choose **+** to edit, drag controls into place, or pull a lower-right handle to resize. [Learn about pages, profiles and sliders](docs/Control-Center.md).
 
 **Quit anytime** with <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd>.
 
@@ -50,23 +50,25 @@ This hides Explorer taskbars on all connected displays. Turn replacement off or 
 
 </details>
 
-## On the main branch
+## What's new in 0.10.3
 
-Open **Settings → General → Drift health** for CPU and private memory readings. Drift slows background scans under sustained load. General also includes **Block online lookups**. See [health, privacy and safe startup](Quick-guide.md#health-privacy-and-recovery) and the [changelog](CHANGELOG.md).
+**Build your own Control Center.** Drag controls onto custom pages, resize them from the corner and adjust sound or brightness anywhere along a slider. [See the editing guide](docs/Control-Center.md).
 
-The screenshots show the latest development build. It adds Satin and Smoked glass finishes, refines opacity and updates the Settings icons and spacing. The [published 0.9.14 installers](https://github.com/Pabschmir/Drift/releases/tag/v0.9.14) predate these changes.
+![Control Center editing with gallery and placement preview](docs/images/editor.png)
 
-![Focus timer and activity panels in Matte, Satin, Smoked glass, Frosted, Liquid glass and Clear](docs/images/materials.png)
+**Reduce background work.** Open **Settings → General → Automatic gaming efficiency** to pause background scans and live glass during games. Add an app under **Efficiency exceptions** to keep normal behavior. Crosshair reuses its window and artwork between toggles.
 
-[Browse all 13 screenshots](docs/Gallery.md) · [Build this version](CONTRIBUTING.md#build-on-windows-11)
+**Check resource use.** Open **General → Drift health** for CPU and private memory. See the [before and after measurements](PERFORMANCE.md), [test coverage](REGRESSION_TESTS.md) and [health and recovery guide](Quick-guide.md#health-privacy-and-recovery). Gameplay FPS and long sessions still need testing.
 
-## New in 0.9.14
+**Find tools faster.** Settings has clearer row icons. Quick Notes lets you filter by color, Translate keeps Google as an explicit browser action, and tray icons use Windows accessibility actions.
 
-**Personalisation.** Mix materials on six surfaces, load a local icon pack and tint Drift with your wallpaper. Tune the spring bounce or turn motion off. New users get a three-step setup guide. Song-change popups are off by default.
+## Choose a finish
 
-**Desktop experience.** Try the minimal island, drop files on the bar, arrange desktop widgets, browse dock stacks, snooze notifications and save workspace sessions.
+![Matte, Satin, Smoked glass, Frosted, Liquid glass and Clear on the same controls](docs/images/materials.png)
 
-**Everyday tools.** Create reminders, work with images and PDFs, manage transfers and access file actions from the launcher. See the [quick guide](Quick-guide.md) for commands and limitations.
+For glass without screen capture, choose **Liquid glass** in **Settings → Appearance** and select **Native · no capture**. Balanced and Full use Windows Graphics Capture for refraction. Windows may display a capture border and omit affected surfaces from screenshots. Drift does not save the frames. [How glass works](docs/MaterialLab.md)
+
+[Browse the gallery](docs/Gallery.md) · [Full changelog](CHANGELOG.md) · [Build from source](CONTRIBUTING.md#build-on-windows-11)
 
 ## Launcher and desktop shortcuts
 

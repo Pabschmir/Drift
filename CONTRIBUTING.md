@@ -4,6 +4,8 @@ Fork the project on GitHub, clone your fork and make a branch for each change. O
 
 ## Build on Windows 11
 
+Drift uses [Rust layout helpers](docs/Rust-layout.md) when the matching Rust target is installed. The C++ fallback supports the same build command. Run `./tools/Check-Layout.ps1` after changes to either implementation.
+
 Run these commands in PowerShell from the repository root. The first build downloads LLVM-MinGW and Microsoft C++/WinRT and WebView2 SDKs. The compiler stays in Drift-build. No Visual Studio installation is required.
 
 ```powershell
@@ -31,7 +33,7 @@ For a repeatable check, let Drift settle, open and close the same panels repeate
 
 ## Release checks
 
-Run `./tools/Set-Version.ps1` to verify the current version across the build, source and installer. Preview a future change with `./tools/Set-Version.ps1 -Version 0.9.15 -WhatIf`. Omit `-WhatIf` to apply it, then rebuild. Update release links only once the assets exist.
+Run `./tools/Set-Version.ps1` to verify the current version across the build, source and installer. Preview a future change with `./tools/Set-Version.ps1 -Version 0.10.4 -WhatIf`. Omit `-WhatIf` to apply it, then rebuild. Update release links only once the assets exist.
 
 The native checks exercise the resource guard with simulated load. For the optional routing check, set `DRIFT_CHECK_ROUTE=1` in the test environment. It needs two outputs and no existing route for the test app. It temporarily changes the test app route and verifies restoration. Review check.txt for skipped hardware tests.
 

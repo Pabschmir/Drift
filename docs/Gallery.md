@@ -1,6 +1,6 @@
 # Drift screenshot gallery
 
-These previews use sample data from the current Windows x64 build on main. The [0.9.14 release](https://github.com/Pabschmir/Drift/releases/tag/v0.9.14) predates the latest material and Settings changes.
+These screenshots use sample data. Explore [Drift 0.10.3](https://github.com/Pabschmir/Drift/releases/tag/v0.10.3) on Windows 11.
 
 [Install Drift](../INSTALL.md) · [Quick guide](../Quick-guide.md) · [Project home](../README.md)
 
@@ -9,6 +9,12 @@ These previews use sample data from the current Windows x64 build on main. The [
 Choose Bar, Pill, Notch or Multi-notch under Appearance. Open the sliders on the bar to reach Control Center.
 
 ![Bar layouts and Control Center](images/islands.png)
+
+## Control Center editor
+
+Select **+** to edit pages, drag tiles and resize controls. [Explore the editor](Control-Center.md).
+
+![Editor gallery, resize handles and placement preview](images/editor.png)
 
 ## Mixer, notifications and app folders
 

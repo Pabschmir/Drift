@@ -55,12 +55,49 @@ hr{border:0;border-top:1px solid var(--line)}
 #noteCommand.restore:before{content:"\E7A7"}
 #noteCommand:not(.restore){color:color-mix(in srgb,currentColor 42%,#ed5050)}
 #noteCommand:not(.restore):hover{background:#e8454525}
+/* Keep custom note colours. The library and new notes use an ink surface. */
+html,#library{background:#060607;color:#f2f2f4;color-scheme:dark}
+#library{padding:14px 16px}
+#library header{gap:8px}
+h1{font-size:17px;letter-spacing:-.3px}
+#new,#newNote{background:#ffd354;color:#151515;box-shadow:none;border-radius:11px}
+#new:hover,#newNote:hover{background:#ffe298}
+#search,.card,#body{border:1px solid #ffffff0d;border-radius:13px}
+#search{background:#141416;padding:12px 14px}
+.filters{padding:10px 0;gap:6px}
+.filters select{color:#c0c1c5;background:#171719;padding:6px 8px;border-radius:14px}
+.card{background:#121214;padding:13px 15px;margin-bottom:8px}
+.card:hover{background:#1c1c20}
+.card strong:before{content:"";display:inline-block;width:8px;height:8px;margin:0 9px 2px 0;border-radius:50%;background:var(--t)}
+.card p{line-height:1.55;color:#dedee2}
+.card small{font-size:11px;color:#a5a5aa}
+#editor{border-top-width:2px}
+#body{font-size:15px;line-height:1.62;padding:13px 15px;margin:8px 13px;background:color-mix(in srgb,var(--fg) 4%,var(--bg))}
+#title{font-size:19px;margin:0 14px}
+#body:focus,#search:focus{outline:2px solid #168df5;outline-offset:-2px}
+footer{padding-inline:14px}
+/* Shared editor controls */
+button,input,select,textarea{font-family:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #168df5;outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
+#byColor,#colourChoices button{display:flex;align-items:center;gap:7px;padding:6px 9px;border-radius:12px;background:#171719;color:#e9e9ed;font-size:12px;white-space:nowrap}
+.filters{flex-wrap:wrap}
+#colourChoices{position:fixed;inset:auto auto auto 12px;top:114px;max-height:calc(100vh - 128px);margin:0;overflow:auto;color:white;background:#171719;border:1px solid #ffffff24;border-radius:14px;padding:5px;min-width:170px}
+#colourChoices button{width:100%;padding:9px}
+#colourChoices button:hover,#colourChoices button:focus-visible{background:#303034}
+.swatch{width:14px;height:14px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 1px #ffffff42;background:var(--swatch,conic-gradient(#f96565,#efdc76,#57c890,#7599ec,#f96565))}
+.card.tinted{background:color-mix(in srgb,var(--t) 85%,#111);color:var(--ink);border:1px solid #ffffff15}
+.card.tinted:hover{box-shadow:inset 0 0 0 2px currentColor}
+.card.tinted strong:before{display:none}
+.card.tinted strong,.card.tinted p,.card.tinted small{color:inherit}
+.card.tinted small{opacity:.86}
+.card.tinted small.late{color:inherit!important;text-decoration:underline}
 </style></head><body>
 <main id="library" hidden>
 <header><h1 class="grow">Quick Notes</h1><button id="new" aria-label="New note" title="New note · Ctrl+N"><svg class="plus" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M10 3v14"/></svg></button></header>
 <input id="search" type="search" placeholder="Search notes" aria-label="Search notes">
 <div class="row filters"><select id="filter" aria-label="Filter"><option>All notes</option><option>Pinned</option><option>Upcoming</option><option>Due today</option><option>Overdue</option><option>Completed</option><option>Trash</option></select>
-<select id="byColor" aria-label="Colour"></select><select id="order" aria-label="Sort by"><option>Edited</option><option>Created</option><option>Colour</option><option>Title</option></select></div>
+<button id="byColor" value="" aria-label="Filter by colour" popovertarget="colourChoices">All colours</button><div id="colourChoices" popover></div><select id="order" aria-label="Sort by"><option>Edited</option><option>Created</option><option>Colour</option><option>Title</option></select></div>
 <div id="list"></div><div id="count" class="minor"></div></main>
 <main id="editor" hidden>
 <header><button id="newNote" aria-label="New note" title="New note · Ctrl+N"><svg class="plus" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M10 3v14"/></svg></button><button id="libraryBtn" title="Notes list · Ctrl+L">☰</button><span class="minor grow" id="status"></span><button class="chip" id="remind">Due date</button><button id="paint" title="Note colours"></button><button id="pin" class="chip">Pin</button><button id="action" title="Note actions" aria-haspopup="true">•••</button></header>
@@ -113,6 +150,11 @@ function drawList(){
  items.sort((a,b)=>String(a[key]).localeCompare(String(b[key]))*(['title','color'].includes(key)?1:-1)||b.id-a.id)
  for(const n of items){
  const card=document.createElement('button');card.className='card';card.style.setProperty('--t',n.color||'#a8a198')
+ if(valid(n.color)){
+  card.classList.add('tinted')
+  const [r,g,b]=values(n.color).map(x=>Math.pow(((x*.85+2.55)/255+.055)/1.055,2.4))
+  card.style.setProperty('--ink',.2126*r+.7152*g+.0722*b>.18?'#060607':'#ffffff')
+ }
  const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;card.append(el);return el}
  add('strong',(n.pinned?'◆  ':'')+n.title);add('p',n.plain||'Empty note')
  const caption=add('small',n.done?'✓ Completed':n.due?'Due '+pretty(n.due):'Edited '+pretty(n.updated))
@@ -127,7 +169,30 @@ function drawList(){
  if(!items.length)box.textContent=q?'No matching notes':filter==='All notes'?'Choose + to write your first note.':'No notes here.'
  $('count').textContent=items.length+' note'+(items.length===1?'':'s');box.scrollTop=pos
 }
-for(const id of ['search','filter','byColor','order'])$(id).oninput=drawList
+function colourLabel(c){
+ if(!c)return 'All colours'
+ const [r,g,b]=values(c),hi=Math.max(r,g,b),lo=Math.min(r,g,b),range=hi-lo
+ if(range<20)return hi<45?'Black':hi>225?'White':hi<120?'Dark grey':'Grey'
+ const hue=(((hi===r?(g-b)/range:hi===g?2+(b-r)/range:4+(r-g)/range)*60)+360)%360
+ return (hi<130?'Dark ':lo>150?'Light ':'')+['Red','Orange','Yellow','Lime','Green','Mint','Teal','Sky','Blue','Purple','Violet','Pink','Red'][Math.round(hue/30)]
+}
+function swatch(el,c){
+ const icon=document.createElement('span');icon.className='swatch'
+ if(c)icon.style.setProperty('--swatch',c)
+ el.replaceChildren(icon,document.createTextNode(colourLabel(c)))
+ el.title=c?colourLabel(c)+' · '+c:'All colours'
+}
+function colourFilter(){
+ const button=$('byColor'),menu=$('colourChoices'),colors=new Set(['',...rows.map(r=>r.color).filter(valid)])
+ if(!colors.has(button.value))button.value=''
+ swatch(button,button.value);menu.replaceChildren()
+ for(const c of colors){
+  const option=document.createElement('button');swatch(option,c)
+  option.onclick=()=>{button.value=c;swatch(button,c);menu.hidePopover();drawList();button.focus()}
+  menu.append(option)
+ }
+}
+for(const id of ['search','filter','order'])$(id).oninput=drawList
 $('new').onclick=$('newNote').onclick=()=>send('new')
 $('libraryBtn').onclick=()=>send('list')
 function label(){
@@ -401,15 +466,12 @@ bridge.addEventListener('message',({data:d})=>{
  if(d.saved){$('status').textContent=d.saved==='ok'?'Saved':'Save failed · Check space or remove images';$('status').classList.toggle('error',d.saved!=='ok');return}
  if(d.rows){
  rows=d.rows;$('library').hidden=false
- const select=$('byColor'),prev=select.value
- select.replaceChildren(new Option('Colours',''))
- for(const c of new Set(rows.map(r=>r.color).filter(valid)))select.add(new Option(c,c))
- select.value=prev
+ colourFilter()
  if(!initialized||d.search){$('search').value=d.search;$('search').focus()}
  drawList()
  }else if(d.note){
  note=d.note;options=d.options||{};theme=d.theme;note.pinned=d.pinned
- if(!valid(note.color))note.color=valid(options.color)?options.color:'#354f40'
+ if(!valid(note.color))note.color=valid(options.color)?options.color:'#060607'
  $('editor').hidden=false;$('title').value=note.title||''
  if(note.html)ed.replaceChildren(clean(note.html));else ed.innerText=note.plain||''
  paint();label();ed.focus();$('status').textContent='Saved'

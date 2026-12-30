@@ -143,13 +143,15 @@ void scanVolume(Str root,FileQuery q,unsigned token,HWND to){
         }
         if(!hits.empty()&&GetTickCount64()>flush)send(false);
     };
-    for(auto& d:index.catalog){if(token!=revision)return;visit(d);}
+    for(auto& d:index.catalog){if(token!=revision)return;if(plusui::deferIndex.load()){send(true,true);return;}visit(d);}
     if(!hits.empty()&&!index.pending.empty())send(false);
     if(index.pending.empty()||token!=revision){send(true);return;}
     set<Str> seen;
     for(auto& d:index.catalog){if(token!=revision)return;seen.insert(lower(d.path));}
-    deque<Str> overflow;
+    deque<Str> overflow;bool deferred=false;
     while(!index.pending.empty()&&token==revision){
+        if(token!=revision)return;
+        if(plusui::deferIndex.load()){deferred=true;break;}
         auto dir=std::move(index.pending.front());index.pending.pop_front();
         if(!seen.insert(lower(dir)).second)continue;
         WIN32_FIND_DATAW data{};
@@ -175,5 +177,5 @@ void scanVolume(Str root,FileQuery q,unsigned token,HWND to){
         page.names.shrink_to_fit();index.catalog.push_back(std::move(page));
     }
     index.pending.insert(index.pending.end(),make_move_iterator(overflow.begin()),make_move_iterator(overflow.end()));
-    index.touched=GetTickCount64();send(true);
+    index.touched=GetTickCount64();send(true,deferred);
 }

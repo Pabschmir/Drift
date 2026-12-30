@@ -192,7 +192,7 @@ void clickAt(int x,int y,HWND owner=pop){
         else lyrics::click(x,y-286,344,246);
         return;
     }
-    if(id==9){hidePanel();return;}
+    if(id==9){if(owner==pop&&centerChild)navigatePanel(CENTER);else hidePanel();return;}
     if(id==10){openPrefs(4);return;}
     auto volume=playerVolume();
     if(id==8&&volume){

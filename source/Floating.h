@@ -215,7 +215,7 @@ struct View {
         }
         if(msg==WM_TIMER){
             if(v->type==COUNTDOWN&&(!plusui::due||plusui::shutdownDue)){DestroyWindow(w);return 0;}
-            bool idle=IsIconic(w)||v->collapsed||!IsWindowVisible(w)||(v->type==VISUALVIEW&&plusui::conserve());
+            bool idle=IsIconic(w)||v->collapsed||!IsWindowVisible(w)||(plusui::conserve()&&(v->type==VISUALVIEW||v->type==GAMEVIEW||v->type==DEVICEVIEW));
             if(v->type==VISUALVIEW&&idle!=v->slowVisual){
                 SetTimer(w,1,idle?500:45,nullptr);
                 v->slowVisual=idle;
@@ -293,7 +293,7 @@ struct View {
         if(test)return;
         if(type==PLAYER)mini::start();
         else if(type>=SHELFVIEW)SetTimer(win,1,type==VISUALVIEW?45:type==GAMEVIEW?1500:type==DEVICEVIEW?1000:type==SHELFVIEW?2000:500,nullptr);
-        else if(type!=QRVIEW)SetTimer(win,1,type==CALENDAR?10000:type==FORECAST?5000:type==LYRICVIEW?1000:250,nullptr);
+        else if(type!=QRVIEW)SetTimer(win,1,type==CALENDAR?10000:type==FORECAST?5000:type==LYRICVIEW||type==COUNTDOWN?1000:250,nullptr);
         if(desktop){layer(true);ShowWindow(win,SW_SHOWNOACTIVATE);}
         else{ShowWindow(win,SW_SHOW);SetForegroundWindow(win);}
     }

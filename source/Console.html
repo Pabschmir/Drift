@@ -28,6 +28,10 @@ kbd{background:var(--wash);border:1px solid var(--line);border-radius:6px;font:1
 svg{height:16px;width:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 #brand{color:var(--accent);width:22px;height:22px;margin:0 5px}
 @media(max-width:600px){button span,#brand{display:none}button{padding:6px}body{padding:0 5px}footer{gap:3px}kbd{margin-left:2px}}
+/* Shared editor controls */
+button,input,select,textarea{font-family:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #168df5;outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
 </style>
 <header><svg id="brand" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></svg><select id="shell" aria-label="Shell"><option>PowerShell</option><option>CMD</option><option>Linux · WSL</option></select><span id="label"></span><button id="preferred" title="Make default" aria-label="Make default"><svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9Z"/></svg><span>Make default</span></button><button id="admin" title="Administrator" aria-label="Administrator"><svg viewBox="0 0 24 24"><path d="m12 3 8 3v5q0 6-8 10-8-4-8-10V6Z"/></svg><span>Administrator</span></button><button id="expand" title="Expand" aria-label="Expand"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M4 14v6h6m-6 0 7-7"/></svg><span>Expand</span></button><button id="close" title="Close">✕</button></header>
 <div id="term"></div>

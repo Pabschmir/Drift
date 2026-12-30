@@ -425,6 +425,28 @@ bool gameApp(const Str& path){
         s.find(L"\\epic games\\")!=Str::npos||s.find(L"\\gog galaxy\\games\\")!=Str::npos||
         s.ends_with(L"-win64-shipping.exe")||s.ends_with(L"\\robloxplayerbeta.exe");
 }
+// Only the foreground app affects scheduling. The profile rule still uses the
+// existing list of running games so switching windows need not reload profiles.
+void updateEfficiency(){
+    HWND fg=GetForegroundWindow();DWORD pid=0;
+    GetWindowThreadProcessId(fg,&pid);
+    static DWORD prior=0;static Str path;
+    if(pid!=prior){prior=pid;path=pid&&pid!=GetCurrentProcessId()?processPath(pid):Str{};}
+    plusui::exempt=any_of(plusui::efficiencyExceptions.begin(),plusui::efficiencyExceptions.end(),
+        [&](auto& item){return !_wcsicmp(item.c_str(),path.c_str());});
+    bool fills=false;
+    if(!path.empty()&&fg!=GetShellWindow()&&fg!=GetDesktopWindow()){
+        wchar_t kind[64]{};GetClassNameW(fg,kind,64);
+        RECT r{};MONITORINFO mi{sizeof(mi)};
+        if(wcscmp(kind,L"WorkerW")&&wcscmp(kind,L"Progman")&&GetClientRect(fg,&r)&&
+           GetMonitorInfoW(MonitorFromWindow(fg,MONITOR_DEFAULTTONEAREST),&mi)){
+            POINT origin{};ClientToScreen(fg,&origin);auto m=mi.rcMonitor;
+            fills=abs(origin.x-m.left)<=2&&abs(origin.y-m.top)<=2&&r.right>=m.right-m.left-2&&r.bottom>=m.bottom-m.top-2;
+        }
+    }
+    plusui::foregroundGame=fills||gameApp(path);
+    plusui::deferIndex=plusui::conserve();
+}
 namespace downloads {
 // Browsers don't expose a common byte total. Show activity only while
 // a partial file is growing and just one matching browser is open.
@@ -464,7 +486,7 @@ void updateActivity(){
         return it.kind==APP&&!it.windows.empty()&&gameApp(it.path);
     });
 
-    if(fullscreen||test||plusui::reticlePriority||sprites.size()!=items.size())return;
+    if(fullscreen||test||plusui::conserve()||sprites.size()!=items.size())return;
     bool changed=false;
     array<int,2> browsers{};
     for(auto& it:items){int f=downloads::family(it);if(f>=0)browsers[f]++;}

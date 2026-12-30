@@ -1,6 +1,6 @@
 namespace motion {
 float scaledDuration(float duration){return duration*(studioPrefs::effect==1?1.6f:studioPrefs::effect==3?1.4f:1.22f)*100.f/plusui::speed;}
-bool enabled=true,barFrame=false,panelFrame=false;
+bool enabled=true,barFrame=false,panelFrame=false,paintingPrefs=false,prefsFramePending=false;
 void preferences(){
     BOOL on=TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&on,0);
@@ -34,24 +34,31 @@ struct Frames {
     ~Frames(){stop();}
 } frames;
 void request(bool strip=false){
+    if(paintingPrefs&&!strip)prefsFramePending=true;
     auto& pending=strip?barFrame:panelFrame;
     if(!test&&!pending){
         if(!barFrame&&!panelFrame)frames.schedule(bar);
         pending=true;
     }
 }
+double fixtureTime=0;
 struct Value {
-    float from=0,target=0;double stamp=0;
+    float from=0,target=0,velocity=0;double stamp=0;
+    void advance(float dt,float omega){
+        auto state=layoutCore::drift_step(from,velocity,target,omega,dt,expf(-omega*dt));
+        from=state.x;velocity=state.velocity;
+    }
     float display(float next,bool strip=false,float duration=145){
-        if(test||!enabled){from=target=next;stamp=0;return next;}
-        duration=scaledDuration(duration);
-        auto now=nowMs();
-        if(!stamp){stamp=now;from=target=next;}
-        float t=max(0.f,1-float(now-stamp)/duration);
-        float current=target+(from-target)*t*t*(studioPrefs::effect==1?3-2*t:t);
-        if(target!=next){from=current;target=next;stamp=now;}
-        if(abs(current-target)>.001f){request(strip);return current;}
-        return from=target;
+        double now=fixtureTime?fixtureTime:nowMs();
+        if((test&&!fixtureTime)||!enabled||!design::intensity||!stamp){
+            from=target=next;velocity=0;stamp=now;return next;
+        }
+        // Exact critically damped response. Retain velocity when a target changes mid-flight.
+        float dt=float(now-stamp);stamp=now;
+        float omega=8.f/max(1.f,scaledDuration(duration)*(.3f+.01f*design::intensity));
+        advance(dt,omega);target=next;
+        if(abs(from-target)>.001f||abs(velocity)>.0001f){request(strip);return from;}
+        velocity=0;return from=target;
     }
 };
 Value brightnessValue,powerMode,dropHeight,radioSwitch[2],tile[tiles::Count],playerVolume;

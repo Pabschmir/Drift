@@ -1,0 +1,7 @@
+101 ICON "Drift.ico"
+146 RCDATA "fonts/onest/Onest.ttf"
+147 RCDATA "fonts/phosphor/Phosphor.ttf"
+148 RCDATA "fonts/phosphor/Phosphor-Fill.ttf"
+150 RCDATA "fonts/phosphor/LICENSE"
+149 RCDATA "fonts/onest/OFL.txt"
+201 RCDATA "Optics.hlsl"

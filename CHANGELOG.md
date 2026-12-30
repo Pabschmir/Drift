@@ -1,6 +1,18 @@
 # Drift changes
 
-## Unreleased
+## 0.10.3 stabilization preview
+
+- Crosshair now reuses its window and uploaded artwork between toggles. Turning it off hides the overlay. Switching rendering paths or quitting releases it. Existing hotkeys and style preferences carry over.
+- Automatic gaming efficiency recognizes foreground games and full-screen clients. Add executable exceptions in Settings. Background indexing, previews and live glass yield while efficiency is active.
+- Settings keeps its independent window, resize edges and drag region. Removed the decorative dots and grip, added more specific row icons and delayed release of the hidden drawing surface.
+- Native glass works without display capture. Optional live glass coalesces arriving frames and uses a stronger edge lens with neutral colour.
+- Quick Notes adds swatch filtering and tints the whole card. Translate has matching controls, cancels outstanding work on close and keeps Google Translate an explicit browser action.
+- Tray icons use the current Windows accessibility label and distinguish default actions from context menus. Unavailable actions no longer redirect to the app list.
+- Calendar, existing timers, launcher commands and the Control Center layout format are unchanged. See [performance measurements](PERFORMANCE.md) and [test coverage](REGRESSION_TESTS.md) for limitations.
+
+### Also included since 0.9.14
+
+- Arrange Control Center tiles across pages, resize controls and edit horizontal sliders. The Windows builds include the Rust layout engine.
 
 - See Drift’s CPU and private memory use under **General → Drift health**. Sustained load slows background scans and reduces cache sizes.
 - Start with `--safe` to use a separate preferences file. Drift also makes a backup of the current preferences at normal startup.
