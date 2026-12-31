@@ -1,9 +1,9 @@
 #pragma once
 #include "LayoutCore.h"
 namespace tiles {
-enum Id {Net,Blue,Night,Quiet,Brightness,Mode,Picker,Eject,Record,Cpu,Ram,Memory,Disk,Traffic,Gpu,Shot,Ocr,Notes,Translate,Shazam,Awake,Topmost,Clip,Microphone,Convert,Reticle,Count};
-constexpr const wchar_t* names[]={L"Network connection",L"Bluetooth",L"Night light",L"Do not disturb",L"Brightness",L"Power modes",L"Color picker",L"Eject devices",L"Record desktop",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"Shazam",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair"};
-static_assert(std::size(names)==Count);
+enum Id {Net,Blue,Night,Quiet,Brightness,Mode,Picker,Eject,Record,Cpu,Ram,Memory,Disk,Traffic,Gpu,Shot,Ocr,Notes,Translate,Retired19,Awake,Topmost,Clip,Microphone,Convert,Reticle,Count};
+constexpr const wchar_t* names[]={L"Network connection",L"Bluetooth",L"Night light",L"Do not disturb",L"Brightness",L"Power modes",L"Color picker",L"Eject devices",L"Record desktop",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair"};
+static_assert(Retired19==19&&std::size(names)==Count);
 struct Config {
     std::vector<int> order{Net,Blue,Night,Quiet,Brightness,Mode,Picker,Eject,Record};
     std::array<int,Count> span{2,2,2,2,4,4,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
@@ -14,7 +14,7 @@ struct Config {
     }
     bool has(int id)const{return std::find(order.begin(),order.end(),id)!=order.end();}
     void move(int id,int index){
-        if(id<0||id>=Count)return;
+        if(id==Retired19||id<0||id>=Count)return;
         std::erase(order,id);
         order.insert(order.begin()+std::clamp(index,0,int(order.size())),id);
     }
@@ -33,7 +33,7 @@ struct Grid {
     Grid(const Config& cfg,bool compact,bool divide=false,bool gallery=false,bool vertical=false){
         if(gallery){
             int count=0;
-            for(int id=0;id<Count;id++)if(!cfg.has(id)){
+            for(int id=0;id<Count;id++)if(id!=Retired19&&!cfg.has(id)){
                 int y=count/3*80;
                 cells.push_back({id,16+count%3*107,y,98,72});
                 total=y+72;++count;
@@ -43,6 +43,7 @@ struct Grid {
         bool lower=false;
         int col=0,y=0,rh=0;
         for(int id:cfg.order){
+            if(id==Retired19)continue;
             if(vertical&&id==Brightness)continue;
             if(divide&&!lower&&!cfg.pinned[id]){
                 if(col)y+=rh+8;

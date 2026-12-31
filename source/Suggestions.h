@@ -1,6 +1,6 @@
 #pragma once
 // Included inside launcher. No history database or profile is copied.
-struct Suggestion {Str name,path;int kind;Art image;}; // 0 frequent, 1 last visited, 2 recent Windows item
+struct Suggestion {Str name,path;int kind;Art image;bool folder=false;}; // 0 frequent, 1 last visited, 2 recent Windows item
 vector<Suggestion> suggestions;
 int tab=0;
 unsigned generation=0;
@@ -81,11 +81,11 @@ void recentWindows(vector<Suggestion>& out){
     do{links.push_back(fd);}while(FindNextFileW(h,&fd));FindClose(h);
     sort(links.begin(),links.end(),[](auto& a,auto& b){return CompareFileTime(&a.ftLastWriteTime,&b.ftLastWriteTime)>0;});
     for(size_t i=0;i<min<size_t>(links.size(),48);++i){
-        Ptr<IShellLinkW> link;Ptr<IPersistFile> file;wchar_t target[4096]{};
+        Ptr<IShellLinkW> link;Ptr<IPersistFile> file;WIN32_FIND_DATAW dest{};wchar_t target[4096]{};
         if(FAILED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link)))||FAILED(link.As(&file))||
            FAILED(file->Load((Str(root)+L"\\"+links[i].cFileName).c_str(),STGM_READ))||
-           link->GetPath(target,4096,nullptr,SLGP_RAWPATH)!=S_OK||!*target||PathIsUNCW(target)||PathIsRelativeW(target))continue;
-        out.push_back({PathFindFileNameW(target),target,2});
+           link->GetPath(target,4096,&dest,SLGP_RAWPATH)!=S_OK||!*target||PathIsUNCW(target)||PathIsRelativeW(target))continue;
+        out.push_back({PathFindFileNameW(target),target,2,{},bool(dest.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)});
     }
 }
 const vector<Str> sources={L"Frequent",L"Suggested",L"Windows recent",L"Off",L"Last visited"};
@@ -174,7 +174,7 @@ void addLocalSuggestions(vector<Suggestion>& sites){
         if(GetDriveTypeW(root)!=DRIVE_FIXED)return;
         auto attr=GetFileAttributesW(s.path.c_str());
         if(attr==INVALID_FILE_ATTRIBUTES||(attr&(FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM)))return;
-        local.push_back(std::move(s));
+        s.folder=bool(attr&FILE_ATTRIBUTE_DIRECTORY);local.push_back(std::move(s));
     };
     for(auto& s:recent){
         add(std::move(s));
@@ -206,7 +206,9 @@ void refreshSuggestions(){
         if(source==1)addLocalSuggestions(data);
         post(to,[serial,data=std::move(data)]()mutable{
             if(panel!=START_APPS||serial!=generation)return;
-            suggestions=std::move(data);matchHistory();loadIcons();drawPanel();
+            if(hub::active)return;
+            auto keep=unified::anchor();
+            suggestions=std::move(data);matchHistory();unified::compose(keep);loadIcons();drawPanel();
         });
     });
 }

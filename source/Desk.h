@@ -82,8 +82,7 @@ bool parseRules(Str data,vector<Rule>& out){
 bool validateRules(Str data){vector<Rule> v;return parseRules(data,v);}
 // Lazily index settings and command files once per launcher session.
 optional<vector<Rule>> cachedRules;
-vector<pair<Str,Str>> settingNames;
-void resetIndex(){cachedRules.reset();settingNames.clear();}
+void resetIndex(){cachedRules.reset();}
 const vector<Rule>& commands(){
     if(!cachedRules){
         cachedRules.emplace();
@@ -111,29 +110,12 @@ void setup(){
     registerAction(L"Switch windows",L"Search running apps",[]{switcher();});
 }
 void openSuggestion(Str query){h::set(query);}
-void enrich(Str key){
-    using namespace launcher;
-    auto addResult=[&](Str name,Str target){
-        if(picks.size()>=2||!fuzzy(lower(name),key))return;
-        picks.push_back(int(suggestions.size()));suggestions.push_back({name,target,5});
-    };
-    for(auto& item:registry())addResult(item.title,L":"+item.title);
-    for(auto& item:h::commands)addResult(item.name,L">"+Str(item.example));
-    for(auto& item:commands())addResult(item.first,L":"+item.first);
-    if(picks.size()>=2)return;
-    if(settingNames.empty()){
-        int saved=page;auto savedRows=std::move(::rows);
-        for(int id:navOrder){
-            page=id;buildRows();
-            for(auto& row : ::rows)if(row.id)settingNames.emplace_back(lower(row.title),row.title);
-        }
-        page=saved;::rows=std::move(savedRows);
-    }
-    for(auto& [folded,name]:settingNames){
-        if(folded.find(key)!=Str::npos)addResult(name,L":"+name);
-        if(picks.size()>=2)break;
-    }
 }
+void launcher::unified::addLocalCommands(){
+    for(auto& a:desk::registry())add(Other,a.title,a.detail,0xe756,L":"+a.title);
+    for(auto& rule:desk::commands())add(Other,rule.first,L"workflow",0xe756,L":"+rule.first);
+}
+namespace desk {
 void controls(Str key){
     key=lower(clean(key));h::begin();
     for(auto& r:commands())if(fuzzy(lower(r.first),key))suggest(r);

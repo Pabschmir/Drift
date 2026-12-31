@@ -1,7 +1,13 @@
 #include "Layout.h"
 #include "CenterLayout.h"
 namespace ui=layout;
+#include "MediaFilter.h"
+namespace displays {void save();bool secondaryVisible(int);}
+bool profileWriteFailed=false;
+#include "SearchPreferences.h"
 struct Options {
+    searchPrefs::Config search;
+    MediaFilter mediaFilter;
     static ui::Layout minimal(){
         ui::Layout l;l.zone.fill(0);l.zone[ui::Bell]=1;l.zone[ui::Clock]=2;l.zone[ui::Music]=3;return l;
     }
@@ -10,7 +16,7 @@ struct Options {
     int secondEdge=1;
     tiles::Config center;
     bool seconds=false,secondSeconds=true;
-    bool visible(int i)const{return widgets.zone[i]||(secondBar&&secondWidgets.zone[i]);}
+    bool visible(int i)const{return widgets.zone[i]||displays::secondaryVisible(i);}
     int barEdge=1,dockEdge=3;
     bool holidays=false,secondBar=false;
     int secondSize=120;
@@ -28,8 +34,10 @@ struct Options {
     Str zone[3]={L"Singapore Standard Time",L"GMT Standard Time",L"Eastern Standard Time"};
     Str city[3]={L"Bali",L"Edinburgh",L"New York"};
     void profile(bool write){
+        struct Report {bool writing;~Report(){if(writing&&profileWriteFailed)shellStage("config.personal.write.failed");}} report{write};
         // Read once and merge existing keys so a slider release needs only one INI write.
         map<Str,Str> section;
+        if(write){profileWriteFailed=false;displays::save();}
         bool batch=write;
         if(write){
             vector<wchar_t> raw(32768);
@@ -42,7 +50,7 @@ struct Options {
         }
         auto stringOpt=[&](Str name,Str value){
             if(batch){section[name]=value;return value;}
-            if(write){WritePrivateProfileStringW(L"Personal",name.c_str(),value.c_str(),settings.c_str());return value;}
+            if(write){if(!WritePrivateProfileStringW(L"Personal",name.c_str(),value.c_str(),settings.c_str()))profileWriteFailed=true;return value;}
             wchar_t result[4096]{};
             GetPrivateProfileStringW(L"Personal",name.c_str(),value.c_str(),result,4096,settings.c_str());return Str(result);
         };
@@ -62,27 +70,31 @@ struct Options {
         zenSites=number(L"ZenSites",zenSites);windowsRecent=number(L"WindowsRecent",windowsRecent);
         winStart=number(L"WinStart",winStart);startImage=stringOpt(L"StartImage",startImage);
         barEdge=number(L"BarEdge",barEdge,0,3);dockEdge=number(L"DockEdge",dockEdge,0,3);
+        // Reserve retired numeric slots. Old layouts keep every other ID.
+        if(batch)for(auto key:{L"Place28",L"SecondPlace28",L"LastZone28",L"SecondLastZone28",L"ControlWidth19",L"ControlPinned19"})section.erase(key);
         if(!write&&number(L"CenterPicker",1)==0)erase(center.order,int(tiles::Picker));
         auto savedControls=stringOpt(L"ControlOrder",center.order.empty()?L"-":ui::encode(center.order));
         center.order=ui::decode(savedControls,tiles::Count);
         if(center.order.empty()&&savedControls!=L"-")center=tiles::Config{};
+        erase(center.order,int(tiles::Retired19));
         for(int i=0;i<tiles::Count;i++)
-            center.resize(i,number(L"ControlWidth"+to_wstring(i),center.span[i],1,4));
-        for(int i=0;i<tiles::Count;i++)center.pinned[i]=number(L"ControlPinned"+to_wstring(i),center.pinned[i]);
+            if(i!=tiles::Retired19)center.resize(i,number(L"ControlWidth"+to_wstring(i),center.span[i],1,4));
+        for(int i=0;i<tiles::Count;i++)if(i!=tiles::Retired19)center.pinned[i]=number(L"ControlPinned"+to_wstring(i),center.pinned[i]);
         center.sortPins();
         secondEdge=number(L"SecondEdge",secondEdge,0,3);
         seconds=number(L"Seconds",seconds);secondSeconds=number(L"SecondSeconds",secondSeconds);
         for(int i=0;i<ui::WidgetCount;i++)
-            secondWidgets.zone[i]=number(i==ui::Picker?L"SecondPicker":L"SecondPlace"+to_wstring(i),secondWidgets.zone[i],0,3);
+            if(i!=ui::Retired28)secondWidgets.zone[i]=number(i==ui::Picker?L"SecondPicker":L"SecondPlace"+to_wstring(i),secondWidgets.zone[i],0,3);
         secondWidgets.order=ui::decode(stringOpt(L"SecondOrder",ui::encode(secondWidgets.order)),ui::WidgetCount,true);
         for(int screen=0;screen<2;screen++)for(int i=0;i<ui::WidgetCount;i++){
+            if(i==ui::Retired28)continue;
             auto& last=lastZone[screen][i];
             last=number((screen?L"SecondLastZone":L"LastZone")+to_wstring(i),last,0,3);
         }
         secondBar=number(L"SecondBar",secondBar);
         secondSize=number(L"SecondBarSize",secondSize,80,180);
         holidays=number(L"IndonesiaHolidays",holidays);
-        barSize=number(L"BarSize",barSize,80,140);dockSize=number(L"DockSize",dockSize,80,150);
+        barSize=number(L"BarSize",barSize,80,180);dockSize=number(L"DockSize",dockSize,80,150);
         iconSize=number(L"IconSize",iconSize,80,115);opacity=number(L"Opacity",opacity,0,100);
         anchor=number(L"Anchor",anchor,0,3);
         customX=number(L"BannerX",customX,0,10000);customY=number(L"BannerY",customY,0,10000);clockCount=number(L"Clocks",clockCount,1,3);
@@ -90,26 +102,38 @@ struct Options {
         fullTray=number(L"FullTray",fullTray);
         nativeTray=number(L"NativeTray06",nativeTray);
         cover=number(L"Artwork",cover);previews=number(L"Previews",previews);
+        if(!write)search=searchPrefs::Config::read(settings);
         hideNative=number(L"HideNative",hideNative);webPreview=number(L"WebPreview",webPreview);
         banners=number(L"Banners",banners);quiet=number(L"Quiet",quiet);fahrenheit=number(L"Fahrenheit",fahrenheit);
-        player=stringOpt(L"Media",player);location=stringOpt(L"Location",location);
+        player=stringOpt(L"Media",player);
+        mediaFilter.browsers=number(L"BrowserMedia",1*mediaFilter.browsers);
+        int ignored=number(L"ExcludedCount",int(mediaFilter.excluded.size()),0,MediaFilter::limit);
+        if(!write)mediaFilter.excluded.clear();
+        for(int i=0;i<ignored;i++){
+            auto v=stringOpt(L"ExcludedMedia"+to_wstring(i),write?mediaFilter.excluded[i]:L"");
+            if(!write)mediaFilter.add(v);
+        }
+        if(batch)for(int i=ignored;i<MediaFilter::limit;i++)section.erase(L"ExcludedMedia"+to_wstring(i));
+        location=stringOpt(L"Location",location);
         calendar=stringOpt(L"Calendar",calendar);batteryTool=stringOpt(L"BatteryTool",batteryTool);
         for(int i=0;i<3;i++){
             zone[i]=stringOpt(L"TimeZone"+to_wstring(i),zone[i]);city[i]=stringOpt(L"City"+to_wstring(i),city[i]);
         }
         if(!write&&centerClock)widgets.zone[ui::Clock]=2;
-        for(int i=0;i<ui::WidgetCount;i++)widgets.zone[i]=number(i==ui::Picker?L"Picker":L"Place"+to_wstring(i),widgets.zone[i],0,3);
+        for(int i=0;i<ui::WidgetCount;i++)if(i!=ui::Retired28)widgets.zone[i]=number(i==ui::Picker?L"Picker":L"Place"+to_wstring(i),widgets.zone[i],0,3);
         auto saved=ui::decode(stringOpt(L"Order",ui::encode(widgets.order)),ui::WidgetCount);
         widgets.order=ui::decode(ui::encode(saved),ui::WidgetCount,true);
+        widgets.clean();secondWidgets.clean();
         centerClock=widgets.zone[ui::Clock]==2;
         if(batch){
             Str block;
             for(auto& [key,value]:section){block+=key+L"="+value;block.push_back(0);}
             if(!WritePrivateProfileSectionW(L"Personal",block.c_str(),settings.c_str()))
-                for(auto& [key,value]:section)WritePrivateProfileStringW(L"Personal",key.c_str(),value.c_str(),settings.c_str());
+                for(auto& [key,value]:section)if(!WritePrivateProfileStringW(L"Personal",key.c_str(),value.c_str(),settings.c_str()))profileWriteFailed=true;
         }
     }
 } opt;
+#include "DisplayProfiles.h"
 float barFactor(){return opt.barSize*.01f;}
 float dockFit=1.f;
 float dockFactor(){return min(opt.dockSize*.01f,dockFit);}

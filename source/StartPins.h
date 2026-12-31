@@ -208,11 +208,41 @@ void pinMenu(int i){
     changedPins();
 }
 
+bool switchAllowed(){
+    if(GetSystemMetrics(SM_REMOTESESSION))return false;
+    DWORD session=0;
+    if(!ProcessIdToSessionId(GetCurrentProcessId(),&session)||session!=WTSGetActiveConsoleSessionId())return false;
+    DWORD hide=0,bytes=sizeof(hide);
+    auto result=RegGetValueW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+        L"HideFastUserSwitching",RRF_RT_REG_DWORD,nullptr,&hide,&bytes);
+    return result==ERROR_FILE_NOT_FOUND||result==ERROR_PATH_NOT_FOUND||(result==ERROR_SUCCESS&&!hide);
+}
+vector<Str> accountActions(bool allowed){
+    vector<Str> options{L"Account settings"};
+    if(allowed)options.push_back(L"Switch user");
+    options.push_back(L"Sign out");
+    return options;
+}
 void profileMenu(){
-    int choice=choose({L"Account settings",L"Sign out"},L"");
+    auto options=accountActions(switchAllowed());
+    int choice=choose(options,L"");
     if(choice<0||test)return;
     if(!choice){hidePanel();run(L"ms-settings:yourinfo");return;}
-    powerMenu::execute(4);
+    if(choice>=int(options.size()))return;
+    if(options[choice]==L"Sign out"){powerMenu::execute(4);return;}
+    if(options[choice]!=L"Switch user")return;
+    hidePanel();
+    // Disconnect only this local console session. Windows owns sign-in.
+    if(switchAllowed()){
+        if(auto dll=LoadLibraryExW(L"wtsapi32.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)){
+            using Disconnect=BOOL(WINAPI*)(HANDLE,DWORD,BOOL);
+            auto fn=reinterpret_cast<Disconnect>(GetProcAddress(dll,"WTSDisconnectSession"));
+            bool ok=fn&&fn(nullptr,DWORD(-1),FALSE);
+            FreeLibrary(dll);
+            if(ok)return;
+        }
+    }
+    utility::tell(L"Switch user is unavailable in this Windows session.");
 }
 void powerOptions(){
     if(test)return;

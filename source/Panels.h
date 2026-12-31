@@ -6,14 +6,15 @@ namespace floating {void manage();void refreshTheme();void open(PanelType);void 
 int dockWidget=-1;
 constexpr PanelType widgetPanels[]={PLAYER,CALENDAR,MIX,CENTER,INBOX,ENERGY,TRAY,FORECAST,RETICLE};
 static_assert(size(widgetPanels)==size(widgetPins));
-enum Button:int{EMPTY,OPTIONS,PREVIOUS,PLAY,NEXT,QUICK,SOUND,POWER,CLOCK,BELL,ARROW,SONGTEXT,CLIMATE,PCSTATUS,DEVICES,USAGE_BUTTON,ZONES,CAPTUREINFO,FRONTAPP,EJECTDEV,PICKCOLOR,SESSIONMENU,TASKVIEW,STOPRECORD,NETWORKBUTTON,RADIOBUTTON,LYRICBUTTON,UTILITY0,BADGE0=UTILITY0+(tiles::Count-tiles::Cpu),BADGE1,BADGE2,BADGE3,PIN0,PIN1,PIN2,PIN3,PIN4};
+enum Button:int{EMPTY,OPTIONS,PREVIOUS,PLAY,NEXT,QUICK,SOUND,POWER,CLOCK,BELL,ARROW,SONGTEXT,CLIMATE,PCSTATUS,DEVICES,USAGE_BUTTON,ZONES,CAPTUREINFO,FRONTAPP,EJECTDEV,PICKCOLOR,SESSIONMENU,TASKVIEW,STOPRECORD,NETWORKBUTTON,RADIOBUTTON,LYRICBUTTON,SHELFBUTTON,UTILITY0,BADGE0=UTILITY0+(tiles::Count-tiles::Cpu),BADGE1,BADGE2,BADGE3,PIN0,PIN1,PIN2,PIN3,PIN4};
 struct ButtonArea{Button id;float x,w;};
 vector<ButtonArea> buttons;
 Button hot=EMPTY;
 int folderMenu=-1;
 int monthDelta=0,popHeight=0,toolHover=-1;
 constexpr int popWidth=344,barHeight=30;
-void menu(int index=-1,int tool=-1);
+enum class MenuOrigin { Dock, DesktopBar };
+void menu(int index=-1,int tool=-1,MenuOrigin origin=MenuOrigin::Dock);
 void pickTarget(int);
 void hidePanel(bool switching=false);
 void showPanel(PanelType type,int widget,bool navigation=false);
@@ -44,6 +45,7 @@ int choose(const vector<Str>&,Str);
 #include "Recorder.h"
 #include "ColorWheel.h"
 #include "Crosshair.h"
+#include "CrosshairPanel.h"
 #include "Utilities.h"
 #include "Extras.h"
 #include "Start.h"
@@ -70,12 +72,15 @@ Str launcher::folderPrompt(Str existing){
     return inputName(data)?data.text:Str{};
 }
 #include "Settings.h"
+#include "AppleCalendarUI.h"
 #include "Player.h"
 namespace companion{bool opened=false;}
 ULONGLONG folderOpened=0;
 motion::Value shortcutHover[12],folderMenuHover[2];
 bool folderClosing=false;
 void hidePanel(bool switching){
+    if(panel==RETICLE)aimPanel::stop();
+    if(panel==TRAY)cancelTrayDiscovery();
     if(panel==PREFS){
         bindings::editing=-1;
         personal::wizard=-1;
@@ -87,7 +92,7 @@ void hidePanel(bool switching){
     if(folderClosing){KillTimer(pop,95);folderClosing=false;}
     center::reset();motion::reset();folderMenu=-1;companion::opened=false;
     if(panel==PLAYER)mini::stop();
-    if(panel==START_APPS){desk::endInline();launcher::resultsView::hide();KillTimer(pop,89);launcher::historyOpen=false;launcher::dragPin={};KillTimer(pop,91);launcher::origins.clear();launcher::motionStart=0;KillTimer(pop,87);launcher::hub::reset();launcher::cancelFiles();++launcher::generation;launcher::suggestions.clear();}
+    if(panel==START_APPS){desk::endInline();launcher::resultsView::hide();KillTimer(pop,89);launcher::historyOpen=false;launcher::dragPin={};KillTimer(pop,91);launcher::origins.clear();launcher::motionStart=0;KillTimer(pop,87);launcher::hub::reset();launcher::unified::reset();launcher::cancelFiles();++launcher::generation;launcher::suggestions.clear();}
     hideTip();hidePreview();KillTimer(pop,29);
     bool collapse=panel==TRAY&&!closing;
     noticeOpen=false;
@@ -119,7 +124,12 @@ Str timeText(SYSTEMTIME st){
 }
 #include "NowPlaying.h"
 #include "Bar.h"
-void paintBar(Paint& p){renderBar(p,false);}
+void paintBar(Paint& p){
+    bool clip=islandActive()&&!(minimalBar()&&!style13::expanded);
+    if(clip)p.dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(),islands::logical.get(islands::current(),1)),nullptr);
+    renderBar(p,false);
+    if(clip)p.dc->PopLayer();
+}
 #include "Companion.h"
 int settingsRoom(){
     if(companion::opened)return int((companion::monitor.bottom-companion::monitor.top-12)/companion::popupScale)-42;
@@ -143,16 +153,33 @@ void drawBar(){
     }else if(!companion::display)return;
     companion::draw();check(comp->Commit());
 }
+void drawSelectedBar(bool second){
+    if(test)return;
+    if(!second&&displays::follows()){drawBar();return;}
+    if(second){if(!companion::display)return;companion::draw();}
+    else if(!fullscreen){
+        if(islandActive())updateNotches();
+        strip.draw(barSide()?barHeight:barWidth,barSide()?barWidth:barHeight,paintBar,barFactor());
+        songStrip.update(false);
+    }
+    check(comp->Commit());
+}
+Str agendaDay;
 int chosenDay=0,agendaScroll=0;
 vector<ui::Event> appointments;
 vector<int> appointmentNote;
 void monthClick(int x,int y,bool repaint=true){
-    if(y>=359&&y<popHeight-6){
+    if(popHeight>360&&y>=359&&y<359+26*max(1,(popHeight-372)/26)){
         int i=agendaScroll+(y-359)/26;
         if(i>=0&&i<int(appointmentNote.size())&&appointmentNote[i]){int key=appointmentNote[i];if(repaint)hidePanel();sticky::open(key);}
+        else if(i>=0&&i<int(appointments.size())&&!appointments[i].calendarKey.empty())
+            post(bar,[ev=appointments[i]]{agenda::edit(ev);});
         return;
     }
     if(y<78){openPrefs(3);return;}
+    if(!agenda::calendars.empty()&&y>=80&&y<123&&x>=214&&x<255){
+        post(bar,[day=agendaDay]{agenda::edit({day,L""});});return;
+    }
     if(y<123){monthDelta=x<250?0:clamp(monthDelta+(x<296?-1:1),-1200,1200);chosenDay=agendaScroll=0;}
     else if(y>=152&&y<344&&x>=18&&x<326){
         SYSTEMTIME now;GetLocalTime(&now);
@@ -171,6 +198,7 @@ void calendar(Paint& p){
     first.wYear=offset/12;first.wMonth=offset%12+1;
     FILETIME ft;SystemTimeToFileTime(&first,&ft);FileTimeToSystemTime(&ft,&first);
     p.text(dateText(first,L"MMMM yyyy"),20,82,205,39,18,white,false,true);
+    if(!agenda::calendars.empty())p.glyph(0xE710,234,102,15);
     p.glyph(0xE76B,277,102,13);p.glyph(0xE76C,315,102,13);
     const wchar_t* days[]={L"Mo",L"Tu",L"We",L"Th",L"Fr",L"Sa",L"Su"};
     for(int i=0;i<7;i++)p.text(days[i],18+44*i,123,44,26,12,dim,true);
@@ -181,7 +209,7 @@ void calendar(Paint& p){
     for(int d=1;d<=count;d++){
         int n=(first.wDayOfWeek+6)%7+d-1;
         float x=18+44*(n%7),y=152+32*(n/7);bool on=d==selectedDay;
-        auto date=first;date.wDay=d;auto key=dateKey(date);
+        auto date=first;date.wDay=d;auto key=dateKey(date);if(on)agendaDay=key;
         auto it=lower_bound(schedule.begin(),schedule.end(),key,[](auto& e,auto& k){return e.start<k;});
         auto holiday=holidayDates.find(key);
         if(on&&holiday!=holidayDates.end())appointments.push_back({key,holiday->second});
@@ -220,7 +248,9 @@ void calendar(Paint& p){
             auto& e=appointments[agendaScroll+i];int y=359+i*26;
             bool special=e.start.size()==8&&holidayDates.contains(e.start)&&holidayDates.at(e.start)==e.title;
             p.text(special?L"Holiday":e.start.size()>8?e.start.substr(8,2)+L":"+e.start.substr(10,2):L"All day",20,y,60,26,12,special?0xFFAC74:dim);
-            p.text(compact(e.title,35),82,y,239,26,13,white);
+            bool cloud=!e.calendarKey.empty();
+            p.text(compact(e.title,cloud?30:35),82,y,cloud?220:239,26,13,white);
+            if(cloud)p.box(312,y+9,8,8,4,e.color);
         }
     }
 }
@@ -296,15 +326,33 @@ void folder(Paint& p){
 #include "WeatherPanel.h"
 #include "AIUsage.h"
 #include "Floating.h"
+namespace agenda {void redraw(){drawPanel();if(floating::dates.win)floating::dates.paint();if(preferencesWindow::visible())preferencesWindow::paint();}}
+int panelTarget(int area){return panel==CENTER?10:panel==INBOX?11:area;}
+float panelRadius(){
+    switch(panel){
+    case PREFS:return 20;
+    case START_APPS:case FORECAST:return 21;
+    case AIUSAGE:case CENTER:case POWER_LIST:return 19;
+    default:return 17;
+    }
+}
 void paintPanel(Paint& p){
+    p.component=panelTarget(p.area);
     p.light=plusui::isLight(companion::opened)&&(panel==START_APPS||panel==PREFS||panel==CENTER||panel==CALENDAR||panel==MIX||panel==RETICLE||panel==FORECAST||panel==AIUSAGE||panel==POWER_LIST);
-    if(panel==RETICLE){crosshair::paint(p);return;}
+    if(panel==RETICLE){
+        crosshair::paint(p);
+        if(aimPanel::moved){
+            p.box(214,94,110,30,9,0x1ffffff,.12f);
+            p.text(L"Reset position",214,94,110,30,12,0x1ffffff,true,true);
+        }
+        return;
+    }
     if(panel==AIUSAGE){ai::paint(p,true);return;}
     if(panel==FORECAST){forecastPanel(p);return;}
     if(panel==PLAYER){mini::paint(p);return;}
     if(panel==PREFS){settingsUI(p);return;}
     if(panel==START_APPS){launcher::paint(p);return;}
-    p.glass(1,1,342,popHeight-2,panel==CENTER||panel==POWER_LIST?19:17,clamp(tint(),.82f,.93f));
+    p.glass(1,1,342,popHeight-2,panelRadius(),clamp(tint(),.82f,.93f));
 
     if(panel==MIX)mixer(p);else if(panel==CALENDAR)calendar(p);else if(panel==TOOLS)folder(p);
     else if(panel==CENTER)centerUI(p);else if(panel==ENERGY)powerUI(p);
@@ -365,8 +413,9 @@ void position(int x,int y,int width,int height){
 void renderPanel(bool commit){
     if(panel==NONE)return;
     int width=panel==START_APPS?launcher::width():panel==PREFS?prefsWidth():popWidth;
-    int h=panel==AIUSAGE?294:panel==PLAYER?mini::playerHeight(false):panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&!opt.holidays&&!sticky::hasDates())?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):stacks::height();
+    int h=panel==AIUSAGE?294:panel==PLAYER?mini::playerHeight(false):panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&agenda::calendars.empty()&&!opt.holidays&&!sticky::hasDates())?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):stacks::height();
     if(h!=popHeight){
+        if(companion::opened&&panel!=RETICLE&&panel!=PREFS)companion::fitPopup(width,h);
         popHeight=h;
         int x=screenW-px(popWidth+8),y=top+barHeightPx()+px(6);
         if(panel==START_APPS){
@@ -388,7 +437,11 @@ void renderPanel(bool commit){
                 auto anchor=byBar(bx(box.x+box.w/2),px(width),px(h));x=anchor.x;y=anchor.y;
             }
         }
-        if(panel==PREFS)prefsFrame::position(x,y,width,h);
+        if(panel==RETICLE){
+            POINT anchor{x,y};
+            if(companion::opened){auto r=companion::popupBounds(width,h);anchor={r.left,r.top};}
+            aimPanel::place(anchor);
+        }else if(panel==PREFS)prefsFrame::position(x,y,width,h);
         else if(dockScreen::secondary&&(dockWidget>=0||panel==TOOLS)){
             SetWindowPos(pop,HWND_TOPMOST,x,y,px(width),px(h),SWP_NOACTIVATE);
         }else if(panel==COMMANDS&&dockScreen::secondary&&PtInRect(&dockScreen::other,menuPoint)){
@@ -401,7 +454,10 @@ void renderPanel(bool commit){
             SetWindowPos(pop,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
         }else SetWindowPos(pop,HWND_TOPMOST,clamp(x,0,max(0,screenW-px(width))),y,px(width),px(h),SWP_NOACTIVATE);
     }
-    fly.draw(width,h,[](Paint& p){p.area=panel==PREFS?personal::Settings:panel==START_APPS?personal::Launcher:personal::Panels;paintPanel(p);motion::ripple(p);},companion::opened?companion::popupScale/dpi:1.f);
+    float units=aimPanel::scale(companion::opened?companion::popupScale:dpi);
+    fly.draw(width,h,[=](Paint& p){
+        p.panelFrame(lround(width*units),lround(h*units),units);
+        p.area=panel==PREFS?personal::Settings:panel==START_APPS?personal::Launcher:personal::Panels;paintPanel(p);motion::ripple(p);},units/dpi);
     playerSong.start=151;playerSong.width=panel==PLAYER?177:0;
     playerSong.update(false,fly,companion::opened?companion::popupScale/dpi:1.f,true);
     if(commit)check(comp->Commit());
@@ -427,6 +483,7 @@ void showPanel(PanelType type,int widget,bool navigation){
     hidePanel(switching);if(same)return;
     dockWidget=widget;
     companion::opened=second;
+    if(second&&!test)companion::popupScale=companion::basePopupScale;
     panel=type;monthDelta=audioStart=popHeight=0;
     if(type==CENTER||type==ENERGY){powerStatus.clear();powerInfo();if(type==CENTER){switches::refresh();controlHint.clear();brightness();radios();readNetworkName();readBluetoothNames();}}
     if(type==CENTER){scanTray(true);samplePC(true);if(!test){enumeratePorts();center::readVolume();utility::microphone(false);}}
@@ -440,9 +497,9 @@ void showPanel(PanelType type,int widget,bool navigation){
     if(type==PREFS)prefsFrame::init();
     if(type==START_APPS)launcher::start();
     if(type==PLAYER)mini::start();
-    if(type==TRAY){trayScroll=0;scanTray();}
+    if(type==TRAY){trayScroll=0;scanTray(false,true);}
     if(type==WIFI_LIST){radios();readNetworkName();selectedWifi.clear();networkScroll=0;queryNetworks();SetTimer(pop,29,6500,nullptr);}
-    if(type==CALENDAR){syncHolidays();chosenDay=agendaScroll=0;}
+    if(type==CALENDAR){agenda::refreshIfDue();syncHolidays();chosenDay=agendaScroll=0;}
     if(type==INBOX){closeToast();if(!notifyPaused&&permission!=NoticeAccess::Pending)connectNotices(false);scrollNotices=0;noticeOpen=true;markSeen();readAlerts();}
     drawBar();
     if(panel==MIX){deviceMessage.clear();enumeratePorts();scanAudio();SetTimer(pop,2,1250,nullptr);SetTimer(pop,30,33,nullptr);}
@@ -451,11 +508,14 @@ void showPanel(PanelType type,int widget,bool navigation){
     int effect=studioPrefs::effect;
     Ptr<IDCompositionEffectGroup> fade;
     if(!shared&&design::intensity&&motion::enabled&&SUCCEEDED(comp->CreateEffectGroup(&fade))){
-        fade->SetOpacity(tween(effect==1?.3f:effect==4?0.f:.74f,1,.16f).Get());
+        fade->SetOpacity(tween(effect==1?.3f:effect==4?0.f:.74f,1,panel==COMMANDS?.09f:.14f).Get());
     }
     fly.visual->SetEffect(fade.Get());
     if(!motion::enabled||!design::intensity||effect==4){fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(static_cast<IDCompositionTransform*>(nullptr));}
-    else if(shared){
+    else if(panel==COMMANDS){
+        fly.visual->SetTransform(static_cast<IDCompositionTransform*>(nullptr));
+        fly.visual->SetOffsetY(tween(float(px(-4)),0,.09f).Get());
+    }else if(shared){
         Ptr<IDCompositionScaleTransform> transform;check(comp->CreateScaleTransform(&transform));
         POINT pivot=origin;ScreenToClient(pop,&pivot);
         transform->SetCenterX(float(pivot.x));
@@ -464,6 +524,9 @@ void showPanel(PanelType type,int widget,bool navigation){
         auto k=tween(1+(returning?.13f:-.56f)*strength,1.f,.21f);
         transform->SetScaleX(k.Get());transform->SetScaleY(k.Get());
         fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(transform.Get());
+    }else if(panel==START_APPS&&effect==0){
+        fly.visual->SetTransform(static_cast<IDCompositionTransform*>(nullptr));
+        fly.visual->SetOffsetY(tween(float(px(opt.dockEdge==ABE_TOP?-9:9)),0,.135f).Get());
     }else if(dockWidget>=0||panel==TOOLS){
         Ptr<IDCompositionScaleTransform> zoomIn;
         check(comp->CreateScaleTransform(&zoomIn));
@@ -487,12 +550,12 @@ void showPanel(PanelType type,int widget,bool navigation){
         grow->SetScaleX(settle(.18f).Get());grow->SetScaleY(settle(.09f).Get());
         fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(grow.Get());
     }else{
-        float scale=second?companion::popupScale:dpi;
-        int edge=second?opt.secondEdge:opt.barEdge;
-        float dx=direction?direction*30:edge==ABE_RIGHT?19:edge==ABE_LEFT?-19:0;
-        float dy=direction?0:edge==ABE_BOTTOM?19:edge==ABE_TOP?-19:0;
-        fly.visual->SetOffsetX(tween(dx*scale,0,.21f).Get());
-        fly.visual->SetOffsetY(tween(dy*scale,0,.21f).Get());
+        float scale=aimPanel::scale(second?companion::popupScale:dpi);
+        int edge=displays::edge(second);
+        float dx=direction?direction*20:edge==ABE_RIGHT?12:edge==ABE_LEFT?-12:0;
+        float dy=direction?0:edge==ABE_BOTTOM?12:edge==ABE_TOP?-12:0;
+        fly.visual->SetOffsetX(tween(dx*scale,0,.16f).Get());
+        fly.visual->SetOffsetY(tween(dy*scale,0,.16f).Get());
         Ptr<IDCompositionScaleTransform> zoomIn;check(comp->CreateScaleTransform(&zoomIn));
         zoomIn->SetCenterX(panel==START_APPS?fly.width*.5f:(panel==PREFS?prefsWidth():popWidth)*.5f*scale);
         zoomIn->SetCenterY(panel==START_APPS?fly.height*.5f:edge==ABE_BOTTOM?float(fly.height):0.f);
@@ -507,13 +570,14 @@ void toggleTray(){
     if(opt.nativeTray){activateTray({});return;}
     trayExpanded=!trayExpanded;
     trayFirst=0;
-    if(trayExpanded){scanTray();SetTimer(bar,35,2500,nullptr);}
-    else KillTimer(bar,35);
+    if(trayExpanded){scanTray(false,true);SetTimer(bar,35,2500,nullptr);}
+    else{KillTimer(bar,35);cancelTrayDiscovery();}
     drawBar();
 }
 void click(Button what){
     struct Origin{Origin(){fromBarIcon=true;}~Origin(){fromBarIcon=false;}} origin;
     hideTip();
+    if(what==SHELFBUTTON){hidePanel();floating::open(SHELFVIEW);return;}
     if(what>=UTILITY0&&what<BADGE0){utility::perform(tiles::Cpu+int(what)-UTILITY0);return;}
     if(what==NETWORKBUTTON){showPanel(WIFI_LIST);return;}
     if(what==RADIOBUTTON){showPanel(BT_LIST);return;}

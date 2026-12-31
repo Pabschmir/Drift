@@ -3,8 +3,8 @@
 namespace chrome {
 void slider(Paint& p,float x,float y,float width,float ratio,bool held=false){
     float fill=width*clamp(ratio,0.f,1.f);
-    p.box(x,y-2,width,4,2,white,.18f);
-    if(fill>0)p.box(x,y-2,fill,4,2,accent,.92f);
+    p.box(x,y-2,width,4,2,themeUI::active()?themeUI::literal(themeUI::Track):white,themeUI::active()?1.f:.18f);
+    if(fill>0)p.box(x,y-2,fill,4,2,themeUI::active()?themeUI::literal(themeUI::Fill):accent,.92f);
     if(held)p.box(x+fill-11,y-11,22,22,11,white,.18f);
     p.box(x+fill-7,y-6,14,14,7,0,.24f);
     p.box(x+fill-7,y-7,14,14,7,accent);
@@ -12,7 +12,7 @@ void slider(Paint& p,float x,float y,float width,float ratio,bool held=false){
 void toggle(Paint& p,float x,float y,bool on,int key){
     float t=motion::toggles[key].display(on?1.f:0.f);
     p.box(x,y,38,22,11,white,.17f);
-    if(t>0)p.box(x,y,38,22,11,accent,.96f*t);
+    if(t>0)p.box(x,y,38,22,11,themeUI::active()?themeUI::literal(themeUI::Toggle):accent,.96f*t);
     p.box(x+3+16*t,y+3,16,16,8,t>.5f?night:white);
 }
 }
@@ -208,7 +208,8 @@ void toggle(){
 bool usable(int n){return n!=1?!(n==2&&(opt.aimStyle==1||opt.aimStyle==6)&&!opt.aimDot):opt.aimStyle==0;}
 void paint(Paint& p){
     p.glass(1,1,342,height-2,17,clamp(tint(),.88f,.97f));
-    p.text(L"Crosshair",18,6,180,38,17,white,false,true);
+    for(int i=0;i<3;++i)for(int j=0;j<2;++j)p.box(14+4*j,20+i*4,2,2,1,dim);
+    p.text(L"Crosshair",28,6,96,38,16,white,false,true);
     p.box(125,10,113,30,10,white,.08f);
     p.text(studioPrefs::gpuReticle?(active&&!composed?L"Fallback":L"GPU"):L"Standard",131,10,80,30,12,white,true,true);
     p.glyph(0xE70D,223,25,11,dim);

@@ -47,7 +47,7 @@ Book migrate(){
     add(data,VolumeControl,4);
     for(int id:opt.center.order)if(id==Brightness)add(data,id,4);
     add(data,MediaControl,4);
-    for(int id:opt.center.order)if(id!=Brightness)add(data,id,opt.center.span[id]);
+    for(int id:opt.center.order)if(id!=Retired19&&id!=Brightness)add(data,id,opt.center.span[id]);
     add(data,Outputs,4);add(data,Actions,4);
     resolve(data.current());return data;
 }
@@ -70,7 +70,7 @@ bool deserialize(Str value,Book& dest){
             Module m;unsigned bits;
             if(!(s>>m.uid>>bits)||m.uid<=0||m.uid>=temp.serial||!ids.insert(m.uid).second)return false;
             m.set(bits);if(m.kind>=Kinds)return false;
-            pg.items.push_back(m);
+            if(m.kind!=Retired19)pg.items.push_back(m);
         }
         resolve(pg);
     }
@@ -132,7 +132,7 @@ template<class F> int catalog(F visit){
     int y=topY-scroll;
     for(int group=0;group<5;group++){
         int n=0;
-        for(int k=0;k<Kinds;k++)if(category(k)==group&&(query.empty()||lower(title(k)+L" "+categories[group]).find(lower(query))!=Str::npos)){
+        for(int k=0;k<Kinds;k++)if(k!=Retired19&&category(k)==group&&(query.empty()||lower(title(k)+L" "+categories[group]).find(lower(query))!=Str::npos)){
             if(!n){visit(-1-group,16,y);y+=28;}
             visit(k,16+n%2*160,y+n/2*76);n++;
         }
@@ -190,7 +190,7 @@ void module(Paint& p,Box b,int flags=0,motion::Value* glow=nullptr){
         bool large=h>90,wide=w>=230;
         int end=large?w-20:wide?w-125:w-48;
         p.text(track.title.empty()?L"Now playing":track.title,x+14,y+9,end,24,14,white,false,true);
-        p.text(track.artist.empty()?track.source:track.artist,x+14,y+31,end,19,12,dim);
+        p.text(track.artist.empty()?track.source:track.artist,x+14,y+32,end,21,design::type::description,dim);
         for(int i=0;i<3;i++)if(i==1||large||wide)p.glyph(i==0?0xE892:i==2?0xE893:track.playing?0xE769:0xE768,
                 large?x+w/2+(i-1)*40:wide?x+w-90+i*34:x+w-24,large?y+h-31:cy,i==1?18:14);
         if(large&&track.duration>0){p.box(x+16,y+h-62,w-32,3,1,white,.17f);p.box(x+16,y+h-62,(w-32)*clamp(float(track.elapsed())/float(track.duration),0.f,1.f),3,1,white);}
@@ -211,7 +211,7 @@ void module(Paint& p,Box b,int flags=0,motion::Value* glow=nullptr){
             constexpr wchar_t icons[]={0xE720,0xE9E9,0xE708,0xE7FC};
             PCWSTR labels[]={utility::muted?L"Mic off":L"Mic on",L"Mixer",L"Focus",L"Gaming"};
             p.glyph(n==2?(i?0xE720:0xE7F5):icons[i],left+160/n-4,cy-10,17);
-            p.text(n==2?compact(portName(i),20):Str(labels[i]),left+3,cy+3,320/n-14,21,11,dim,true);
+            p.text(n==2?compact(portName(i),19):Str(labels[i]),left+3,cy+3,320/n-14,21,n==2?design::type::secondary:design::type::compact,dim,true);
         }
     }else if(id==Mode)modes(p,y+29);
     else{
@@ -237,7 +237,7 @@ void paint(Paint& p){
         p.box(16,48,312,34,17,white,.11f);p.glyph(0xE721,35,65,14,dim);
         p.text(query.empty()?L"Type to search":query,53,48,251,34,13,query.empty()?dim:white);
     }else{
-        p.text(editing?L"Edit controls":book.current().name==L"Home"?L"Control Center":book.current().name,18,7,editing?128:175,37,18,white,false,true);
+        p.text(editing?L"Edit controls":book.current().name==L"Home"?L"Control Center":book.current().name,18,7,editing?128:158,37,design::type::window,white,false,true);
         if(editing){
             p.glyph(0xE7A7,159,26,15,(cursor&0xff00)?white:dim);p.glyph(0xE7A6,193,26,15,(cursor>>16)?white:dim);
             p.glyph(0xE710,228,26,16);p.glyph(0xE712,261,26,19);

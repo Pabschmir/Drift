@@ -33,7 +33,15 @@ void offerStart(){
     if(pins.size()<shelfui::maxPins&&find(pins.begin(),pins.end(),startTarget)==pins.end())
         option(35,L"Add Start menu",false,0xE710);
 }
-void appCommands(bool loading){
+void dockActions(const Item& item){
+    offerStart();if(pins.size()<shelfui::maxPins)option(37,L"Pin a widget…");
+    if(item.pinned||pins.size()<shelfui::maxPins)option(11,item.pinned?L"Unpin from Drift":L"Pin to Drift");
+    if(!folders.empty())option(12,L"Add to folder…");
+    if(item.pinned)option(32,L"Add separator after");
+    if(folders.size()<8)option(15,L"New app folder");
+}
+void appCommands(bool loading,MenuOrigin origin){
+    const bool fromBar=origin==MenuOrigin::DesktopBar;
     resetCommands();
     const auto& item=menuItem;
     bool tasks=false,docs=false;
@@ -51,18 +59,20 @@ void appCommands(bool loading){
     option(item.hwnd?20:23,name,false,0xE8A7,icon!=iconCache.end()?icon->second:Art{});
     if(item.hwnd){
         if(item.windows.size()>1)option(25,L"Show window previews");
-        if(!IsIconic(item.hwnd))option(21,L"Minimize");
-        if(none_of(jumpTasks.begin(),jumpTasks.end(),[](auto& t){return lower(t.title)==L"open new window";}))
+        auto style=GetWindowLongPtrW(item.hwnd,GWL_STYLE);
+        bool iconic=IsIconic(item.hwnd);
+        if(!iconic&&(!fromBar||(style&WS_MINIMIZEBOX)))option(21,L"Minimize");
+        if(fromBar){
+            if(iconic||IsZoomed(item.hwnd))option(26,L"Restore");
+            else if(style&WS_MAXIMIZEBOX)option(27,L"Maximize");
+        }
+        if((!fromBar||!item.path.empty())&&none_of(jumpTasks.begin(),jumpTasks.end(),[](auto& t){return lower(t.title)==L"open new window";}))
             option(23,L"Open new window");
     }
     if(item.hwnd)option(30,L"Windows Jump List");
-    option(24,L"Show in Explorer");
+    if(!item.path.empty())option(24,L"Show in Explorer");
     separator();
-    offerStart();if(pins.size()<shelfui::maxPins)option(37,L"Pin a widget…");
-    if(item.pinned||pins.size()<shelfui::maxPins)option(11,item.pinned?L"Unpin from Drift":L"Pin to Drift");
-    if(!folders.empty())option(12,L"Add to folder…");
-    if(item.pinned)option(32,L"Add separator after");
-    if(folders.size()<8)option(15,L"New app folder");
+    if(!fromBar)dockActions(item);
     if(item.hwnd){
         if(!item.key.ends_with(L"\\explorer.exe")&&!item.key.ends_with(L"\\systemsettings.exe")&&
            !item.key.ends_with(L"\\applicationframehost.exe"))option(29,L"End task…");
@@ -71,12 +81,16 @@ void appCommands(bool loading){
     }
     finishCommands();
 }
-void menu(int index,int tool){
+void menu(int index,int tool,MenuOrigin origin){
     hidePanel();resetCommands();menuTool=tool;menuItem={};jumpTasks.clear();
     unsigned generation=++menuSerial;
     GetCursorPos(&menuPoint);
     if(index>=int(items.size()))return;
     if(index>=0)menuItem=items[index];
+    if(origin==MenuOrigin::DesktopBar){
+        if(index<0||menuItem.kind!=APP||!matchesDockWindow(menuItem,titleWindow))return;
+        menuItem.hwnd=titleWindow;
+    }
     if(index>=0&&menuItem.path==L"drift:translate"){
         option(13,L"Open Translate");
         if(menuItem.pinned||pins.size()<shelfui::maxPins)option(11,menuItem.pinned?L"Unpin from Drift":L"Pin to Drift");
@@ -87,7 +101,7 @@ void menu(int index,int tool){
         if(menuItem.pinned||pins.size()<shelfui::maxPins)option(11,menuItem.pinned?L"Unpin from Drift":L"Pin to Drift");
         finishCommands();showPanel(COMMANDS);return;
     }
-    if(index!=-2&&tool<0)offerStart();
+    if(origin==MenuOrigin::Dock&&index!=-2&&tool<0)offerStart();
     if(index<0&&tool<0){
         if(!plusui::undo.empty())option(71,L"Undo removal");
         option(72,L"File stash");option(73,L"Pin a screenshot");
@@ -96,22 +110,22 @@ void menu(int index,int tool){
         option(13,L"Open "+menuItem.name);option(32,L"Add separator after");separator();option(11,L"Unpin widget");
         finishCommands();showPanel(COMMANDS);return;
     }
-    if(pins.size()<shelfui::maxPins&&index!=-2&&tool<0)option(37,L"Pin a widget…");
+    if(origin==MenuOrigin::Dock&&pins.size()<shelfui::maxPins&&index!=-2&&tool<0)option(37,L"Pin a widget…");
     if(index>=0&&menuItem.path==startTarget){
         option(36,L"Open Start");option(32,L"Add separator after");separator();option(11,L"Unpin Start");
         finishCommands();showPanel(COMMANDS);return;
     }
     if(index>=0&&menuItem.kind==APP){
-        if(auto w=preferredWindow(menuItem))menuItem.hwnd=w;
+        if(origin==MenuOrigin::Dock)if(auto w=preferredWindow(menuItem))menuItem.hwnd=w;
         menuPoint.y-=px(8);menuPoint.x-=px(146);
-        appCommands(true);showPanel(COMMANDS);
+        appCommands(true,origin);showPanel(COMMANDS);
         // The shell may load handlers. Do that work outside drawing/input callbacks.
-        background([to=bar,generation,item=menuItem]{
+        background([to=bar,generation,origin,item=menuItem]{
             jumps::List list;
             try{list=jumps::collect(item);}catch(...){}
-            post(to,[generation,list=std::move(list)]{
+            post(to,[generation,origin,list=std::move(list)]{
                 if(generation!=menuSerial||panel!=COMMANDS||closing)return;
-                jumpTasks=list;appCommands(false);popHeight=0;drawPanel();
+                jumpTasks=list;appCommands(false,origin);popHeight=0;drawPanel();
             });
         });
         return;

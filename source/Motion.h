@@ -20,7 +20,7 @@ struct Frames {
                 if(quit)return;
                 pending=false;guard.unlock();
                 double start=nowMs();
-                if(FAILED(DwmFlush())||nowMs()-start<.5)Sleep(6);
+                if(FAILED(DwmFlush())||nowMs()-start<.5)Sleep(4);
                 PostMessageW(target,WM_APP+195,0,0);
                 guard.lock();
             }
@@ -56,7 +56,9 @@ struct Value {
         // Exact critically damped response. Retain velocity when a target changes mid-flight.
         float dt=float(now-stamp);stamp=now;
         float omega=8.f/max(1.f,scaledDuration(duration)*(.3f+.01f*design::intensity));
-        advance(dt,omega);target=next;
+        if(dt>1000.f){from=target;velocity=0;}
+        else advance(max(0.f,dt),omega);
+        target=next;
         if(abs(from-target)>.001f||abs(velocity)>.0001f){request(strip);return from;}
         velocity=0;return from=target;
     }

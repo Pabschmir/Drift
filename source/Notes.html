@@ -92,6 +92,17 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 .card.tinted strong,.card.tinted p,.card.tinted small{color:inherit}
 .card.tinted small{opacity:.86}
 .card.tinted small.late{color:inherit!important;text-decoration:underline}
+#editor{background:var(--bg);border-top:3px solid var(--stripe)}
+#editor header{background:color-mix(in srgb,var(--bg) 92%,black);padding:5px 10px;cursor:move;user-select:none;min-height:38px;border:0}
+#editor #body,#editor #body:focus,#editor #title{background:none;border:none;outline:none;border-radius:0;margin:0;padding:6px 20px 14px}
+#editor #title{padding:14px 20px 4px;font-weight:600}
+#editor #body{font-size:16px;line-height:1.55;caret-color:currentColor}
+#editor #tools{border:none;background:none;padding:5px 10px;opacity:.15;overflow:auto}
+#editor #tools:is(:focus-within,:hover,.selected),#editor header:hover :is(#libraryBtn,#newNote,#action),#editor header:focus-within button{opacity:1}
+#editor header :is(#libraryBtn,#newNote,#action){opacity:.56}#editor header button{flex-shrink:0;padding:4px 7px}#editor #status{min-width:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#editor #remind{max-width:25%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#editor #paint{border:2px solid currentColor;background:var(--bg)}#editor #meta{display:none}#more #meta{display:block;padding:8px;font-size:12px}
+#editor #paperClose{font-size:19px;line-height:18px}
 </style></head><body>
 <main id="library" hidden>
 <header><h1 class="grow">Quick Notes</h1><button id="new" aria-label="New note" title="New note · Ctrl+N"><svg class="plus" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M10 3v14"/></svg></button></header>
@@ -100,7 +111,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 <button id="byColor" value="" aria-label="Filter by colour" popovertarget="colourChoices">All colours</button><div id="colourChoices" popover></div><select id="order" aria-label="Sort by"><option>Edited</option><option>Created</option><option>Colour</option><option>Title</option></select></div>
 <div id="list"></div><div id="count" class="minor"></div></main>
 <main id="editor" hidden>
-<header><button id="newNote" aria-label="New note" title="New note · Ctrl+N"><svg class="plus" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M10 3v14"/></svg></button><button id="libraryBtn" title="Notes list · Ctrl+L">☰</button><span class="minor grow" id="status"></span><button class="chip" id="remind">Due date</button><button id="paint" title="Note colours"></button><button id="pin" class="chip">Pin</button><button id="action" title="Note actions" aria-haspopup="true">•••</button></header>
+<header><button id="newNote" aria-label="New note" title="New note · Ctrl+N"><svg class="plus" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M10 3v14"/></svg></button><button id="libraryBtn" title="Notes list · Ctrl+L">☰</button><span class="minor grow" id="status"></span><button class="chip" id="remind">Due date</button><button id="paint" title="Note colours"></button><button id="pin" class="chip">Pin</button><button id="action" title="Note actions" aria-haspopup="true">•••</button><button id="paperClose" aria-label="Close note" title="Close">×</button></header>
 <input placeholder="Title" aria-label="Title" id="title" maxlength="180">
 <div id="body" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Start writing…" spellcheck="true"></div>
 <div id="meta"></div>
@@ -230,6 +241,7 @@ function clean(html){
 }
 
 const palettes={
+ Paper:'FFF2AD C6F2D5 FFD4B8 DED1FF FFC9D8 C9E7FF FFF7DF 29292D',
  Earth:'493a33 735544 b66a50 d6bc96 e8ddc7 94a68b 777b4c 354f40 505d63 c4938a bc8645 a8a198',
  Pastel:'ffd3ba f9e8ae c6e8cb b5dfeb d6cdf2 f1c7da',
  Neutral:'222323 383938 525354 939693 dadbd9 f6f5f0'}
@@ -276,7 +288,7 @@ for(const c of 'RGB'){
 $('hex').onchange=e=>setColor('#'+e.target.value.replace(/^#/,''))
 $('part').onchange=syncColor
 $('match').onclick=()=>setColor(theme)
-$('paint').onclick=()=>{toggle('colors');palette('Earth')}
+$('paint').onclick=()=>{toggle('colors');palette('Paper')}
 function prefs(){send('options',{options})}
 $('default').onclick=()=>{options.color=note.color;prefs();toggle('')}
 $('star').onclick=()=>{
@@ -350,6 +362,7 @@ ed.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clip
 document.ondragover=document.ondrop=e=>e.preventDefault()
 ed.oninput=()=>save()
 document.onselectionchange=()=>{
+ $('tools').classList.toggle('selected',!!note&&!getSelection().isCollapsed)
  const s=getSelection()
  if(!s.rangeCount||!ed.contains(s.anchorNode))return
  range=s.getRangeAt(0).cloneRange()
@@ -418,7 +431,7 @@ $('list').onscroll=dismissMenu
 window.addEventListener('blur',dismissMenu)
 window.addEventListener('resize',dismissMenu)
 $('expand').onclick=()=>{
- $('more').replaceChildren()
+ $('more').replaceChildren($('meta'))
  for(const [key,name] of Object.entries({h1:'Heading 1',h2:'Heading 2',h3:'Heading 3',p:'Paragraph',larger:'Larger text',smaller:'Smaller text',blockquote:'Quote',insertHorizontalRule:'Divider',code:'Inline code',pre:'Code block',indent:'Indent',outdent:'Outdent',link:'Link',photo:'Image',undo:'Undo',redo:'Redo',removeFormat:'Clear format',taskDate:'Task deadline'}))button('more',name,()=>format(key))
  button('more','Duplicate',()=>{toggle('');send('duplicate')})
  toggle('more')
@@ -480,4 +493,19 @@ bridge.addEventListener('message',({data:d})=>{
  initialized=true
 })
 send('ready')
+$('paperClose').onclick=()=>save(true)
+function paperEdge(e){
+ const x=e.clientX,y=e.clientY,w=innerWidth,h=innerHeight,l=x<6,r=x>w-6
+ return y<6?l?4:r?5:3:y>h-6?l?7:r?8:6:l?1:r?2:0
+}
+let edge=0
+$('editor').addEventListener('pointermove',e=>{
+ const next=paperEdge(e);if(next===edge)return;edge=next
+ $('editor').style.cursor=['','ew-resize','ew-resize','ns-resize','nwse-resize','nesw-resize','ns-resize','nesw-resize','nwse-resize'][edge]
+})
+$('editor').addEventListener('pointerdown',e=>{
+ if(e.button!==0)return
+ const edge=paperEdge(e)
+ if(edge||(e.target.closest('header')&&!e.target.closest('button'))){e.preventDefault();send('movePaper',{edge})}
+},true)
 </script></body></html>

@@ -141,28 +141,4 @@ void checkUpdates(){
         CloseHandle(pi.hProcess);CloseHandle(pi.hThread);
     }
 }
-Str launchValue(){
-    wchar_t buf[4096]{};DWORD bytes=sizeof(buf);
-    RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",L"Drift",RRF_RT_REG_SZ,nullptr,buf,&bytes);
-    return buf;
-}
-Str launchCommand(){
-    if(hasIdentity()){
-        using CurrentId=LONG(WINAPI*)(UINT32*,PWSTR);
-        auto get=(CurrentId)GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GetCurrentApplicationUserModelId");
-        UINT32 n=512;wchar_t id[512]{};
-        if(get&&get(&n,id)==0)return L"explorer.exe shell:AppsFolder\\"+Str(id);
-    }
-    return L"\""+appPath()+L"\"";
-}
-void startup(){
-    if(test)return;
-    auto value=launchValue(),target=launchCommand();
-    if(!value.empty()&&value!=target){
-        if(MessageBoxW(pop,L"Another Drift startup entry exists. Replace it?",L"Drift",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
-    }
-    const auto key=L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-    auto rc=value==target?RegDeleteKeyValueW(HKEY_CURRENT_USER,key,L"Drift"):
-        RegSetKeyValueW(HKEY_CURRENT_USER,key,L"Drift",REG_SZ,target.c_str(),(DWORD)((target.size()+1)*sizeof(wchar_t)));
-    if(rc!=ERROR_SUCCESS)MessageBoxW(pop,L"Windows could not save this startup preference.",L"Drift",MB_OK);
-}
+#include "SignIn.h"

@@ -16,11 +16,6 @@ void pickTarget(int target){
         if(target>=0&&panel==NONE){activeFolder=target;reveal();showPanel(TOOLS);}
     });
 }
-void trayUnavailable(const TrayItem& item,bool right){
-    if(closing||fullscreen||panel!=NONE)return;
-    // Never launch or switch to an app when its tray control cannot be reached.
-    utility::tell(item.path.empty()?L"Windows tray unavailable":compact(item.name,22)+(right?L" menu unavailable":L" action unavailable"));
-}
 void position();
 #include "Menus.h"
 #include "IslandEvents.h"
@@ -93,7 +88,7 @@ void dispatch(int id){
     if(id==25){if(preview){peek.app=item;mediaForPreview();previewAnchor=dockSpace()/2;showCards(0);SetTimer(bar,49,1800,nullptr);}return;}
     if(id==18){openPrefs(0);return;}
     if(id==19){run(sysFile(L"Taskmgr.exe"));return;}
-    if(id>=20&&id<=24){
+    if((id>=20&&id<=24)||id==26||id==27){
         if(id==23){newInstance(item);return;}
         if(id==24){
             auto args=packageTarget(item.path)?Str(L"shell:AppsFolder"):L"/select,\""+item.path+L"\"";
@@ -102,6 +97,8 @@ void dispatch(int id){
         if(!matchesDockWindow(item,item.hwnd))return;
         if(id==20)focusDockWindow(item.hwnd);
         if(id==21)ShowWindowAsync(item.hwnd,SW_MINIMIZE);
+        if(id==26)ShowWindowAsync(item.hwnd,SW_RESTORE);
+        if(id==27)ShowWindowAsync(item.hwnd,SW_MAXIMIZE);
         if(id==22)PostMessageW(item.hwnd,WM_CLOSE,0,0);
         return;
     }
@@ -164,28 +161,23 @@ void dispatch(int id){
     PostMessage(bar,REFRESH,0,0);
 }
 void removeBar(){
-    if(barRegistered){
-        APPBARDATA ab{sizeof(ab)};ab.hWnd=bar;barRegistered=false;SHAppBarMessage(ABM_REMOVE,&ab);
-    }
+    if(test)return;
+    appbars::refresh();
+    appbars::mainBar.release(bar);
+    if(appbars::mainBar.removing)appbars::schedule();
 }
 HRGN islandRegion(int height){
-    auto result=CreateRectRgn(0,0,0,0);int i=0;
-    for(auto [left,span]:islandParts()){
-        if(plusui::island==1){
-            auto part=CreateRoundRectRgn(bx(left),bx(1),bx(left+span)+1,height-bx(1)+1,bx(28),bx(28));
-            CombineRgn(result,result,part,RGN_OR);DeleteObject(part);
-        }else{
-            int h=min(height,bx(notch::depth(i)));
-            for(int y=0;y<h;y++){
-                float margin=notch::margin(i,span,(y+.5f)/h);
-                int top=opt.barEdge==ABE_BOTTOM?height-1-y:y;
-                auto part=CreateRectRgn(bx(left+margin),top,bx(left+span-margin),top+1);
-                CombineRgn(result,result,part,RGN_OR);DeleteObject(part);
-            }
+    auto result=CreateRectRgn(0,0,0,0);
+    auto row=CreateRectRgn(0,0,0,0);
+    for(auto s:islands::current().part)if(s.height){
+        int top=bx(s.top),h=min(height-top,bx(s.height));
+        for(int y=0;y<h;y++){
+            float t=(y+.5f)/h,m=s.inset(s.bottom?1-t:t);
+            SetRectRgn(row,bx(s.left+m),top+y,bx(s.left+s.width-m),top+y+1);
+            CombineRgn(result,result,row,RGN_OR);
         }
-        i++;
     }
-    return result;
+    DeleteObject(row);return result;
 }
 void barMask(int height){
     if(minimalBar()&&!style13::expanded){
@@ -199,10 +191,10 @@ void barMask(int height){
     }else SetWindowRgn(bar,nullptr,FALSE);
 }
 void updateNotches(){
-    static array<int,7> previous{};
+    static islands::Set previous{};static float previousScale=0;
     notch::update();
-    array<int,7> signature={islandWidth(),barWidth,barHeightPx(),plusui::island,notch::depth(0),notch::depth(1),notch::depth(2)};
-    if(previous!=signature){previous=signature;barMask(barHeightPx());syncGlass();}
+    auto signature=islands::current();
+    if(previous!=signature||previousScale!=dpi*barFactor()){previousScale=dpi*barFactor();previous=signature;barMask(barHeightPx());syncGlass();}
 }
 void hoverNotch(int x){
     if(!islandActive()||!notch::split()||minimalBar())return;
@@ -229,36 +221,34 @@ void revealIsland(bool open){
     }else strip.visual->SetTransform(D2D1::Matrix3x2F::Identity());
     drawBar();
 }
+bool coversDisplay(HWND fg,const RECT& screen){
+    if(!fg||fg==GetDesktopWindow()||fg==GetShellWindow()||IsZoomed(fg))return false;
+    RECT r{};
+    if(!GetWindowRect(fg,&r)||r.left>screen.left||r.top>screen.top||
+       r.bottom<screen.bottom||r.right<screen.right)return false;
+    wchar_t name[128]{};GetClassNameW(fg,name,size(name));
+    return wcscmp(name,L"WorkerW")&&wcscmp(name,L"Progman");
+}
 void position(){
     if(placing||closing||inMenu)return;
     placing=true;bool keep=panel==TOOLS||panel==BT_LIST||panel==WIFI_LIST||panel==CENTER||panel==MIX||panel==PREFS;
     if(!keep)hidePanel();
+    if(displays::refresh()){
+        if(press.owner)endDrop(true);
+        displayUI::changed();
+        if(companion::opened)hidePanel();
+    }
     screenW=GetSystemMetrics(SM_CXSCREEN);screenH=GetSystemMetrics(SM_CYSCREEN);
     dpi=GetDpiForSystem()/96.f;
     RECT work{0,0,screenW,screenH};SystemParametersInfo(SPI_GETWORKAREA,0,&work,0);
     const bool line=!test&&style13::minimal&&opt.barEdge==ABE_TOP&&screenW>=bx(550);
     const int thickness=line?max(4,bx(6)):barHeightPx();
-    RECT bounds{0,0,screenW,screenH};
-    auto fit=[&]{
-        if(opt.barEdge==ABE_LEFT)bounds.right=bounds.left+thickness;
-        if(opt.barEdge==ABE_RIGHT)bounds.left=bounds.right-thickness;
-        if(opt.barEdge==ABE_TOP)bounds.bottom=bounds.top+thickness;
-        if(opt.barEdge==ABE_BOTTOM)bounds.top=bounds.bottom-thickness;
-    };
-    fit();
-    if(!test){
-        APPBARDATA ab{sizeof(ab)};ab.hWnd=bar;ab.uCallbackMessage=APPBAR;ab.uEdge=opt.barEdge;
-        if(!barRegistered)barRegistered=SHAppBarMessage(ABM_NEW,&ab)!=0;
-        if(barRegistered){
-            ab.rc=bounds;
-            if(SHAppBarMessage(ABM_QUERYPOS,&ab)){bounds=ab.rc;fit();}
-            ab.rc=bounds;SHAppBarMessage(ABM_SETPOS,&ab);bounds=ab.rc;
-        }
-    }
+    RECT screen{0,0,screenW,screenH};
+    const auto previous=appbars::generation;
+    if(!test)appbars::refresh();
+    RECT bounds=test?appbars::stripRect(screen,opt.barEdge,thickness):
+        appbars::mainBar.place(bar,screen,opt.barEdge,thickness);
     desktopArea={0,0,screenW,screenH};
-    if(!replaceBar){
-        desktopArea.bottom=min(work.bottom,LONG(screenH-(lowDock?0:px(54))));
-    }
     if(opt.barEdge==ABE_TOP)desktopArea.top=bounds.bottom;
     if(opt.barEdge==ABE_BOTTOM)desktopArea.bottom=bounds.top;
     if(opt.barEdge==ABE_LEFT)desktopArea.left=bounds.right;
@@ -266,38 +256,73 @@ void position(){
     top=line?bounds.top:desktopArea.top-barHeightPx();bottom=desktopArea.bottom;
     int width=bounds.right-bounds.left,height=line?barHeightPx():bounds.bottom-bounds.top;
     barWidth=ceil((barSide()?height:width)/(dpi*barFactor()));
-    SetWindowPos(bar,HWND_TOPMOST,bounds.left,bounds.top,width,height,SWP_NOACTIVATE);
+    if(!SetWindowPos(bar,HWND_TOPMOST,bounds.left,bounds.top,width,height,SWP_NOACTIVATE))
+        appbars::mainBar.placed=false;
     barMask(height);
-    dockScreen::refresh();syncGlass();companion::place();drawBar();rebuild(true);resetEdge();if(keep){popHeight=0;drawPanel();}placing=false;
+    companion::place();dockScreen::refresh(companion::display,companion::bounds);
+    dockFullscreen=dockScreen::secondary?coversDisplay(GetForegroundWindow(),dockScreen::physical):fullscreen;
+    syncGlass();
+    if(!test){
+        bool recovering=appbars::attempts||previous!=appbars::generation;
+        if(!appbars::finish()){
+            if(replaceBar)restoreShell();
+        }else if(recovering&&wantTaskbar&&!replaceBar){
+            taskbarAttempts=0;retryTaskbar();
+        }
+        if(recovering&&appbars::settled()){trayShellChanged();if(previous)scanTray();}
+    }
+    if(!replaceBar&&opt.barEdge!=ABE_BOTTOM)
+        bottom=desktopArea.bottom=min(work.bottom,LONG(screenH-(lowDock?0:px(54))));
+    drawBar();rebuild(true);resetEdge();if(keep){popHeight=0;drawPanel();}placing=false;
 }
 void refresh(){
     if(test||closing||inMenu)return;
     companion::visibility();
     HWND fg=GetForegroundWindow();
     if(fg==pop||fg==bar||fg==dock)return;
-    RECT r{};GetWindowRect(fg,&r);
-    bool full=fg&&fg!=GetDesktopWindow()&&fg!=GetShellWindow()&&!IsZoomed(fg)&&r.left<=0&&r.top<=0&&r.bottom>=screenH&&r.right>=screenW;
-    wchar_t name[128]{};GetClassNameW(fg,name,size(name));
-    if(!wcscmp(name,L"WorkerW")||!wcscmp(name,L"Progman"))full=false;
+    bool full=coversDisplay(fg,{0,0,screenW,screenH});
     if(full!=fullscreen){
         fullscreen=full;if(full){if(!companion::opened)hidePanel();closeToast();}drawBar();
-        for(auto w:{bar,dock})ShowWindow(w,full?SW_HIDE:SW_SHOWNOACTIVATE);
+        ShowWindow(bar,full?SW_HIDE:SW_SHOWNOACTIVATE);
     }
-    if(!full){
-        if(!IsWindowVisible(bar))ShowWindow(bar,SW_SHOWNOACTIVATE);
+    bool covered=dockScreen::secondary?coversDisplay(fg,dockScreen::physical):full;
+    if(covered!=dockFullscreen){dockFullscreen=covered;resetEdge();}
+    if(!full&&!IsWindowVisible(bar))ShowWindow(bar,SW_SHOWNOACTIVATE);
+    if(!dockFullscreen){
         if(!tucked&&!IsWindowVisible(dock))ShowWindow(dock,SW_SHOWNOACTIVATE);
         rebuild();
     }
     if(!full)refreshTitle();
     dockSides();
-    if(full)ShowWindow(edge,SW_HIDE);else if(IsWindowVisible(dock)&&tucked)ShowWindow(dock,SW_HIDE);
-    if(!full&&autoDock&&!IsWindowVisible(edge))resetEdge();
-}
-void CALLBACK windowEvent(HWINEVENTHOOK,DWORD event,HWND w,LONG object,LONG,DWORD,DWORD){
-    if(replaceBar&&event==EVENT_OBJECT_SHOW&&object==OBJID_WINDOW&&w&&w==explorerTaskbar()){
-        ShowWindowAsync(w,SW_HIDE);return;
+    if(dockFullscreen)ShowWindow(edge,SW_HIDE);else if(IsWindowVisible(dock)&&tucked)ShowWindow(dock,SW_HIDE);
+    if(!dockFullscreen&&autoDock&&!IsWindowVisible(edge))resetEdge();
+    if(!dockFullscreen&&autoDock&&tucked&&wantTaskbar&&!replaceBar){
+        POINT pt{};RECT r{};
+        if(GetCursorPos(&pt)&&GetWindowRect(edge,&r)&&PtInRect(&r,pt)&&WindowFromPoint(pt)!=edge){
+            // Respect the native taskbar gap, including when Explorer is topmost.
+            const int d=max(1,MulDiv(appearance::sensitivity,int(GetDpiForWindow(dock)),96));
+            if(opt.dockEdge!=ABE_BOTTOM||pt.y<r.top+d||pt.y>=r.bottom-d)reveal();
+        }
     }
-    if(w&&object==OBJID_WINDOW&&event==EVENT_OBJECT_SHOW){hideDuplicate(w);positionTrayPopup(w);}
+}
+void CALLBACK windowEvent(HWINEVENTHOOK,DWORD event,HWND w,LONG object,LONG,DWORD,DWORD time){
+    if(event==EVENT_OBJECT_DESTROY&&object==OBJID_WINDOW&&w&&!closing){
+        if(adjustedTray.window==w){adjustedTray={};KillTimer(bar,46);}
+        if(w==trayPopup.owner.window)trayPopup={};
+        if(w==appbars::current.task||w==appbars::current.desktop)cancelTrayWork();
+    }
+    if(event==EVENT_OBJECT_DESTROY&&object==OBJID_WINDOW&&w&&!closing&&
+       (w==appbars::current.task||w==appbars::current.desktop))SetTimer(bar,4,150,nullptr);
+    if(event==EVENT_OBJECT_HIDE&&object==OBJID_WINDOW&&w&&w==adjustedTray.window&&!IsWindowVisible(w))restoreOverflow();
+    if(w&&object==OBJID_WINDOW&&event==EVENT_OBJECT_SHOW){
+        hideDuplicate(w);positionTrayPopup(w,time);
+        // A late shell can miss both the broadcast and the bounded placement retries.
+        if(!appbars::available&&!closing&&w!=bar){
+            wchar_t name[48]{};
+            if(GetClassNameW(w,name,48)&&!wcscmp(name,L"Shell_TrayWnd")&&appbars::owner(w)==appbars::owner(GetShellWindow()))
+                SetTimer(bar,4,150,nullptr);
+        }
+    }
     if(w&&event==EVENT_SYSTEM_FOREGROUND)shelfui::remember(recentWindows,w);
     if(event==EVENT_OBJECT_DESTROY)erase(recentWindows,w);
     if(event==EVENT_OBJECT_NAMECHANGE&&w&&w==titleWindow&&object==OBJID_WINDOW&&opt.visible(ui::Foreground))SetTimer(bar,52,115,nullptr);
@@ -313,66 +338,78 @@ void clockTimer(){
 }
 // Separate blur surfaces keep the transparent magnification area clear.
 #include "RoundGlass.h"
-glass::Rounded popupClip;
+glass::Rounded popupClip,barClip,settingsClip;
+namespace glass {
+RECT dockRect(RECT bounds){
+    int inset=dxp(1),gap=dxp(28)-inset;
+    InflateRect(&bounds,-inset,-inset);
+    switch(opt.dockEdge){
+    case ABE_LEFT:bounds.right-=gap;break;
+    case ABE_TOP:bounds.bottom-=gap;break;
+    case ABE_RIGHT:bounds.left+=gap;break;
+    default:bounds.top+=gap;break;
+    }
+    return bounds;
+}
+float popupScale(){return aimPanel::scale(companion::opened?companion::popupScale:dpi);}
+}
 struct Frost {
     HWND window=nullptr;
     void sync(HWND front,bool isDock){
         if(test||!front)return;
         RECT r{};GetWindowRect(front,&r);
         int width=r.right-r.left,height=r.bottom-r.top;
-        bool popup=front==pop;
-        int finish=personal::finish(isDock?personal::Dock:!popup?personal::Bar:panel==PREFS?personal::Settings:panel==START_APPS?personal::Launcher:personal::Panels);
-        if((isDock?shelf.liveLens:popup?fly.liveLens:strip.liveLens)||(isDock&&(tucked||fullscreen))||finish==personal::Solid||finish==personal::Satin||finish==personal::Matte||finish==personal::Clear||!appearance::blur||(front==bar&&minimalBar()&&!style13::expanded)||(!opt.opacity&&!popup)||(popup&&(panel==NONE||picker::active))||!IsWindowVisible(front)||width<3||height<3){
+        bool popup=front==pop,prefs=front==preferencesWindow::window;
+        int area=prefs?personal::Settings:isDock?personal::Dock:!popup?personal::Bar:panel==PREFS?personal::Settings:panel==START_APPS?personal::Launcher:personal::Panels;
+        int target=popup?panelTarget(area):area;
+        auto surface=treatment::resolve(area,target);
+        int finish=surface.finish,blur=themeUI::blurFor(target);
+        if(surface.kind)blur=lround(blur*treatment::profile(surface.kind).mix);
+        if(IsIconic(front)||(!prefs&&(isDock?shelf.liveLens:popup?fly.liveLens:strip.liveLens))||(isDock&&(tucked||dockFullscreen))||finish==personal::Solid||finish==personal::Satin||finish==personal::Matte||finish==personal::Clear||!blur||(front==bar&&minimalBar()&&!style13::expanded)||(!opt.opacity&&!popup&&!prefs)||(popup&&(panel==NONE||picker::active))||!IsWindowVisible(front)||width<3||height<3){
             if(window)ShowWindow(window,SW_HIDE);
             return;
         }
-        if(isDock){
-            int offset=(opt.dockEdge==ABE_LEFT||opt.dockEdge==ABE_TOP)?dxp(1):dxp(28);
-            if(dockSide()){r.left+=offset;r.top+=dxp(1);width=dxp(49);height-=2*dxp(1);}
-            else{r.top+=offset;r.left+=dxp(1);height=dxp(49);width-=2*dxp(1);}
-        }
+        float scale=prefs?GetDpiForWindow(front)/96.f:popup?glass::popupScale():dpi;
+        if(isDock)r=glass::dockRect(r);
+        else if(prefs||popup)r=glass::panelRect(r,scale);
+        width=r.right-r.left;height=r.bottom-r.top;
+        if(width<1||height<1){if(window)ShowWindow(window,SW_HIDE);return;}
         if(!window){
-            struct Accent{int state,flags;DWORD color;int animation;};
-            struct Data{int attribute;void* policy;size_t bytes;};
-            auto apply=reinterpret_cast<BOOL(WINAPI*)(HWND,Data*)>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetWindowCompositionAttribute"));
-            if(!apply)return;
+            // All backdrop windows use compositor clips, including the bar.
             WNDCLASSW wc{};wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"Drift.Frost";wc.lpfnWndProc=DefWindowProcW;
             RegisterClassW(&wc);
             window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_NOREDIRECTIONBITMAP|WS_EX_TRANSPARENT,wc.lpszClassName,L"",WS_POPUP,0,0,1,1,nullptr,nullptr,wc.hInstance,nullptr);
-            Accent policy{3,0,0,0};Data data{19,&policy,sizeof(policy)};
-            if(!window||(!isDock&&!popup&&!apply(window,&data))){destroy();return;}
+            if(!window)return;
         }
+        if(prefs&&!settingsClip.apply(window,width,height,appearance::curve(20)*scale,nullptr,blur)){ShowWindow(window,SW_HIDE);return;}
         if(front==bar){
-            if(islandActive()){
-                auto clips=islandRegion(height);
-                if(!SetWindowRgn(window,clips,FALSE))DeleteObject(clips);
-            }else SetWindowRgn(window,nullptr,FALSE);
+            auto mask=islandActive()?islands::physical.get(islands::current(),dpi*barFactor()):nullptr;
+            if(!barClip.apply(window,width,height,0,mask,blur)){ShowWindow(window,SW_HIDE);return;}
         }
         if(isDock){
-            if(!glass::rounded.apply(window,width,height,appearance::curve(14)*dpi*dockFactor())){
+            if(!glass::rounded.apply(window,width,height,appearance::curve(14)*dpi*dockFactor(),nullptr,blur)){
                 ShowWindow(window,SW_HIDE);return;
             }
-            auto shape=CreateRoundRectRgn(0,0,width+1,height+1,dxp(appearance::curve(14)*2),dxp(appearance::curve(14)*2));
-            if(!SetWindowRgn(window,shape,FALSE))DeleteObject(shape);
         }
         if(popup){
-            int inset=max(1,px(1));width-=2*inset;height-=2*inset;r.left+=inset;r.top+=inset;
-            float radius=appearance::curve(panel==START_APPS||panel==FORECAST?21:panel==PREFS?19:17)*(companion::opened?companion::popupScale:dpi);
-            if(!popupClip.apply(window,width,height,radius)){ShowWindow(window,SW_HIDE);return;}
+            float radius=appearance::curve(panelRadius())*scale;
+            if(!popupClip.apply(window,width,height,radius,nullptr,blur)){ShowWindow(window,SW_HIDE);return;}
         }
         SetWindowPos(window,front,r.left,r.top,width,height,SWP_SHOWWINDOW|SWP_NOACTIVATE);
     }
     void destroy(){if(window)DestroyWindow(window);window=nullptr;}
-} dockFrost,barFrost,popupFrost;
+} dockFrost,barFrost,popupFrost,settingsFrost;
+namespace liquid {void reconcile();}
 void syncGlass(){
-    dockFrost.sync(dock,true);barFrost.sync(bar,false);if(pop)popupFrost.sync(pop,false);
+    liquid::reconcile();
+    settingsFrost.sync(preferencesWindow::window,false);dockFrost.sync(dock,true);barFrost.sync(bar,false);if(pop)popupFrost.sync(pop,false);
 }
 #include "materials/Desktop.h"
 #include "PreferencesWindow.h"
+#include "ThemeStudio.h"
 // Pass chords through. Mask only the shell menu for a lone Win release.
 #include "WindowSwitch.h"
 constexpr UINT openLauncher=WM_APP+143;
-HHOOK startHook=nullptr;
 DWORD winTap=0;
 LRESULT CALLBACK onStartKey(int code,WPARAM msg,LPARAM param){
     if(code==HC_ACTION&&!closing){
@@ -395,12 +432,14 @@ LRESULT CALLBACK onStartKey(int code,WPARAM msg,LPARAM param){
                     winTap=(inMenu||((GetAsyncKeyState(VK_CONTROL)|GetAsyncKeyState(VK_MENU)|GetAsyncKeyState(VK_SHIFT))&0x8000))?0:key.vkCode;
             }else if(winTap==key.vkCode){
                 winTap=0;
+                if(inMenu||!IsWindow(bar))return CallNextHookEx(nullptr,code,msg,param);
                 INPUT keys[3]{};
                 for(auto& input:keys){input.type=INPUT_KEYBOARD;input.ki.wVk=0xE8;}
                 keys[1].ki.dwFlags=KEYEVENTF_KEYUP;
                 keys[2].ki.wVk=WORD(key.vkCode);keys[2].ki.dwFlags=KEYEVENTF_KEYUP|KEYEVENTF_EXTENDEDKEY;
                 if(SendInput(3,keys,sizeof(INPUT))==3){
-                    PostMessageW(bar,openLauncher,0,0);return 1;
+                    if(PostMessageW(bar,openLauncher,0,0))return 1;
+                    shellTrace(L"Drift: launcher dispatch failed\n");
                 }
             }
         }
@@ -412,20 +451,31 @@ bool bindStartKey(bool on){
     winTap=0;
     if(!on&&startHook){UnhookWindowsHookEx(startHook);startHook=nullptr;}
     if(on&&!startHook)startHook=SetWindowsHookExW(WH_KEYBOARD_LL,onStartKey,GetModuleHandleW(nullptr),0);
+    shellTrace(!on?L"Drift: keyboard hook off\n":startHook?
+        L"Drift: keyboard hook installed\n":L"Drift: keyboard hook unavailable\n");
     return !on||startHook;
 }
 void stop(){
+    if(shellGuard::waiting){PostMessageW(bar,WM_CLOSE,0,0);return;}
     preferencesWindow::close();if(preferencesWindow::window)DestroyWindow(preferencesWindow::window);
     liquid::close();
     motion::frames.stop();windowSwitch::shutdown();center::saveNow();
     islandEvents::stop();plusui::wheelSessions.clear();floating::closeAll();
     crosshair::destroy();
     studioPrefs::altTab=0;bindStartKey(false);launcher::resultsView::shutdown();
-    popupClip.reset();popupFrost.destroy();glass::rounded.reset();dockFrost.destroy();barFrost.destroy();
-    if(closing)return;closing=true;
-    ++trayRequest;trayPopup={};unhookDrops();restoreOverflow();hidePreview();closeToast();if(preview)DestroyWindow(preview);if(toast)DestroyWindow(toast);
+    settingsFrost.destroy();settingsClip.reset();barClip.reset();popupClip.reset();popupFrost.destroy();glass::rounded.reset();dockFrost.destroy();barFrost.destroy();
+    if(closing)return;closing=true;++agenda::epoch;
+    cancelTrayWork();unhookDrops();hidePreview();closeToast();if(preview)DestroyWindow(preview);if(toast)DestroyWindow(toast);
     if(!test){utility::pad::save();sticky::shutdown();}
-    hidePanel();if(binWatch)SHChangeNotifyDeregister(binWatch);if(tip)DestroyWindow(tip);stopServices();companion::detach();if(companion::window)DestroyWindow(companion::window);restoreShell();removeBar();if(sideA)DestroyWindow(sideA);if(sideB)DestroyWindow(sideB);if(edge)DestroyWindow(edge);bindOutput(true);UnregisterHotKey(bar,1);
+    hidePanel();if(binWatch)SHChangeNotifyDeregister(binWatch);if(tip)DestroyWindow(tip);stopServices();
+    if(!test){appbars::cancel();KillTimer(bar,taskbarRetry);appbars::refresh();}
+    companion::detach();
+    if(companion::window){
+        appbars::finalRelease(appbars::secondBar,companion::window);
+        DestroyWindow(companion::window);
+    }
+    restoreShell();removeBar();appbars::finalRelease(appbars::mainBar,bar);
+    if(sideA)DestroyWindow(sideA);if(sideB)DestroyWindow(sideB);if(edge)DestroyWindow(edge);bindOutput(true);UnregisterHotKey(bar,1);
     DestroyWindow(pop);DestroyWindow(dock);DestroyWindow(bar);PostQuitMessage(0);
 }
 HRESULT failure=S_OK;
@@ -478,8 +528,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(msg==WM_SETCURSOR){SetCursor(LoadCursor(nullptr,IDC_CROSS));return TRUE;}
     }
-    if(w==pop&&companion::opened){
-        x=int(GET_X_LPARAM(lp)/companion::popupScale);y=int(GET_Y_LPARAM(lp)/companion::popupScale);
+    if(w==pop&&(companion::opened||panel==RETICLE)){
+        x=int(GET_X_LPARAM(lp)/glass::popupScale());y=int(GET_Y_LPARAM(lp)/glass::popupScale());
+        if(panel==RETICLE&&aimPanel::handle(msg,wp,x,y))return 0;
     }
     if(w==companion::window){
         int along=int((companion::side()?GET_Y_LPARAM(lp):GET_X_LPARAM(lp))/companion::scale);
@@ -514,7 +565,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             if(id!=companion::hover){companion::hover=id;companion::draw();check(comp->Commit());}
             return 0;
         }
-        if(msg==WM_DPICHANGED&&!placing)SetTimer(bar,4,180,nullptr);
+        if(msg==WM_DPICHANGED&&!placing){displays::dirty=true;SetTimer(bar,4,180,nullptr);}
     }
     if(w==bar)x=int((barSide()?GET_Y_LPARAM(lp):GET_X_LPARAM(lp))/(dpi*barFactor()));
     if(w==dock)x=int((dockSide()?GET_Y_LPARAM(lp):GET_X_LPARAM(lp))/(dpi*dockFactor()));
@@ -541,8 +592,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,w,0};
             if(msg==WM_MOUSEMOVE)TrackMouseEvent(&track);
             int next=msg==WM_MOUSEMOVE?launcher::hit(x,bodyY):-1;
+            int cat=msg==WM_MOUSEMOVE&&!launcher::hub::active?launcher::unified::tabAt(x,bodyY):-1;
+            bool tabChanged=cat!=exchange(launcher::unified::hot,cat);
             bool hadFocus=launcher::keyboardFocus;launcher::keyboardFocus=false;
-            if(hadFocus||next!=launcher::over||msg==WM_MOUSELEAVE){launcher::over=next;drawPanel();}
+            if(tabChanged||hadFocus||next!=launcher::over||msg==WM_MOUSELEAVE){launcher::over=next;drawPanel();}
             return 0;
         }
     }
@@ -584,7 +637,11 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(msg==WM_MOUSEMOVE){updateDrop();return 0;}
         if(msg==WM_LBUTTONUP||msg==WM_CAPTURECHANGED||msg==WM_CANCELMODE){endDrop(msg!=WM_LBUTTONUP);return 0;}
     }
-    if(w==bar&&taskbarCreated&&msg==taskbarCreated){taskbarAttempts=0;retryTaskbar();trayUpdates::stop();trayUpdates::start();companion::registered=false;companion::bounds={};barRegistered=false;SetTimer(bar,4,300,nullptr);return 0;}
+    if(w==bar&&taskbarCreated&&msg==taskbarCreated&&!closing){
+        trayShellChanged();
+        SetTimer(bar,4,300,nullptr);
+        return 0;
+    }
     if(w==pop&&panel==CENTER&&center::held>=0){
         if(msg==WM_MOUSEMOVE){center::move(x,y);return 0;}
         if(msg==WM_LBUTTONUP||msg==WM_CAPTURECHANGED||msg==WM_CANCELMODE||(msg==WM_KEYDOWN&&wp==VK_ESCAPE)){
@@ -596,7 +653,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
     switch(msg){
     case WM_APP+193:if(!inMenu)windowSwitch::show(wp!=0,!lp);return 0;
     case WM_APP+194:if(windowSwitch::active&&windowSwitch::held)windowSwitch::dismiss(true);return 0;
-    case openLauncher:if(!inMenu)showStart();return 0;
+    case openLauncher:if(!inMenu){shellTrace(L"Drift: Start dispatched\n");showStart();}return 0;
     case WM_APP+56:showPanel(INBOX);return 0;
     case BIN_CHANGED:{
         PIDLIST_ABSOLUTE* paths=nullptr;LONG event=0;
@@ -663,6 +720,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             if(tool<0){center::enter();return 0;}
             if(tool==tiles::Net||tool==tiles::Blue||tool==tiles::Picker||(tool>=tiles::Cpu&&tool<tiles::Count)){
                 center::hover(-1);
+                if(companion::opened&&displays::follows()){utility::tell(L"This bar follows the primary display.");return 0;}
                 auto& widgets=companion::opened?opt.secondWidgets:opt.widgets;
                 int choice=choose({L"Pin left",L"Pin center",L"Pin right",L"Remove from bar"},L"");
                 if(choice>=0){
@@ -743,9 +801,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(w==pop&&panel==MIX&&drag<0){mixerScroll(step);drawPanel();}
         if(w==pop&&panel==INBOX){scrollNotices=clamp(scrollNotices-step,0,(int)inbox::visible.size()-noticeRows());drawPanel();}
         if(w==pop&&panel==TRAY){trayScroll=clamp(trayScroll-step,0,(int)tray.size()-trayRows());drawPanel();}
-        if(w==pop&&panel==PREFS){if(personal::wizard>=0)return 0;if(pt.x<181*prefsFrame::scale())navScroll=clamp(navScroll-step*72,0,navLimit());else pageScroll-=step*2*columns();settingsHover=-1;drawPanel();}
+        if(w==pop&&panel==PREFS){if(personal::wizard>=0)return 0;prefEdit::scroll(pt.x<181*prefsFrame::scale(),GET_WHEEL_DELTA_WPARAM(wp));drawPanel();}
         if(w==pop&&panel==CALENDAR){
-            if(pt.y>=350*(companion::opened?companion::popupScale:dpi)&&(!opt.calendar.empty()||opt.holidays||sticky::hasDates()))agendaScroll-=step;
+            if(pt.y>=350*(companion::opened?companion::popupScale:dpi)&&(!opt.calendar.empty()||!agenda::calendars.empty()||opt.holidays||sticky::hasDates()))agendaScroll-=step;
             else{monthDelta=clamp(monthDelta-step,-1200,1200);chosenDay=agendaScroll=0;}
             drawPanel();
         }
@@ -778,7 +836,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(w==pop&&panel==COMMANDS&&commandHot!=commandAt(y)){commandHot=commandAt(y);drawPanel();}
         if(w==pop&&(center::draggingVolume||lightDraft>=0))center::slide(x,y);
-        if(w==bar&&hitBar(x)!=hot){hideTip();hot=hitBar(x);drawBar();if((hot>=UTILITY0&&hot<BADGE0)||hot==NETWORKBUTTON||hot==RADIOBUTTON||hot==CLIMATE||(hot==SONGTEXT&&style13::musicHover)||hot==USAGE_BUTTON||hot==POWER||hot==STOPRECORD||hot==TASKVIEW||hot==EJECTDEV||hot==ARROW||hot>=PIN0)SetTimer(bar,16,320,nullptr);}
+        if(w==bar&&hitBar(x)!=hot){hideTip();hot=hitBar(x);drawBar();if((hot>=UTILITY0&&hot<BADGE0)||hot==SHELFBUTTON||hot==NETWORKBUTTON||hot==RADIOBUTTON||hot==CLIMATE||(hot==SONGTEXT&&style13::musicHover)||hot==USAGE_BUTTON||hot==POWER||hot==STOPRECORD||hot==TASKVIEW||hot==EJECTDEV||hot==ARROW||hot>=PIN0)SetTimer(bar,16,320,nullptr);}
         if(w==pop&&drag>=0&&drag<(int)audio.size()){audio[drag].level((x-57)/252.f);drawPanel();}
         if(w==pop&&panel==TOOLS&&folderMenu<0&&toolHover!=toolIndex(x,y)){hideTip();toolHover=toolIndex(x,y);if(toolHover>=0)SetTimer(pop,58,360,nullptr);drawPanel();}
         return 0;}
@@ -805,15 +863,23 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
     case REFRESH:SetTimer(bar,3,75,nullptr);return 0;
     case APPBAR:if(wp==ABN_POSCHANGED&&!placing)SetTimer(bar,4,150,nullptr);return 0;
     case WM_DEVICECHANGE:
+        if(w==bar&&!test&&(wp==0x8000||wp==0x8004||wp==7)){displays::dirty=true;SetTimer(bar,4,350,nullptr);}
         if(w==bar&&(wp==0x8000||wp==0x8004))islandEvents::show(0xE772,wp==0x8000?L"Device connected":L"Device disconnected",L"Open >devices to review");
         if(w==bar&&!test){SetTimer(bar,53,800,nullptr);if(wp==0x8000||wp==0x8004)launcher::refreshVersion=GetTickCount64()+1;}
         break;
     case WM_SETTINGCHANGE:case WM_DISPLAYCHANGE:case WM_DPICHANGED:
+        if(w==bar&&!test&&msg!=WM_SETTINGCHANGE){displays::dirty=true;cancelTrayWork();SetTimer(bar,4,180,nullptr);}
         if(w==bar&&msg==WM_DISPLAYCHANGE)crosshair::sync();
-        if(w==bar&&msg==WM_SETTINGCHANGE){motion::preferences();if(wp==SPI_SETDESKWALLPAPER)SetTimer(bar,102,1000,nullptr);}
+        if(w==bar&&msg==WM_SETTINGCHANGE){motion::preferences();
+            if(!test){
+                bool before=treatment::opaqueOnly;treatment::accessibility();
+                if(before!=treatment::opaqueOnly)themeUI::refresh();
+            }
+            if(wp==SPI_SETDESKWALLPAPER)SetTimer(bar,102,1000,nullptr);}
         if(w==bar&&!inMenu&&!placing&&!test&&msg!=WM_SETTINGCHANGE)SetTimer(bar,4,180,nullptr);break;
     case WM_TIMECHANGE:case WM_POWERBROADCAST:
-        if(w==bar&&!test){clockTimer();powerInfo();drawBar();drawPanel();}break;
+        if(w==bar&&msg==WM_POWERBROADCAST&&wp==PBT_APMRESUMEAUTOMATIC&&!test){displays::dirty=true;SetTimer(bar,4,350,nullptr);}
+        if(w==bar&&!test){if(msg==WM_TIMECHANGE||wp==PBT_APMRESUMEAUTOMATIC)agenda::refreshIfDue();clockTimer();powerInfo();drawBar();drawPanel();}break;
     case liquid::frameMessage:liquid::framePending=false;if(liquid::quality&&!liquid::feeds.empty())liquid::tick();return 0;
     case WM_APP+195:wp=60;[[fallthrough]];
     case WM_TIMER:
@@ -927,11 +993,14 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             mini::scheduleMeter(panel==PLAYER);
             if(!paused&&!mini::amazonTrack.empty()&&track.playing&&mini::held!=11&&GetTickCount64()>=mini::nextScan)mini::refreshChannels();
             if(paused)return 0;
-            if(desktops::refresh()||plusui::barLyrics||(islandActive()&&opt.seconds)||(opt.seconds&&opt.widgets.zone[ui::Clock]))drawBar();
-            else if(companion::display&&opt.secondSeconds&&opt.secondWidgets.zone[ui::Clock]){companion::draw();check(comp->Commit());}
+            bool primaryTick=opt.seconds&&(islandActive()||opt.widgets.zone[ui::Clock]);
+            bool companionTick=companion::display&&displays::seconds(true)&&displays::layout(true).zone[ui::Clock];
+            if(desktops::refresh()||plusui::barLyrics||(primaryTick&&companionTick))drawBar();
+            else if(primaryTick)drawSelectedBar(false);
+            else if(companionTick)drawSelectedBar(true);
         }
         if(wp==56&&w==bar){mini::scheduleMeter(panel==PLAYER);if(mini::meterInterval)mini::tick();}
-        if(wp==42)nextToast();
+        if(w==bar&&wp==42){expireToast();return 0;}
         if(wp==116){KillTimer(bar,116);plusui::wheelSessions.clear();}
         if(wp==43)previewHover();
         if(wp==55&&previewOpen())sizeCards(false);
@@ -939,6 +1008,8 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(wp==51)hoverRaise();
         if(wp==52){KillTimer(bar,52);if(!fullscreen)refreshTitle();}
         if(wp==44&&(!fullscreen||preferencesWindow::visible()))samplePC((panel==START_APPS&&style13::headerMode==4)||panel==CENTER||(preferencesWindow::visible()&&page==7));
+        if(w==bar&&wp==54&&replaceBar&&!trayUpdates::receiver&&trayUpdates::receiverAttempts<4)
+            trayUpdates::start();
         if(wp==53){KillTimer(bar,53);scanTray(true);}
         if(wp==54&&(opt.visible(ui::WifiButton)||opt.visible(ui::BluetoothButton)))radios();
         if(wp==54&&panel==CENTER){readBluetoothNames();powerInfo();}
@@ -950,19 +1021,25 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(wp==54&&!movingDock&&!inMenu&&(panel==TOOLS||(!tucked&&IsWindowVisible(dock))))scanAppIcons(true,panel==TOOLS);
         if(wp==54&&!trayExpanded&&!trayActionBusy&&(!trayPins.empty()||panel==TRAY||panel==CENTER))scanTray(true);
         if(wp==45){background([]{launcher::expireVolumes(false,120000);});syncHolidays();localData(preferencesWindow::visible()&&page==8,preferencesWindow::visible()&&page==9);if(!opt.calendar.empty())reloadSchedule();}
-        if(wp==46&&(!adjustedTray||!IsWindowVisible(adjustedTray)))restoreOverflow();
+        if(w==bar&&wp==46){
+            if(!adjustedTray.window||!IsWindowVisible(adjustedTray.window))restoreOverflow();
+            else if(GetTickCount64()>=adjustedTray.until)KillTimer(bar,46);
+        }
         if(wp==47){KillTimer(bar,47);readAlerts();}
         if(wp==48&&!opt.location.empty())getWeather();
         if(wp==1){clockTimer();if(plusui::conserve()&&panel==NONE)return 0;if(!plusui::conserve())refreshBin();powerInfo();syncTrack();drawBar();if(panel==CALENDAR)drawPanel();}
-        if(wp==37){
-            KillTimer(bar,37);
-            ++trayRequest;trayActionBusy=false;trayPopup={};queuedTray={};
-        }
+        if(w==bar&&wp==37)expireTrayGesture();
         if(wp==35&&trayExpanded&&!trayActionBusy)scanTray(true);
         if(wp==30&&panel==MIX&&samplePeaks())drawPanel();
         if(wp==2&&panel==MIX&&drag<0&&expanded<0){scanAudio();audioStart=min(audioStart,(int)audio.size()-rowCount());drawPanel();}
         if(wp==3){KillTimer(bar,3);updateEfficiency();refresh();}
-        if(wp==4){KillTimer(bar,4);position();}
+        if(w==bar&&wp==appbars::retry){
+            if(!appbars::armed)return 0;
+            appbars::cancel();
+            if(placing||inMenu)appbars::schedule();else position();
+            return 0;
+        }
+        if(wp==4){KillTimer(bar,4);if(placing||inMenu)appbars::schedule();else position();}
         if(wp==10)checkEdge();
         if(wp==11){KillTimer(bar,11);if(tucked){ShowWindow(dock,SW_HIDE);dockFrost.sync(dock,true);}}
         if(wp==14){KillTimer(bar,14);syncTrack();}
@@ -974,11 +1051,25 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(wp==27){KillTimer(bar,27);if(panel==WIFI_LIST){radios();queryNetworks();}}
         if(wp==29&&panel==WIFI_LIST)queryNetworks();
         if(w==bar&&wp==taskbarRetry){
-            KillTimer(bar,taskbarRetry);startReplacement();
-            if(replaceBar){position();drawBar();drawPanel();}
+            KillTimer(bar,taskbarRetry);
+            if(placing||inMenu){retryTaskbar();return 0;}
+            if(!appbars::settled()){position();if(!appbars::settled())return 0;}
+            startReplacement();
+            if(replaceBar)position();
+            else{placeEdge();if(preferencesWindow::visible())drawPanel();}
+            if(!startHook&&(opt.winStart||studioPrefs::altTab))bindStartKey(opt.winStart);
             return 0;
         }
-        if(wp==17&&guardProcess&&WaitForSingleObject(guardProcess,0)==WAIT_OBJECT_0){restoreShell();position();retryTaskbar();}
+        if(wp==17&&guardProcess&&!releasingShell){
+            if(WaitForSingleObject(guardProcess,0)!=WAIT_TIMEOUT){
+                restoreShell();
+                if(++guardExits>=8){recoveryBlocked=true;shellStage("ui.watchdog.blocked");}
+                auto generation=appbars::generation;
+                position();
+                if(generation==appbars::generation&&appbars::settled())retryTaskbar();
+            }
+            else taskbarAttempts=0;
+        }
         return 0;
     }
     return DefWindowProc(w,msg,wp,lp);
@@ -1001,13 +1092,22 @@ int statusLine()try{
     label+="\n";WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),label.data(),DWORD(label.size()),&count,nullptr);
     return 0;
 }catch(...){return 1;}
+#ifndef DRIFT_DISTRIBUTION
 #include "Check.h"
+#endif
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
-    if(!wcsncmp(args,L"--guard ",8))return guardMain(wcstoul(args+8,nullptr,10));
+    if(!wcsncmp(args,L"--guard ",8)){shellDiagnostics::startup.begin();return guardMain(wcstoul(args+8,nullptr,10));}
     health::safe=!wcscmp(args,L"--safe");
     test=!wcscmp(args,L"--test");
+    bool fromLogin=!wcscmp(args,L"--startup");
+    if(!test&&(!*args||health::safe||fromLogin)){
+        shellDiagnostics::startup.begin();shellStage("build.0.11.0.beta",1);
+        shellStage(fromLogin?"entry.startup":health::safe?"entry.safe":"entry.ordinary");
+        shellStage(hasIdentity()?"ui.registered":"ui.loose");
+    }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    winrt::init_apartment(winrt::apartment_type::single_threaded);
+    try{winrt::init_apartment(winrt::apartment_type::single_threaded);}
+    catch(const winrt::hresult_error& e){shellStage("entry.apartment.failed",DWORD(e.code().value));return 1;}
     if(!wcscmp(args,L"--claude-usage"))return statusLine();
     if(!wcscmp(args,L"--prepare-obs")){
         if(recorder::running()||recorder::executable().empty())return 2;
@@ -1022,15 +1122,26 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GetPackagesByPackageFamily"));
         if(installed&&registered)registered(L"Drift.Desktop_sdwnykv89he3t",&count,nullptr,&length,nullptr);
         PIDLIST_ABSOLUTE pid=nullptr;
-        if((!installed||count)&&SUCCEEDED(SHParseDisplayName(target,nullptr,&pid,0,nullptr))&&pid){
+        if((installed?count!=0:!fromLogin)&&SUCCEEDED(SHParseDisplayName(target,nullptr,&pid,0,nullptr))&&pid){
             SHELLEXECUTEINFOW launch{sizeof(launch)};launch.fMask=SEE_MASK_IDLIST|SEE_MASK_FLAG_NO_UI;
             launch.lpIDList=pid;launch.nShow=SW_SHOWNORMAL;
-            BOOL ok=ShellExecuteExW(&launch);CoTaskMemFree(pid);if(ok)return 0;
+            BOOL ok=ShellExecuteExW(&launch);CoTaskMemFree(pid);if(ok){shellStage("entry.redirected");return 0;}shellStage("entry.redirect.failed");
         }
     }
-    if(!test){once=CreateMutexW(nullptr,FALSE,L"Local\\Drift-Desktop-01");if(GetLastError()==ERROR_ALREADY_EXISTS)return 0;}
+    if(!test){once=CreateMutexW(nullptr,FALSE,L"Local\\Drift-Desktop-01");DWORD result=GetLastError();
+        if(!once){shellStage("entry.mutex.failed",result);return 1;}
+        if(result==ERROR_ALREADY_EXISTS){shellStage("entry.duplicate");CloseHandle(once);return 0;}
+        shellStage("entry.owner");}
     try{
-        initGraphics();desk::setup();loadLayout();design::init();design::io(false);style13::io(false);personal::io(false);studioPrefs::io(false);if(!test)plusui::settingsIO(false);if(!test){startArt=readStartArt(opt.startImage);crosshair::load();utility::loadCapture();}motion::preferences();desktops::refresh();
+        if(!test)shellStage("entry.graphics");
+        initGraphics();desk::setup();loadLayout();
+        if(!test){
+            shellStage(health::safe?"config.safe":"config.loaded",autoDock);
+            if(!health::safe)loadTaskbarPreference();
+        }
+        design::init();design::io(false);style13::io(false);personal::io(false);studioPrefs::io(false);
+        if(!test){treatment::load(settings);treatment::accessibility();}
+        if(!test){plusui::settingsIO(false);themeUI::load();}if(!test){startArt=readStartArt(opt.startImage);crosshair::load();utility::loadCapture();}motion::preferences();desktops::refresh();
         WNDCLASS wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=cls;
         wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.style=CS_DBLCLKS;
@@ -1058,35 +1169,51 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         strip.attach(bar);shelf.attach(dock);fly.attach(pop);
         tip=make(false);tooltip.attach(tip);
         if(!test)sticky::load();
+        if(!test)taskbarCreated=RegisterWindowMessage(L"TaskbarCreated");
         powerInfo();bindOutput();position();
-        if(test){selfCheck();stop();}
+        if(test){
+#ifndef DRIFT_DISTRIBUTION
+            selfCheck();
+#endif
+            stop();
+        }
         else{
             islandEvents::enabled=GetPrivateProfileIntW(L"Experience",L"IslandEvents",1,settings.c_str())!=0;
             registerDrops();
-            taskbarCreated=RegisterWindowMessage(L"TaskbarCreated");
+            shellStage(appbars::settled()?"entry.placed":"entry.placement.pending",appbars::generation);
             if(health::safe){opt.winStart=false;notifyEnabled=false;notifyPaused=true;}
-            if(!bindStartKey(opt.winStart)){opt.winStart=false;opt.profile(true);}
+            bindStartKey(opt.winStart); // A transient hook failure must not erase the preference.
             if(!health::safe){bindings::init();doubleClick::load();}
             RegisterHotKey(bar,1,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,'D');
             ShowWindow(bar,SW_SHOWNOACTIVATE);ShowWindow(dock,SW_SHOWNOACTIVATE);
+            shellStage("dock.shown",IsWindowVisible(dock)!=FALSE);
+            if(!health::safe&&wantTaskbar&&!taskbarAttempts)retryTaskbar();
             clockTimer();watchBin();refreshBin();syncTrack();scanTray();connectNotices(hasIdentity()&&!askedBefore&&!notifyPaused);
             if(!health::safe){
                 if(!personal::pack.empty())packs::load(personal::pack);
-                loadTaskbarPreference();sticky::reopen();floating::restoreDesktop();
+                sticky::reopen();floating::restoreDesktop();
             }
             SetTimer(bar,102,2500,nullptr);SetTimer(bar,103,18000,nullptr);SetTimer(bar,105,180,nullptr);
             plusui::snapHook=SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART,EVENT_SYSTEM_MOVESIZEEND,nullptr,plusui::dragWindow,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
-            reloadSchedule();syncHolidays();getWeather();if(opt.visible(ui::WifiButton)||opt.visible(ui::BluetoothButton))radios();localData();samplePC();
+            agenda::load();reloadSchedule();syncHolidays();getWeather();if(opt.visible(ui::WifiButton)||opt.visible(ui::BluetoothButton))radios();localData();samplePC();
             SetTimer(bar,64,350,nullptr);
             SetTimer(bar,59,1000,nullptr);SetTimer(bar,57,2000,nullptr);SetTimer(bar,54,5000,nullptr);SetTimer(bar,44,3000,nullptr);SetTimer(bar,45,60000,nullptr);SetTimer(bar,48,1800000,nullptr);
             auto a=SetWinEventHook(EVENT_SYSTEM_FOREGROUND,EVENT_SYSTEM_FOREGROUND,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             auto b=SetWinEventHook(EVENT_OBJECT_DESTROY,EVENT_OBJECT_HIDE,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             auto c=SetWinEventHook(EVENT_OBJECT_NAMECHANGE,EVENT_OBJECT_NAMECHANGE,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
-            refresh();liquid::io(false);liquid::schedule();if(personal::fresh)SetTimer(bar,125,1200,nullptr);MSG m;while(GetMessage(&m,nullptr,0,0)>0){if(utility::padKey(m))continue;TranslateMessage(&m);DispatchMessage(&m);}
+            refresh();liquid::io(false);
+            // A daily build never starts acquisition automatically. Preserve saved quality
+            // and the OS capability. Only a session-local Settings action can opt in.
+            liquid::quality=0;liquid::schedule();if(personal::fresh)SetTimer(bar,125,1200,nullptr);MSG m;
+            shellStage("entry.pump");
+            int result;
+            while((result=GetMessage(&m,nullptr,0,0))>0){if(utility::padKey(m))continue;TranslateMessage(&m);DispatchMessage(&m);}
+            if(result<0){DWORD rc=GetLastError();shellStage("pump.failed",rc);failure=rc?HRESULT_FROM_WIN32(rc):E_FAIL;}
             if(plusui::snapHook)UnhookWinEvent(plusui::snapHook);
             if(a)UnhookWinEvent(a);if(b)UnhookWinEvent(b);if(c)UnhookWinEvent(c);
         }
-    }catch(HRESULT e){failure=e;}catch(...){failure=E_FAIL;}
+    }catch(HRESULT e){failure=e;}catch(const winrt::hresult_error& e){failure=e.code().value;}catch(...){failure=E_FAIL;}
+    if(!test)shellStage(FAILED(failure)?"entry.failed":"entry.stop",DWORD(failure));
     if(!closing&&bar)stop();
     if(FAILED(failure)){
         wchar_t msg[128];swprintf_s(msg,L"Drift stopped. Windows error 0x%08X",(unsigned)failure);

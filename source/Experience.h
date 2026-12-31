@@ -2,6 +2,7 @@
 namespace plusui {
 bool quick=true,game=true,snap=true,adaptive=true,updates=true,reduced=false,light[2]{},peek=false;
 bool isLight(bool second){
+    if(themeUI::active())return appearance::luma(themeUI::get(themeUI::Base))>=145;
     return adaptive?light[second]:appearance::theme==appearance::Light||
         (appearance::theme>=appearance::Obsidian&&appearance::luma(appearance::base)>=145);
 }
@@ -39,6 +40,7 @@ void undoLast(){if(!undo.empty()){auto f=std::move(undo.back());undo.pop_back();
 void settingsIO(bool write){
     auto val=[&](PCWSTR key,int n){if(write)WritePrivateProfileStringW(L"Experience",key,to_wstring(n).c_str(),settings.c_str());
         return write?n:int(GetPrivateProfileIntW(L"Experience",key,n,settings.c_str()));};
+    if(write&&!themeUI::preview)val(L"StudioPalette",themeUI::current.enabled&&appearance::theme==appearance::Custom);
     quick=val(L"QuickLook",quick);game=val(L"Gaming",game);snap=val(L"Snap",snap);
     autoGame=val(L"AutoGame",autoGame);island=clamp(val(L"Island",island),0,3);
     barLyrics=val(L"BarLyrics",barLyrics);

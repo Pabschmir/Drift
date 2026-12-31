@@ -53,7 +53,7 @@ void dismiss(const Str& path){
     erase_if(suggestions,[&](auto& a){return a.path==path;});
     hiddenPaths.insert(key);
     erase_if(files,[&](auto& a){return a.path==path;});
-    matchHistory();over=-1;scroll=selected=0;loadIcons();drawPanel();
+    refreshSearchHistory();over=-1;scroll=selected=0;loadIcons();drawPanel();
 }
 void context(int x,int y){
     if(!resultsView::active&&hub::active&&!historyOpen){hub::execute(hub::hitRow(x,y),true);return;}
@@ -92,6 +92,16 @@ void context(int x,int y){
             if(choice==0)pinApp(a);
             if(choice==1){int n=choose(categories,L"");if(n>=0){int saved=category;category=n;pinApp(a);category=saved;}}
         }
+        return;
+    }
+    if(unified::active){
+        if(unified::fileAction(i,false))return;
+        int n=unified::indexAt(i,unified::Recent);if(n<0)return;
+        auto s=suggestions[picks[n]];
+        int choice=choose({L"Open in browser",L"Copy link",L"Remove from suggestions"},L"");
+        if(choice==0)useSuggestion(s);
+        if(choice==1)picker::copy(s.path);
+        if(choice==2)dismiss(s.path);
         return;
     }
     int k=i<0?-2-i:i-firstApps();
@@ -133,7 +143,9 @@ void down(int x,int y){
         return;
     }
     int i=hit(x,y);
-    if(x>=width()-64&&i!=-1&&(i<0||searching())){context(x,y);return;}
+    if(unified::active&&i>=0&&x>=width()-unified::previewWidth()-58&&x<width()-unified::previewWidth()&&
+        (appIndex(i)>=0||unified::fileAt(i)>=0||unified::indexAt(i,unified::Recent)>=0)){context(x,y);return;}
+    if(!unified::active&&x>=width()-64&&i!=-1&&(i<0||searching())){context(x,y);return;}
     if(i>=0&&showingPins()){
         dragPin={results[i],{x,y},{x,y},false,i,i};SetCapture(pop);return;
     }

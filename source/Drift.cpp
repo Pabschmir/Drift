@@ -4,6 +4,7 @@
 #define _WIN32_WINNT 0x0A00
 #include <winsock2.h>
 #include <windows.h>
+#include <wincred.h>
 #include <fstream>
 #include <exdisp.h>
 #include "qr/quirc.h"
@@ -62,6 +63,7 @@
 #include <propvarutil.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Windows.Graphics.h>
 #include <winrt/Windows.Graphics.Imaging.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.Composition.h>
@@ -88,10 +90,12 @@ constexpr UINT REFRESH=WM_APP+1, APPBAR=WM_APP+2, AUDIO=WM_APP+3;
 float dpi=1;
 int px(float x){return lround(x*dpi);}
 int barWidth,screenW,screenH,top,bottom,zoom=150;
-bool test=false,barRegistered=false,placing=false,closing=false,inMenu=false,fullscreen=false,centerClock=false,lowDock=false;
+bool test=false,placing=false,closing=false,inMenu=false,fullscreen=false,centerClock=false,lowDock=false;
 HWND bar,dock,pop;
 Str settings;
+#include "ShellTrace.h"
 #include "Health.h"
+#include "DockIntent.h"
 void check(HRESULT h){if(FAILED(h))throw h;}
 Ptr<ID3D11Device> gpu;
 Ptr<ID2D1Device> d2;
@@ -113,6 +117,8 @@ constexpr UINT white=0xFAFAFA,dim=0xC3C3C3,accent=0xF3F3F3,slate=0x2B2B2B,night=
 #include "Options.h"
 #include "Appearance.h"
 #include "Personal.h"
+#include "ThemeTokens.h"
+#include "materials/Treatment.h"
 struct GlassGradient {
     D2D1_GRADIENT_STOP previous[4]{};
     Ptr<ID2D1LinearGradientBrush> brush;
@@ -127,6 +133,19 @@ struct GlassGradient {
         return brush.Get();
     }
 };
+namespace glass {
+// Inset in physical pixels, shared with the HWND backdrop and lens crop.
+int inset(float scale){return max(1L,lround(scale));}
+RECT panelRect(RECT bounds,float scale){
+    int i=inset(scale);InflateRect(&bounds,-i,-i);return bounds;
+}
+D2D1_ROUNDED_RECT innerStroke(D2D1_ROUNDED_RECT shape){
+    auto& b=shape.rect;
+    b.left+=.5f;b.top+=.5f;b.right-=.5f;b.bottom-=.5f;
+    shape.radiusX=shape.radiusY=max(0.f,shape.radiusX-.5f);
+    return shape;
+}
+}
 struct Paint{
     GlassGradient local[2],*gradients=local;
     ID2D1DeviceContext* dc;
@@ -134,10 +153,14 @@ struct Paint{
     Paint(ID2D1DeviceContext* p,ID2D1SolidColorBrush* cached=nullptr):dc(p){if(cached)brush=cached;else check(dc->CreateSolidColorBrush(D2D1::ColorF(0u),&brush));}
     bool liveLens=false,solidSymbols=false;
     bool light=false,joined=false,monochrome=false;
-    int area=personal::Panels;
+    int area=personal::Panels,component=-1,barGlass=-1;
     float surfaceOpacity=1,elementOpacity=1;
     ID2D1Brush* ink(UINT c,float alpha=1){
-        if(c==accent){
+        if(c&0x1000000)c&=0xffffff;
+        else if(themeUI::active()&&c==white&&!appearance::useText)c=themeUI::get(themeUI::Text);
+        else if(themeUI::active()&&c==dim)c=themeUI::get(themeUI::Muted);
+        else if(themeUI::active()&&c==accent&&(themeUI::preview||(appearance::color==6&&UINT(appearance::custom)==themeUI::get(themeUI::Accent))))c=themeUI::get(themeUI::Accent);
+        else if(c==accent){
             c=appearance::shade(light,appearance::color);
             if(personal::wallpaper&&personal::sampled)c=appearance::legible(appearance::blend(c,personal::hue,personal::intensity),light);
         }
@@ -149,23 +172,55 @@ struct Paint{
         if(outline)dc->DrawRoundedRectangle(shape,ink(c,a),1);
         else dc->FillRoundedRectangle(shape,ink(c,a));
     }
+    D2D1_RECT_F frame{};
+    void panelFrame(int width,int height,float scale){
+        auto b=glass::panelRect({0,0,width,height},scale);
+        frame={b.left/scale,b.top/scale,b.right/scale,b.bottom/scale};
+    }
     void glass(float x,float y,float w,float h,float r,float opacity){
+        if(x==1&&y==1&&frame.right>0){
+            x=frame.left;y=frame.top;w=frame.right-x;h=frame.bottom-y;
+        }
+        if(w<1||h<1)return;
+        const float supplied=opacity;
+        int target=component<0?area:component;
+        if(area==personal::Bar||area==personal::Dock||(x<=2&&y<=2)){
+            if(themeUI::active()){
+                auto& layer=themeUI::layer(target);
+                if(layer.opacity>=0)opacity=layer.opacity*.01f;
+            }
+        }else target=-1;
+        r=min({appearance::curve(r),w*.5f,h*.5f});
+        auto shape=D2D1::RoundedRect({x,y,x+w,y+h},r,r);
+        treatment::Group group;
+        themeUI::Overlay overlay{dc,target,shape};
         if(liveLens&&(area==personal::Bar||area==personal::Dock||(x<=2&&y<=2)))return;
         if(joined&&x<=1&&y<=1&&w>=340)return;
         namespace a=appearance;
-        r=min({a::curve(r),w*.5f,h*.5f});
-        int finish=personal::finish(area);
+        auto surface=treatment::resolve(area,target,area==personal::Bar?barGlass:-1);
+        int finish=surface.finish;
         bool liquid=finish==personal::Liquid;
-        if(opacity<=0)return;
-        UINT base=personal::tint(a::surface(light));
+        bool optical=surface.kind!=treatment::Reference;
+        auto& style=treatment::profile(surface.kind);
+        bool plane=target>=0&&(liquid||finish==personal::Default);
+        if(plane){
+            opacity=treatment::alpha(target)*((area==personal::Bar||area==personal::Dock)?supplied:1.f);
+            if(opacity<=0){overlay.target=-1;return;}
+            // Group only the material, never glyphs, controls or type.
+            if(opacity<1&&themeUI::active()&&themeUI::layer(target).mode){
+                group.begin(dc,shape.rect,opacity);overlay.grouped=true;opacity=1;
+            }
+        }else if(opacity<=0&&finish!=personal::Solid&&finish!=personal::Matte)return;
+        UINT base=themeUI::active()?themeUI::get(themeUI::Glass):personal::tint(a::surface(light));
         // Opaque finishes have no desktop contribution, including at low coverage.
         if(finish==personal::Solid||finish==personal::Matte){
-            if(finish==personal::Matte)base=light?0xf4f4f4:0x040404;
-            box(x,y,w,h,r,base);
+            if(themeUI::active())base=themeUI::get(themeUI::Base);
+            else if(finish==personal::Matte)base=light?0xf4f4f4:0x040404;
+            box(x,y,w,h,r,0x1000000|base);
             return;
         }
         if(finish==personal::Clear){
-            box(x,y,w,h,r,base,.36f*opacity*surfaceOpacity);
+            box(x,y,w,h,r,0x1000000|base,.36f*opacity*surfaceOpacity);
             return;
         }
         if(finish==personal::Smoked||finish==personal::Frost){
@@ -173,7 +228,7 @@ struct Paint{
             UINT tint=smoke?(light?0xe3e2df:0x100f0e):(light?0xf7f9fc:0x353940);
             float density=clamp(opacity*a::coverage*.01f,.32f,1.f);
             box(x,y,w,h,r,a::blend(base,tint,86),surfaceOpacity*density*(smoke?.91f:.75f));
-            if(r&&a::edge)box(x,y,w,h,r,0xffffff,a::edge*.006f*surfaceOpacity,true);
+            if(r&&a::edge)dc->DrawRoundedRectangle(glass::innerStroke(shape),ink(0xffffff,a::edge*.006f*surfaceOpacity),1);
             return;
         }
         bool satin=finish==personal::Satin;
@@ -181,48 +236,95 @@ struct Paint{
             base=a::blend(base,light?0xe6e6e6:0x18191b,80);
             opacity=1.f;
         }else if(liquid){
-            bool small=area==personal::Dock||area==personal::Bar;
-            opacity=clamp(opacity*a::coverage*.007f,small?.24f:.36f,small?.50f:.61f);
-            base=a::blend(light?0xf5f5f5:0x101010,personal::tint(a::base),a::strength);
-        }else opacity*=a::coverage*.01f;
+            if(!plane)opacity=clamp(opacity*a::coverage*.007f,.36f,.61f);
+            if(!themeUI::active())base=a::blend(light?0xf5f5f5:0x101010,personal::tint(a::base),a::strength);
+        }else if(!plane)opacity*=a::coverage*.01f;
         if(!satin)opacity*=surfaceOpacity;
-        if(!satin&&r&&a::shadow)box(x,y+1,w,h,r,0,a::shadow*.003f*opacity);
+        if(!satin&&r&&a::shadow&&h>2){float shadow=a::shadow*.003f*opacity*(optical?style.shadow:1);box(x,y+1,w,h-1,min(r,(h-1)*.5f),themeUI::active()?themeUI::get(themeUI::Shadow):0,shadow);
+            if(plane)opacity=(opacity-shadow)/(1-shadow);
+        }
+        // Keep profile depth in colour and rim response, independent of transmission.
+        int lift=satin?4:liquid?8:light?22:9,shade=light?6:14;
+        if(optical){
+            lift=lround(3+style.specular*14);shade=lround(2+style.specular*14);
+            if(surface.kind==treatment::Liquid&&plane){
+                // Keep the core neutral. Put the reflected light into the curved lip.
+                lift=3;shade=5;
+            }
+            if(surface.kind==treatment::Soft)base=a::blend(base,light?0xffffff:0xb9bbc0,6);
+        }
         D2D1_GRADIENT_STOP stops[]={
-            {0,D2D1::ColorF(a::blend(base,0xffffff,satin?4:liquid?8:light?22:9),opacity)},
+            {0,D2D1::ColorF(a::blend(base,0xffffff,lift),opacity)},
             {liquid?.32f:.54f,D2D1::ColorF(base,opacity)},
-            {1,D2D1::ColorF(a::blend(base,0,light?6:14),opacity)}};
+            {1,D2D1::ColorF(a::blend(base,0,shade),opacity)}};
         auto fade=gradients[0].get(dc,stops,3,{x+w*.42f,y},{x+w*.58f,y+h});
-        auto shape=D2D1::RoundedRect({x,y,x+w,y+h},r,r);
         dc->FillRoundedRectangle(shape,fade);
         if(liquid&&a::edge){
             float a1=min(1.f,a::edge*.031f);
             D2D1_GRADIENT_STOP rim[]={{0,D2D1::ColorF(0xffffff,a1)},{.33f,D2D1::ColorF(0xffffff,a1*.27f)},
                 {.72f,D2D1::ColorF(0xffffff,a1*.13f)},{1,D2D1::ColorF(0xffffff,a1*.65f)}};
             auto line=gradients[1].get(dc,rim,4,{x,y},{x+w*.65f,y+h});
-            dc->DrawRoundedRectangle(shape,line,1.f);
-        }else if(r>0)box(x,y,w,h,r,0xffffff,a::edge*(satin?.002f:.01f)*opacity,true);
+            if(optical){
+                // One consistent upper-left source even on very wide panels.
+                float m=min(w,h),size=clamp(m/84.f,0.f,1.f);
+                // Keep D3.1's centreline. Thinner glints stay within its antialias footprint.
+                bool lens=surface.kind==treatment::Liquid&&plane;
+                float weight=lens?.89f:clamp(style.rim*(.75f+.25f*size),.48f,.66f);
+                auto inner=glass::innerStroke(shape);
+                if(lens&&m>=12.f){
+                    // Native HostBackdrop cannot sample a displaced pixel. Shape the
+                    // inner return with the same cached brush and inset geometry.
+                    float band=clamp(m*.065f,1.6f,4.2f);
+                    float strength=min(1.f,a::edge/16.f)*min(1.f,opacity*5);
+                    auto inset=[&](float d){
+                        float arc=max(0.f,r-d);
+                        return D2D1::RoundedRect({x+d,y+d,x+w-d,y+h-d},arc,arc);
+                    };
+                    dc->DrawRoundedRectangle(inset(1+band*.5f),ink(0x1000000,.125f*strength),band);
+                    line->SetStartPoint({x+w*.64f,y+h});
+                    line->SetEndPoint({x+w*.36f,y});
+                    line->SetOpacity(.24f*min(1.f,opacity*5));
+                    dc->DrawRoundedRectangle(inset(1+band*.76f),line,band*.52f);
+                }
+                line->SetStartPoint({x+w*.5f-m*.31f,y});
+                line->SetEndPoint({x+w*.5f+m*.31f,y+h});
+                line->SetOpacity(style.rimGain*(light?.87f:1.f)*(lens?min(1.f,opacity*5):1.f));
+                dc->DrawRoundedRectangle(inner,line,weight);
+                line->SetOpacity(1.f);
+            }else dc->DrawRoundedRectangle(glass::innerStroke(shape),line,1.f);
+        }else if(r>0)dc->DrawRoundedRectangle(glass::innerStroke(shape),ink(themeUI::active()?themeUI::get(themeUI::Border):0xffffff,a::edge*(satin?.002f:.01f)*opacity),1);
     }
-    void text(const Str& str,float x,float y,float w,float h,float size=13,UINT col=white,bool mid=false,bool bold=false,bool icon=false,bool right=false){
+    void text(const Str& str,float x,float y,float w,float h,float size=13,UINT col=white,bool mid=false,bool bold=false,bool icon=false,bool right=false,bool wrap=false){
         if(str.empty()||w<=0||h<=0)return;
-        using Key=tuple<float,bool,bool,bool,bool,Str,int,int,int>;
+        const bool trim=!icon&&(area==personal::Settings||component==11);
+        using Key=tuple<float,bool,bool,bool,bool,Str,int,int,int,bool,bool>;
         static map<Key,Ptr<IDWriteTextFormat>> formats;
-        if(formats.size()>=(health::guard.saving?96u:192u))formats.erase(formats.begin());
-        auto& f=formats[{size,mid,bold,icon,right,style13::family,design::weight,design::tracking,design::leading}];
-        if(!f){
-            check(dw->CreateTextFormat(icon?L"Segoe Fluent Icons":style13::face(),icon?nullptr:style13::fonts(),bold?DWRITE_FONT_WEIGHT(design::weight):DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"en-US",&f));
-            f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            if(right)f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
-            else if(mid)f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        }
         using LayoutKey=tuple<Key,float,float,Str>;
         static map<LayoutKey,Ptr<IDWriteTextLayout>> layouts;
-        LayoutKey key{{size,mid,bold,icon,right,style13::family,design::weight,design::tracking,design::leading},w,h,str};
+        LayoutKey key{{size,mid,bold,icon,right,style13::family,design::weight,design::tracking,design::leading,trim,wrap},w,h,str};
         static deque<decltype(layouts)::iterator> insertionOrder;
         auto it=layouts.find(key);
         if(it==layouts.end()){
+            // A layout hit needs no format lookup. Evict only on insertion.
+            const auto& style=get<0>(key);
+            auto fmt=formats.find(style);
+            if(fmt==formats.end()){
+                Ptr<IDWriteTextFormat> f;
+                check(dw->CreateTextFormat(icon?L"Segoe Fluent Icons":style13::face(),icon?nullptr:style13::fonts(),bold?DWRITE_FONT_WEIGHT(design::weight):DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"en-US",&f));
+                f->SetWordWrapping(wrap?DWRITE_WORD_WRAPPING_WRAP:DWRITE_WORD_WRAPPING_NO_WRAP);
+                f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                if(right)f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                else if(mid)f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                if(trim){
+                    DWRITE_TRIMMING rule{DWRITE_TRIMMING_GRANULARITY_CHARACTER,0,0};
+                    Ptr<IDWriteInlineObject> dots;
+                    if(SUCCEEDED(dw->CreateEllipsisTrimmingSign(f.Get(),&dots)))f->SetTrimming(&rule,dots.Get());
+                }
+                while(formats.size()>=(health::guard.saving?96u:192u))formats.erase(formats.begin());
+                fmt=formats.emplace(style,std::move(f)).first;
+            }
             Ptr<IDWriteTextLayout> line;
-            check(dw->CreateTextLayout(str.c_str(),UINT(str.size()),f.Get(),w,h,&line));
+            check(dw->CreateTextLayout(str.c_str(),UINT(str.size()),fmt->second.Get(),w,h,&line));
             if(!icon){
                 if(bold&&style13::family==L"Onest"){
                     Ptr<IDWriteTextLayout4> variable;
@@ -254,6 +356,7 @@ struct Paint{
         dc->FillEllipse(D2D1::Ellipse({x,y},1.1f,1.1f),ink(color));
     }
     void glyph(wchar_t c,float x,float y,float size=16,UINT color=white){
+        if(themeUI::active()&&color==white&&!appearance::useIcons)color=themeUI::get(themeUI::Icon);
         if(appearance::useIcons&&(color==white||color==dim))color=appearance::legible(appearance::icons,light);
         if(design::draw(dc,ink(color),c,x,y,size,solidSymbols))return;
         text(Str(1,c),x-size,y-size,size*2,size*2,size,color,true,false,true);
@@ -280,8 +383,9 @@ struct Layer{
     Ptr<IDCompositionSurface> surface;
     int width=0,height=0;
     void init(){check(comp->CreateVisual(&visual));}
-    template<class F> void draw(float w,float h,F render,float factor=1){
+    template<class F> void draw(float w,float h,F render,float factor=1,SIZE client={}){
         int nw=ceil(w*dpi*factor),nh=ceil(h*dpi*factor);
+        if(client.cx>0&&client.cy>0){nw=client.cx;nh=client.cy;}
         if(!surface||nw!=width||nh!=height){
             check(comp->CreateSurface(nw,nh,DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_ALPHA_MODE_PREMULTIPLIED,&surface));
             check(visual->SetContent(surface.Get()));width=nw;height=nh;
@@ -328,6 +432,7 @@ Str label(Str path){
 namespace translation {void open(Str value={});}
 namespace sticky {void open(int id=0,Str query={});void create(Str initial);void load();void tick();void shutdown();}
 #include "Dock.h"
+#include "AppBars.h"
 #include "Services.h"
 #include "Edge.h"
 #include "System.h"

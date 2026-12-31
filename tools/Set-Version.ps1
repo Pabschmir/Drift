@@ -9,9 +9,9 @@ foreach($number in $Version.Split('.')){if([int]$number -gt 65535){throw 'Versio
 if([version]$Version -lt [version]$old){throw 'Refusing a version downgrade'}
 $pending=@{}
 $files=@{
- 'Start-Drift.cmd'=2;'source/Check.h'=1;'source/Data.h'=1;'source/Drift.rc'=2
+ 'Start-Drift.cmd'=2;'source/Check.h'=2;'source/Host.h'=1;'source/Data.h'=1;'source/Drift.rc'=2
  'source/Settings.h'=2;'source/Updater.h'=1;'installer/AppxManifest.xml'=1
- 'installer/Build-MSIX.ps1'=2;'installer/Build-Setup.ps1'=1;'installer/Setup.cs'=2
+ 'installer/Build-MSIX.ps1'=2;'installer/Build-Setup.ps1'=1;'installer/Setup.cs'=4
 }
 foreach($file in $files.Keys){
     $path=Join-Path $root $file

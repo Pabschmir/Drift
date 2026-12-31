@@ -15,6 +15,29 @@ struct Feed{
     }
 };
 map<HMONITOR,unique_ptr<Feed>> feeds;
+bool eligible(int area,bool popup,bool split){
+    if(area==personal::Settings||area==personal::Widgets||treatment::opaqueOnly||!quality||!granted||health::safe||themeUI::preview)return false;
+    if(split){
+        // These components share one crop and one foreground suppression flag.
+        // A mixed finish cannot safely share a lens.
+        bool any=false;int i=7;
+        for(auto part:islands::current().part){
+            if(part.height>4){
+                if(!themeUI::lensMaterial(area,i))return false;
+                any=true;
+            }
+            ++i;
+        }
+        return any;
+    }
+    return themeUI::lensMaterial(area,popup?panelTarget(area):area);
+}
+bool contained(RECT rect,RECT screen){
+    RECT clipped{};
+    return IntersectRect(&clipped,&rect,&screen)&&EqualRect(&rect,&clipped)&&
+        rect.right-rect.left>=3&&rect.bottom-rect.top>=3&&
+        int64_t(rect.right-rect.left)*(rect.bottom-rect.top)<=4500000;
+}
 struct Pane {
     HWND hwnd{};
     Panel* layer{};
@@ -33,25 +56,18 @@ struct Pane {
         }
         if(excluded&&hwnd)SetWindowDisplayAffinity(hwnd,0);
         excluded=false;display=nullptr;
-        if(destination){destination.Reset();renderer={};result={};}
+        if(destination||renderer.ctx){destination.Reset();renderer={};result={};}
     }
     void locate(HWND w,Panel& target,int area,bool visible){
         hwnd=w;layer=&target;
-        if(!visible||personal::finish(area)!=personal::Liquid||!IsWindowVisible(w)||IsIconic(w)||!GetWindowRect(w,&rect)){
+        if(!visible||!eligible(area,w==pop,w==bar&&islandActive())||!IsWindowVisible(w)||IsIconic(w)||!GetWindowRect(w,&rect)){
             hide();return;
         }
-        if(w==dock){
-            int inset=(opt.dockEdge==ABE_LEFT||opt.dockEdge==ABE_TOP)?dxp(1):dxp(28);
-            if(dockSide()){rect.left+=inset;rect.right=rect.left+dxp(49);rect.top+=dxp(1);rect.bottom-=dxp(1);}
-            else{rect.top+=inset;rect.bottom=rect.top+dxp(49);rect.left+=dxp(1);rect.right-=dxp(1);}
-        }
-        if(w==pop)InflateRect(&rect,-1,-1);
+        if(w==dock)rect=glass::dockRect(rect);
+        if(w==pop)rect=glass::panelRect(rect,glass::popupScale());
         auto screen=MonitorFromRect(&rect,MONITOR_DEFAULTTONULL);
         MONITORINFO info{sizeof(info)};
-        RECT clipped{};
-        if(!screen||!GetMonitorInfoW(screen,&info)||!IntersectRect(&clipped,&rect,&info.rcMonitor)||
-           !EqualRect(&rect,&clipped)||rect.right-rect.left<3||rect.bottom-rect.top<3||
-           int64_t(rect.right-rect.left)*(rect.bottom-rect.top)>4500000){hide();return;}
+        if(!screen||!GetMonitorInfoW(screen,&info)||!contained(rect,info.rcMonitor)){hide();return;}
         if(display&&screen!=display)hide();
         display=screen;
         DWORD mode=0;
@@ -60,6 +76,24 @@ struct Pane {
             excluded=true;
         }
         if(!GetWindowDisplayAffinity(w,&mode)||mode!=live::Monitor::excluded){hide();return;}
+    }
+    static void prepareLens(optics::Renderer& renderer,int area,bool popup,bool split,bool light,int level,float factor){
+        auto p=preset();
+        if(!appearance::strength)p.tint=light?0xffffff:0;
+        int target=popup?panelTarget(area):area;
+        float opacity=treatment::alpha(target);
+        if(area==personal::Bar||area==personal::Dock)opacity*=tint();
+        p.v[0]*=opacity;
+        float classic=area==personal::Dock?14.f:area==personal::Bar?(split?14.f:0.f):panelRadius();
+        p.v[12]=min(p.v[12],appearance::curve(classic));
+        auto look=treatment::resolve(area,popup?panelTarget(area):area);
+        renderer.prepare(nullptr,-1,0,p,optics::Liquid,level,factor,true,look.kind);
+        renderer.params.optical[0]=p.v[0]*.01f;
+        // The desktop path used to compress highlights even with readability off.
+        // Keep the overlay flag for clipping and preserve independent adaptive light.
+        if(look.kind==treatment::Liquid&&!treatment::readable)
+            renderer.params.light[3]=adaptive?1.5f:1.f;
+        else renderer.params.light[3]=(adaptive?4.f:2.f)+(light?1.f:0.f);
     }
     void draw(ID3D11Texture2D* frame,RECT screen,int level){
         const int w=rect.right-rect.left,h=rect.bottom-rect.top;
@@ -76,26 +110,18 @@ struct Pane {
         D3D11_BOX box{x,y,0,x+UINT(w),y+UINT(h),1};
         auto ctx=renderer.ctx.Get();
         ctx->CopySubresourceRegion(renderer.input.tex.Get(),0,0,0,0,frame,0,&box);
-        float factor=hwnd==dock?dpi*dockFactor():hwnd==bar?dpi*barFactor():companion::opened?companion::popupScale:dpi;
-        auto p=preset();
-        // Keep black and white foreground palettes readable on complex desktops.
-        bool light=plusui::isLight(hwnd==pop&&companion::opened);
-        if(!appearance::strength)p.tint=light?0xffffff:0;
-        p.v[0]=100-(100-p.v[0])*(hwnd==pop?.52f:.76f);
-        // Match the native backdrop. The lens radius can tighten these corners further.
-        float classic=hwnd==dock?14.f:hwnd==bar?(islandActive()?14.f:0.f):
-            panel==START_APPS||panel==FORECAST?21.f:panel==PREFS?19.f:17.f;
-        p.v[12]=min(p.v[12],appearance::curve(classic));
+        float factor=hwnd==dock?dpi*dockFactor():hwnd==bar?dpi*barFactor():glass::popupScale();
         const float blank[4]{};
         ctx->ClearRenderTargetView(result.rtv.Get(),blank);
-        renderer.prepare(nullptr,-1,0,p,optics::Liquid,level,factor,true);
-        renderer.params.light[3]=(adaptive?4.f:2.f)+(light?1.f:0.f);
+        int area=hwnd==dock?personal::Dock:hwnd==bar?personal::Bar:panel==START_APPS?personal::Launcher:personal::Panels;
+        prepareLens(renderer,area,hwnd==pop,hwnd==bar&&islandActive(),plusui::isLight(hwnd==pop&&companion::opened),level,factor);
         if(hwnd==bar&&islandActive()){
-            bool pill=plusui::island==1;
-            renderer.params.pigment[3]=min(renderer.params.pigment[3],(pill?14.f:0.f)*factor);
-            int index=0;
-            for(auto [left,span]:islandParts())if(notch::depth(index++)>4)
-                renderer.draw(result.rtv.Get(),left*factor,(pill?1:0)*factor,span*factor,(pill?28:30)*factor);
+            for(auto s:islands::current().part)if(s.height>4){
+                renderer.params.pigment[3]=s.radius()*factor;
+                auto n=renderer.params.notch;
+                n[0]=s.kind==1?0:s.bottom?-1:1;n[1]=s.shoulder()*factor;n[2]=s.inset(0)*factor;
+                renderer.draw(result.rtv.Get(),s.left*factor,s.top*factor,s.width*factor,s.height*factor);
+            }
         }else renderer.draw(result.rtv.Get(),0,0,float(w),float(h));
         Ptr<IDXGISurface> surface;POINT offset{};
         check(destination->BeginDraw(nullptr,IID_PPV_ARGS(&surface),&offset));
@@ -137,6 +163,7 @@ void interval(int ms){
     if(ms)SetTimer(bar,178,ms,nullptr);else KillTimer(bar,178);
 }
 unsigned revision=1;
+void invalidateMaterial(){++revision;}
 bool permitted();
 void tick(){
     if(test||stopping||closing||busy)return;
@@ -146,10 +173,12 @@ void tick(){
     bool commit=false;
     try{
         auto now=GetTickCount64();
-        if(!quality||health::safe||fullscreen||plusui::conserve()||now<retry){
-            if(!feeds.empty()||active){clear();redraw();check(comp->Commit());}
+        if(!quality||!granted||themeUI::preview||health::safe||fullscreen||plusui::conserve()||now<retry){
+            if(!feeds.empty()||active||any_of(begin(panes),end(panes),[](auto& p){return p.excluded;})){
+                clear();redraw();check(comp->Commit());
+            }
             interval(quality?500:0);
-            if(!quality)status=L"Off";
+            status=quality?L"Paused":L"Off";
             return;
         }
         bool hidden=islandActive()&&notch::split()&&notch::depth(0)<=4&&notch::depth(1)<=4&&notch::depth(2)<=4;
@@ -209,6 +238,16 @@ void tick(){
         SetPropW(bar,L"Drift.GlassError",HANDLE(UINT_PTR(unsigned(hr))));
         clear();quality=0;granted=false;interval(0);
         try{redraw();comp->Commit();}catch(...){}
+    }
+}
+// Drop an obsolete feed on theme changes, without waiting for another frame.
+// tick guards re-entry during the fallback repaint.
+void reconcile(){
+    if(test||busy||stopping||closing||feeds.empty())return;
+    for(auto& p:panes)if(p.display){
+        int area=p.hwnd==bar?personal::Bar:p.hwnd==dock?personal::Dock:
+            panel==PREFS?personal::Settings:panel==START_APPS?personal::Launcher:personal::Panels;
+        if(!eligible(area,p.hwnd==pop,p.hwnd==bar&&islandActive())){tick();return;}
     }
 }
 namespace access=winrt::Windows::Security::Authorization::AppCapabilityAccess;

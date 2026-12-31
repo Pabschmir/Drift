@@ -15,6 +15,8 @@ enum Option {Background=320,Tint,Opacity,Border,Radius,Shadow,Finish,Blur,TextCo
 int alertVolume=0,previewPane=1;
 int launcherSize=100,gap=0,padding=22,marker=0,hideDelay=235,sensitivity=2,progress=1,mono=0;
 const vector<Str> indicators={L"Automatic",L"Dot",L"Line",L"Pill",L"Glow"};
+// Preserve the old MonoIcons values for original and automatic contrast.
+const vector<Str> dockIconStyles={L"Original",L"Auto monochrome",L"Pure white",L"Pure black",L"White outline",L"Black outline"};
 int luma(UINT rgb){return ((rgb>>16)*3+((rgb>>8)&255)*6+(rgb&255))/10;}
 UINT blend(UINT a,UINT b,int n){
     UINT rgb=0;
@@ -46,7 +48,7 @@ template<class F>void fields(F val){
     auto read=[&](PCWSTR key,int& v,int lo=0,int hi=100){v=clamp(val(key,v),lo,hi);};
     read(L"TintRGB",base,0,0xffffff);read(L"TintStrength",strength);
     if(theme==Liquid&&base==0x24313b&&strength==36){base=0x808080;strength=0;}
-    read(L"GlassCoverage",coverage,55,100);read(L"Matte",solid,0,1);
+    read(L"GlassCoverage",coverage,0,100);read(L"Matte",solid,0,1);
     read(L"Border",edge,0,50);read(L"Curves",radius,0,130);read(L"Shadow",shadow,0,40);
     read(L"BlurAmount",blur);read(L"SettingsColors",colorful,0,1);
     read(L"TextColor",foreground,0,0xffffff);read(L"IconColor",icons,0,0xffffff);
@@ -100,7 +102,7 @@ template<class F>void layoutFields(F val){
     gap=clamp(val(L"DockSpacing",gap),0,24);padding=clamp(val(L"DockPadding",padding),12,64);
     marker=clamp(val(L"Marker",marker),0,4);hideDelay=clamp(val(L"HideDelay",hideDelay),80,1600);
     sensitivity=clamp(val(L"RevealEdge",sensitivity),1,12);progress=clamp(val(L"Progress",progress),0,1);
-    mono=clamp(val(L"MonoIcons",mono),0,1);
+    mono=clamp(val(L"MonoIcons",mono),0,int(dockIconStyles.size())-1);
 }
 UINT shade(bool light,int index){
     if(index<int(size(onDark)))return light?onLight[index]:onDark[index];

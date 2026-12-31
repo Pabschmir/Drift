@@ -6,22 +6,11 @@ HWND window=nullptr;
 Panel surface;
 HMONITOR display=nullptr;
 RECT bounds{},monitor{};
-bool registered=false,invoking=false;
-float scale=1,popupScale=1;
+bool invoking=false;
+float scale=1,popupScale=1,basePopupScale=1;
 int edge=-1;
-BOOL CALLBACK findDisplay(HMONITOR h,HDC,LPRECT,LPARAM data){
-    MONITORINFO info{sizeof(info)};
-    if(GetMonitorInfoW(h,&info)&&!(info.dwFlags&MONITORINFOF_PRIMARY)){
-        *reinterpret_cast<HMONITOR*>(data)=h;
-        return FALSE;
-    }
-    return TRUE;
-}
 void unregisterBar(){
-    if(registered){
-        registered=false;
-        APPBARDATA ab{sizeof(ab)};ab.hWnd=window;SHAppBarMessage(ABM_REMOVE,&ab);
-    }
+    appbars::secondBar.release(window);
 }
 void detach(){
     if(!window)return;
@@ -45,9 +34,9 @@ void visibility(){
 void place(){
     if(!window||test)return;
     HMONITOR next=nullptr;
-    if(opt.secondBar)EnumDisplayMonitors(nullptr,nullptr,findDisplay,reinterpret_cast<LPARAM>(&next));
+    if(opt.secondBar&&displays::connected.size()>1)next=displays::connected[1].handle;
     MONITORINFO info{sizeof(info)};
-    if(!next||!GetMonitorInfoW(next,&info)){detach();return;}
+    if(!next||!GetMonitorInfoW(next,&info)||(info.dwFlags&MONITORINFOF_PRIMARY)){detach();return;}
     if(display!=next||!EqualRect(&monitor,&info.rcMonitor)){
         detach();display=next;monitor=info.rcMonitor;
         // Move first so Windows supplies this screen's effective DPI.
@@ -55,27 +44,16 @@ void place(){
     }
     popupScale=max(1u,GetDpiForWindow(window))/96.f;
     popupScale=min(popupScale,min((monitor.right-monitor.left-8)/344.f,(monitor.bottom-monitor.top-90)/544.f));
-    scale=GetDpiForWindow(window)/96.f*opt.secondSize*.01f;
+    basePopupScale=popupScale;
+    scale=GetDpiForWindow(window)/96.f*displays::sizeOf(true)*.01f;
     scale=clamp(scale,.5f,max(.5f,(monitor.right-monitor.left)/270.f));
     int h=lround(30*scale);
-    if(edge!=opt.secondEdge){unregisterBar();edge=opt.secondEdge;bounds={};}
-    APPBARDATA ab{sizeof(ab)};ab.hWnd=window;ab.uCallbackMessage=APPBAR;ab.uEdge=edge;
-    if(!registered)registered=SHAppBarMessage(ABM_NEW,&ab)!=0;
-    auto sizeEdge=[&]{
-        if(edge==ABE_TOP)ab.rc.bottom=ab.rc.top+h;
-        if(edge==ABE_BOTTOM)ab.rc.top=ab.rc.bottom-h;
-        if(edge==ABE_LEFT)ab.rc.right=ab.rc.left+h;
-        if(edge==ABE_RIGHT)ab.rc.left=ab.rc.right-h;
-    };
-    ab.rc=monitor;sizeEdge();
-    if(registered){
-        SHAppBarMessage(ABM_QUERYPOS,&ab);sizeEdge();
-        if(!EqualRect(&bounds,&ab.rc))SHAppBarMessage(ABM_SETPOS,&ab);
-    }
-    bounds=ab.rc;
+    edge=displays::edge(true);
+    bounds=appbars::secondBar.place(window,monitor,edge,h);
     int cx=bounds.right-bounds.left,cy=bounds.bottom-bounds.top;
     width=int(ceil((side()?cy:cx)/scale));
-    SetWindowPos(window,HWND_TOPMOST,bounds.left,bounds.top,cx,cy,SWP_NOACTIVATE);
+    if(!SetWindowPos(window,HWND_TOPMOST,bounds.left,bounds.top,cx,cy,SWP_NOACTIVATE))
+        appbars::secondBar.placed=false;
     visibility();
 }
 Button hit(int x){
@@ -85,6 +63,14 @@ Button hit(int x){
 void draw(){
     if(display)surface.draw(side()?30:width,side()?width:30,[](Paint& p){renderBar(p,true);},scale/dpi);
     secondSong.update(!display,surface,scale/dpi);
+}
+float popupFit(int w,int h,float preferred){
+    float width=float(monitor.right-monitor.left-6),height=float(monitor.bottom-monitor.top-6);
+    if(side())width-=bounds.right-bounds.left+12;else height-=bounds.bottom-bounds.top+12;
+    return max(.1f,min({preferred,width/max(1,w),height/max(1,h)}));
+}
+void fitPopup(int w,int h){
+    if(display&&!test)popupScale=popupFit(w,h,basePopupScale);
 }
 RECT popupBounds(int w,int h){
     int pw=lround(w*popupScale),ph=lround(h*popupScale);

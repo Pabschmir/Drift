@@ -7,13 +7,33 @@ struct DesktopInterop:IUnknown{
     virtual HRESULT STDMETHODCALLTYPE CreateDesktopWindowTarget(HWND,BOOL,void**)=0;
 };
 struct DispatchOptions {DWORD size;int thread,apartment;};
+struct __declspec(uuid("0657AF73-53FD-47CF-84FF-C8492D2A80A3")) SourceInterop:IUnknown{
+    virtual HRESULT STDMETHODCALLTYPE GetGeometry(ID2D1Geometry**)=0;
+    virtual HRESULT STDMETHODCALLTYPE TryGetGeometryUsingFactory(ID2D1Factory*,ID2D1Geometry**)=0;
+};
+}
+namespace winrt::impl {
+template<> inline constexpr guid guid_v<glass::SourceInterop>{0x0657af73,0x53fd,0x47cf,{0x84,0xff,0xc8,0x49,0x2d,0x2a,0x80,0xa3}};
+}
+namespace glass {
+struct Source:winrt::implements<Source,winrt::Windows::Graphics::IGeometrySource2D,SourceInterop>{
+    Ptr<ID2D1Geometry> path;
+    Source(ID2D1Geometry* p):path(p){}
+    HRESULT STDMETHODCALLTYPE GetGeometry(ID2D1Geometry** out) noexcept override{return path.CopyTo(out);}
+    HRESULT STDMETHODCALLTYPE TryGetGeometryUsingFactory(ID2D1Factory* factory,ID2D1Geometry** out) noexcept override{
+        Ptr<ID2D1Factory> own;path->GetFactory(&own);*out=nullptr;
+        return factory==own.Get()?GetGeometry(out):S_OK;
+    }
+};
 struct Rounded {
+    Ptr<ID2D1Geometry> applied;
+    compui::CompositionPathGeometry custom{nullptr};
     winrt::Windows::System::DispatcherQueueController queue{nullptr};
     compui::Compositor compositor{nullptr};
     compui::Desktop::DesktopWindowTarget target{nullptr};
     compui::SpriteVisual surface{nullptr};
     compui::CompositionRoundedRectangleGeometry outline{nullptr};
-    bool apply(HWND hwnd,int width,int height,float radius)try{
+    bool apply(HWND hwnd,int width,int height,float radius,ID2D1Geometry* mask=nullptr,int blur=appearance::blur)try{
         if(!surface){
             BOOL enable=TRUE;
             if(FAILED(DwmSetWindowAttribute(hwnd,17,&enable,sizeof(enable))))return false;
@@ -33,14 +53,23 @@ struct Rounded {
             visual.Clip(compositor.CreateGeometricClip(outline));
             target.Root(visual);surface=visual;
         }
+        if(mask!=applied.Get()){
+            if(mask){
+                auto path=compui::CompositionPath(winrt::make<Source>(mask));
+                if(!custom)custom=compositor.CreatePathGeometry();
+                custom.Path(path);
+                if(!applied)surface.Clip(compositor.CreateGeometricClip(custom));
+            }else surface.Clip(compositor.CreateGeometricClip(outline));
+            applied=mask;
+        }
         float w=float(width),h=float(height);
-        surface.Opacity(appearance::blur*.01f);
+        surface.Opacity(blur*.01f);
         surface.Size({w,h});outline.Size({w,h});outline.CornerRadius({radius,radius});
         return true;
     }catch(...){return false;}
     void reset(){
         if(target)try{target.Root(nullptr);}catch(...){}
-        surface=nullptr;outline=nullptr;target=nullptr;compositor=nullptr;queue=nullptr;
+        custom=nullptr;applied.Reset();surface=nullptr;outline=nullptr;target=nullptr;compositor=nullptr;queue=nullptr;
     }
 } rounded;
 }

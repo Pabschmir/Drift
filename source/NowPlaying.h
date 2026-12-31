@@ -79,5 +79,5 @@ void refreshTitle(){
 }
 void titleActions(){
     int i=foregroundIndex();
-    if(i>=0&&matchesDockWindow(items[i],titleWindow))menu(i);
+    if(i>=0&&matchesDockWindow(items[i],titleWindow))menu(i,-1,MenuOrigin::DesktopBar);
 }

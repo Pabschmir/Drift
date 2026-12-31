@@ -2,6 +2,12 @@
 // Semantic glyph keys also serve as fallback codes for Segoe Fluent Icons.
 namespace design {
 constexpr float caption=12,body=14,title=24,tileRadius=16;
+// Logical pixels. Weight, tracking and line height stay with the user's type settings.
+namespace type {
+constexpr int window=18,page=22,section=16,group=11,label=14,secondary=12,
+              description=13,value=13,compact=11,status=12;
+}
+namespace space {constexpr int tight=4,related=8,pad=12,group=16,margin=20,section=28;}
 constexpr UINT blue=0x1679f4,green=0x26b779;
 struct Symbol{wchar_t key,code;PCWSTR name;};
 constexpr Symbol symbols[]={

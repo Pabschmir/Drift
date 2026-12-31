@@ -43,7 +43,7 @@ void endDrop(bool cancel){
             else if(find(glide::proposed.begin(),glide::proposed.end(),action.item.path)!=glide::proposed.end()){
                 trayPins=glide::proposed;trayExpanded=false;KillTimer(bar,35);
             }else trayHint=L"Up to twelve pins";
-        }else if(dest&&action.widget>=0)layout.move(action.widget,dest,glide::before);
+        }else if(dest&&action.widget>=0&&!(second&&displays::follows()))layout.move(action.widget,dest,glide::before);
         if(action.item.path.empty()){if(!test)opt.profile(true);}else persist();
         hidePanel();drawBar();return;
     }

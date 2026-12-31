@@ -82,10 +82,11 @@ struct View {
     void store(PCWSTR name,int value){
         if(!test)WritePrivateProfileStringW(key().c_str(),name,to_wstring(value).c_str(),settings.c_str());
     }
+    Str agendaDate;vector<ui::Event> eventsCache;vector<int> notesCache;
     struct Dates {
         View& v;
         int savedHeight;
-        void exchangeDates(){swap(monthDelta,v.month);swap(chosenDay,v.day);swap(agendaScroll,v.scroll);}
+        void exchangeDates(){swap(monthDelta,v.month);swap(chosenDay,v.day);swap(agendaScroll,v.scroll);swap(agendaDay,v.agendaDate);swap(appointments,v.eventsCache);swap(appointmentNote,v.notesCache);}
         explicit Dates(View& item):v(item),savedHeight(popHeight){exchangeDates();popHeight=v.height();}
         ~Dates(){exchangeDates();popHeight=savedHeight;}
     };

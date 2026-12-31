@@ -29,7 +29,7 @@ void welcome(Paint& p){
             p.box(x+cell/2-31,y+18,62,39,11,0xffffff,i==1?.14f:.44f,true);
             for(int k=-1;k<2;k++)p.box(x+cell/2-4+k*14,y+33,8,8,3,0xffffff,.84f);
         }else p.glyph(symbols[wizard][i],x+cell/2,y+38,24,sel?accent:dim);
-        p.text(cards[wizard][i],x,y+67,cell,27,16,white,true,true);
+        p.text(!wizard&&!i&&fresh?signature::name:cards[wizard][i],x,y+67,cell,27,16,white,true,true);
         p.text(detail[wizard][i],x,y+94,cell,23,12,dim,true);
     }
     for(int i=0;i<3;i++)p.box(w/2-23+i*18,h-52,11,5,2.5f,i==wizard?accent:dim,i==wizard?1.f:.3f);

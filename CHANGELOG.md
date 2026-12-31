@@ -1,5 +1,14 @@
 # Drift changes
 
+## 0.11.0-beta.1 · Testing release
+
+- Categorized launcher search, keyboard filters and configurable result order.
+- Drift Default for new profiles, multicolour gradients, per-surface glass settings and independent bar layouts.
+- Shelf on the bar, media exclusions, movable crosshair settings and calendar provider support.
+- Improved sign-in and dock persistence, delayed Explorer restoration, tray handling and classic uninstallation.
+
+See the [beta guide](docs/Beta-testing.md) for installation, open issues and recovery.
+
 ## 0.10.3 stabilization preview
 
 - Crosshair now reuses its window and uploaded artwork between toggles. Turning it off hides the overlay. Switching rendering paths or quitting releases it. Existing hotkeys and style preferences carry over.

@@ -1,0 +1,96 @@
+SYN1 90
+# name expected-diagnostics ordered-events
+normal ok start owned-check hidden-check stop
+disabled ok disabled
+hidden ok hidden secondary-hidden start stop
+initial-auto ok auto start stop
+preference-on ok start toggle stop
+preference-off ok auto start toggle stop
+external-area ok start external-work stop
+external-off ok auto start external-off stop
+external-visible ok start external-visible scan hidden-check stop
+flash ok start flash scan hidden-check stop
+parent-gone ok start parent-exit
+partial-stop ok start stop-after-detach
+startup-abort ok interrupted
+delayed ok retry retry-ready start owned-check stop
+cancel-retry ok retry retry-stop
+lost-and-back ok start lost scan relay shell-only relay return scan place owned-check relay stop
+retry-duplicates ok start lost notice notice shell-only scan return scan place owned-check stop
+two-generations ok start lost return scan place lost return scan place owned-check stop
+secondary-off ok start detach scan place owned-check stop
+secondary-back ok start detach scan attach scan place owned-check stop
+secondary-reused ok start reused-secondary scan stop
+hung-relay ok start timeout relay stop
+rapid-duplicate ok start lost return notice notice place scan owned-check stop
+same-shell-menu ok start menu completion stop
+cancelled-menu ok start menu lost return cancel-menu completion scan place stop
+ordinary-overflow ok start overflow-open stop
+# Phase 2A witnesses. Require exact results, including reviewed corrections.
+shutdown-before-position ok start notice stop
+duplicate-notice ok start notice place stop
+duplicate-after-return ok start lost return place notice place stop
+guard-crash ok start guard-exit
+shutdown-while-lost preference,unverified start lost stop
+external-hidden visibility start external-visible external-hidden stop
+external-on preference start external-off external-on stop
+new-task-hidden ok start lost return-hidden scan place stop
+failed-hide ok no-hide start stop
+stale-tray-completion ok start menu lost return completion scan place stop
+reused-overflow ok start overflow-open overflow-reused stop
+remove-rejected orphan,work start lost-remove stop
+secondary-set-rejected ok start lost return reject-set place allow-set place check-placement stop
+# Guard timing, ownership and recovery. No live Explorer calls.
+async-hide ok hide-late start hidden-check stop
+async-show ok start show-late parent-exit
+async-show-timeout ok start show-stuck stop
+# Original show-never fixture dispatches on step 500. Non-delivery is tested separately in guardChecks.
+async-show-permanent ok start show-never stop
+async-hide-timeout ok hide-stuck start stop
+secondary-denied ok no-secondary start stop
+auto-readback-fails late-preference-unknown no-auto start stop
+hook-fails ok no-hook start stop
+release-before-ready ok stop-init start stop
+init-lost-return ok lose-init start stop
+guard-user-on ok start toggle guard-exit
+guard-user-off ok auto start toggle guard-exit
+guard-after-rebuild ok start lost return-hidden scan guard-exit
+guard-observed-off ok start external-off scan guard-exit
+guard-reused-secondary ok start reused-secondary guard-exit
+same-hwnd-reused ok start pid-reuse stop
+same-hwnd-scan ok start pid-reuse scan stop
+observed-off-on ok start external-off scan external-on scan no-force stop
+observed-off-stays ok start external-off scan scan no-force stop
+user-after-off ok start external-off scan toggle stop
+off-after-user ok start toggle external-off scan no-force stop
+stop-grace ok start lost return-later stop
+parent-grace ok start lost return-later parent-exit
+removed-while-lost ok start lost detach return-later stop
+grace-preserves-intent ok start toggle lost return-later stop
+first-show-denied ok start reject-show-once stop
+toggle-after-unseen-off ok start external-off toggle stop
+toggle-twice ok auto start toggle toggle parent-exit
+# 2B.3 interaction ownership, actual gesture scheduler with fake providers
+primary-click ok start click click-time work finish one-left idle stop
+primary-double ok start click double click-time work finish one-double idle stop
+pending-superseded ok start click right click-time work finish one-right idle stop
+gesture-cancel ok start right cancel work finish quiet idle stop
+gesture-timeout ok start right expire work finish quiet idle stop
+stale-watchdog ok start right old-timer work finish one-right idle stop
+menu-supersession ok start right double work finish work finish one-double idle stop
+late-native ok start native work lost return finish quiet idle stop
+unavailable-menu ok start unsupported right work finish one-right idle stop
+missing-icon ok start missing right work finish quiet idle stop
+pending-lost ok start click lost return click-time quiet idle stop
+worker-replaced ok start right lost return work finish quiet idle stop
+menu-duplicate ok start right notice notice work finish one-right idle stop
+overflow-closed ok start overflow-open overflow-close stop
+overflow-shell-turnover ok start overflow-open lost return no-move stop
+overflow-role ok start overflow-open overflow-change-role no-move stop
+overflow-bounds ok start overflow-open overflow-change-bounds no-move stop
+overflow-dpi ok start overflow-open overflow-change-dpi no-move stop
+overflow-thread ok start overflow-open overflow-change-thread no-move stop
+overflow-monitor ok start overflow-open overflow-change-monitor no-move stop
+overflow-ambiguous ok start overflow-open overflow-change-ambiguous no-move stop
+overflow-destroy ok start overflow-open overflow-change-destroy no-move stop
+double-changed-target ok start click different-double click-time quiet idle stop

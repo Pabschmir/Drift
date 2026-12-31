@@ -101,7 +101,8 @@ void scanVolume(Str root,FileQuery q,unsigned token,HWND to){
             if(token!=revision||panel!=START_APPS)return;
             partial|=limited;
             if(done)looking=--workers>0;
-            Str active=keyboardFocus&&selected>=firstApps()+int(picks.size())&&selected<firstApps()+int(picks.size()+files.size())?
+            auto keep=unified::anchor();
+            Str active=!unified::active&&keyboardFocus&&selected>=firstApps()+int(picks.size())&&selected<firstApps()+int(picks.size()+files.size())?
                 files[selected-firstApps()-picks.size()].path:Str{};
             for(auto& hit:batch)if(!hiddenPaths.contains(hiddenKey(hit.path))){
                 auto it=launchCounts.find(fileKey(hit.path));
@@ -115,6 +116,7 @@ void scanVolume(Str root,FileQuery q,unsigned token,HWND to){
             if(!active.empty())for(int i=0;i<int(files.size());i++)if(files[i].path==active){
                 selected=firstApps()+int(picks.size())+i;scroll=clamp(scroll,max(0,selected-capacity()+1),selected);break;
             }
+            unified::compose(keep);
             queueSearchDraw();
         });
         hits.clear();flush=GetTickCount64()+260;

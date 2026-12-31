@@ -208,7 +208,7 @@ void clickAt(int x,int y,HWND owner=pop){
 void paint(Paint& p,bool detached=false){
     UINT color=track.tint;
     int height=playerHeight(detached);
-    auto shape=D2D1::RoundedRect(D2D1::RectF(1,1,343,height-1),17,17);
+    auto shape=D2D1::RoundedRect(p.frame.right>0?p.frame:D2D1::RectF(1,1,343,height-1),appearance::curve(17),appearance::curve(17));
     p.glass(1,1,342,height-2,17,clamp(tint(),.83f,.93f));
     D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(color,.32f)},{.55f,D2D1::ColorF(color,.16f)},{1,D2D1::ColorF(color,.27f)}};
     Ptr<ID2D1GradientStopCollection> palette;Ptr<ID2D1LinearGradientBrush> blend;

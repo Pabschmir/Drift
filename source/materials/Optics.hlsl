@@ -7,7 +7,8 @@ cbuffer Params : register(b0) {
     float4 edge; // reflection width, dispersion, noise, shadow softness
     float4 pigment; // linear controls in display RGB, corner radius
     float4 mode; // material, quality, Fresnel, caustic
-    float4 light; // light vector, sample count, split synthetic scene
+    float4 light;
+    float4 notch; // light vector, sample count, split synthetic scene
 };
 Texture2D source : register(t0);
 Texture2D diffused : register(t1);
@@ -93,6 +94,13 @@ float4 lens(float4 position:SV_Position):SV_Target {
     float2 v=max(q,0);
     float len=length(v);
     float sd=len+min(max(q.x,q.y),0)-radius;
+    if(notch.x!=0){
+        float t=saturate(.5+p.y*notch.x/(2*bounds.w));
+        float u=2*min(t,1-t), k=sqrt(u*(2-u));
+        float side=abs(p.x)-bounds.z+notch.z+notch.y*(t<=.5?k:2-k);
+        sd=max(abs(p.y)-bounds.w,side);
+    }
+    float2 shapeNormal=normalize(float2(ddx(sd),ddy(sd))+float2(0,.00001));
     float shadow=edge.w>0?exp(-max(sd,0)*3/max(edge.w,.1))*.26*(1-smoothstep(.65,1,max(sd,0)/max(edge.w,.1))):0;
     behind*=1-shadow;
     if(sd>.5){if(light.w>0)discard;return float4(behind,1);}
@@ -100,6 +108,7 @@ float4 lens(float4 position:SV_Position):SV_Target {
     int material=(int)mode.x;
     if(material==1)return float4(lerp(behind,float3(.009,.009,.011),coverage),1);
     float2 normal=sign(p)*(len>.001?v/max(len,.001):(q.x>q.y?float2(1,0):float2(0,1)));
+    if(notch.x!=0)normal=shapeNormal;
     float depth=max(-sd,0);
     float corner=2*abs(normal.x*normal.y);
     float facing=dot(normal,normalize(light.xy));
@@ -110,7 +119,23 @@ float4 lens(float4 position:SV_Position):SV_Target {
     }
     // Snell refraction through a rounded lip fading into a planar slab.
     float band=min(optical.w,min(bounds.z,bounds.w));
+    // When the lens extends beyond the rounded arc, the nearest side flips
+    // across the diagonal. Blend the two active sides inside the lip only.
+    if(notch.x==0 && band>radius && depth<band) {
+        float2 weight=saturate(1-(bounds.zw-abs(p))/max(.01,band));
+        weight*=weight;
+        float2 smoothNormal=sign(p)*weight/max(length(weight),.00001);
+        float curved=smoothstep(0,max(.01,min(radius,band*.25)),len);
+        float2 mixed=lerp(smoothNormal,normal,curved);
+        normal=mixed/max(length(mixed),.00001);
+        corner=2*abs(normal.x*normal.y);
+        facing=dot(normal,normalize(light.xy));
+    }
     float slope=band>0?pow(saturate(1-depth/max(.01,band)),lerp(2.8,.63,tone.x)):0;
+    // Keep the signed distance and corner normals shared with the reference.
+    // Ease the lip to zero derivative at both the crown and the footprint.
+    bool refined=notch.w>0;
+    if(refined)slope=slope*slope*(3-2*slope);
     float theta=slope*1.18;
     float bend=tan(theta-asin(sin(theta)/1.47))/.568;
     // A shallow crown tilts the normals along the long sides as well as at the corners.
@@ -132,24 +157,48 @@ float4 lens(float4 position:SV_Position):SV_Target {
     c=lerp(dot(c,float3(.2126,.7152,.0722)).xxx,c,tone.y)*tone.z;
     c=lerp(c,pigment.rgb,optical.x);
     // Live panels choose contrast from the foreground palette, never a coloured scrim.
-    if(light.w>1){
+    if(light.w==1.5){
+        c*=1+.16*(.5-dot(c,float3(.2126,.7152,.0722)));
+    }else if(light.w>=2){
         float luma=dot(c,float3(.2126,.7152,.0722));
         bool lightSurface=light.w==3 || light.w==5;
         if(light.w>=4)c*=1+.16*(.5-luma);
-        if(lightSurface)c=lerp(c,1,.45*(1-smoothstep(.25,.76,luma)));
+        if(refined){
+            // Compress only the part of the range that competes with the ink.
+            float y=dot(c,float3(.2126,.7152,.0722));
+            if(lightSurface)c=lerp(c,1,.56*(1-smoothstep(.08,.80,y)));
+            else {
+                // Bound saturated highlights that a display-space mean underestimates.
+                float peak=max(max(c.r,c.g),c.b);
+                float chroma=saturate(2*(peak-y));
+                c*=1-.59*smoothstep(.18,.91,y)-.09*chroma*smoothstep(.55,.92,peak);
+            }
+        }
+        else if(lightSurface)c=lerp(c,1,.45*(1-smoothstep(.25,.76,luma)));
         else c*=1-.48*smoothstep(.26,.89,luma);
     }
     float rim=edge.x>0?1-smoothstep(.0,edge.x,depth):0;
     float reflection=pow(saturate(.5+.5*facing),5)+.59*pow(saturate(-facing),6);
     float fresnel=mode.z*pow(1-cos(theta),3);
     float focus=mode.w*exp(-abs(depth-.38*band)*.48)*slope;
+    if(refined){
+        float sky=saturate(.5+.5*facing);
+        float glint=sky*sky; glint*=glint;
+        float bounce=saturate(-facing);
+        float inner=1-smoothstep(0,max(.5,edge.x*1.55),abs(depth-.23*band));
+        // Opposing internal return and falloff are tied to the existing controls.
+        float ambient=.095-.037*facing;
+        c*=1-ambient*slope*(1-.65*rim);
+        c+=tone.w*(rim*(.09+.62*glint+.17*bounce*bounce+.054*corner)
+            +fresnel*(.46+.33*glint)+inner*slope*mode.w*(.16+.48*bounce));
+    }else{
     c*=1-.23*slope*(1-rim)*(.75-.25*facing);
     c+=tone.w*(rim*(.08+reflection*(1+.45*corner))+fresnel*(.3+reflection)+focus*max(-facing,0));
+    }
     c+=edge.z*(hash(floor(pixel))-0.5);
     if(light.w>0){
-        // Keep the final antialiased pixel inside the premultiplied surface.
-        float2 inset=bounds.zw-abs(p);
-        coverage*=saturate(min(inset.x,inset.y));
+        // sd already includes the straight edges at pixel centres. Applying
+        // a second box ramp halves the first and last row and column.
         return float4(saturate(c)*coverage,coverage);
     }
     return float4(lerp(behind,c,coverage),1);

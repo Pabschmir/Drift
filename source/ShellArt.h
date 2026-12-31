@@ -99,12 +99,17 @@ ID2D1Bitmap* iconBitmap(Paint& p,const Art& logo){
     }
     return entry.bitmap.Get();
 }
+#include "DockOutline.h"
 bool paintLogo(Paint& p,const Art& logo,float x,float y,float s){
-    auto bmp=iconBitmap(p,logo);if(!bmp)return false;
+    const int style=p.monochrome?appearance::mono:0;
+    auto bmp=style>=4?iconBitmap(p,dockOutline::mask(logo)):iconBitmap(p,logo);
+    if(!bmp)return false;
     if(p.monochrome){
         auto old=p.dc->GetAntialiasMode();p.dc->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
         auto rect=D2D1::RectF(x,y,x+s,y+s);
-        p.dc->FillOpacityMask(bmp,p.ink(plusui::isLight(false)?0x282a2e:0xe4e7eb),&rect,nullptr);
+        // Paint::ink uses bit 24 to preserve explicit colors across themes.
+        UINT ink=style>=2?(style%2?0x1000000:0x1ffffff):(plusui::isLight(false)?0x282a2e:0xe4e7eb);
+        p.dc->FillOpacityMask(bmp,p.ink(ink),&rect,nullptr);
         p.dc->SetAntialiasMode(old);return true;
     }
     p.dc->DrawBitmap(bmp,D2D1::RectF(x,y,x+s,y+s),1,D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,nullptr,nullptr);return true;

@@ -1,4 +1,8 @@
-# Drift 0.10.3 quick guide
+# Drift quick guide
+
+**0.11.0-beta.1** adds unified search. Try Ctrl + Tab to switch categories or Settings → Start & search to choose a default and reorder result groups. [More beta changes](docs/Beta-testing.md)
+
+## Stable 0.10.3 controls
 
 [Install or update](INSTALL.md) · [Screenshot gallery](docs/Gallery.md) · [Command list](#commands)
 

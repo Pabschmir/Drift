@@ -217,9 +217,13 @@ struct DockTarget final: IDropTarget {
         POINT p{pt.x,pt.y};ScreenToClient(dock,&p);
         return dockIndex(logicalDock(p).x/(dpi*dockFactor()));
     }
+    bool onShelf(POINTL pt)const{
+        POINT local{pt.x,pt.y};
+        return host==bar&&ScreenToClient(bar,&local)&&hitBar(int((barSide()?local.y:local.x)/(dpi*barFactor())))==SHELFBUTTON;
+    }
     HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data,DWORD keys,POINTL pt,DWORD* effect) override{
         hidePreview();if(host!=bar)reveal();paths=host==dock||host==bar?shortcutDrop(data):vector<Str>{};
-        if(host==bar&&!paths.empty())islandEvents::show(0xE896,L"Smart Drop",paths.size()==1?L"Release to choose a file action":L"Release to add files to the shelf",-1,true);
+        if(host==bar&&!paths.empty())islandEvents::show(0xE896,L"Smart Drop",paths.size()==1&&!onShelf(pt)?L"Release to choose a file action":L"Release to add files to the shelf",-1,true);
         return DragOver(keys,pt,effect);
     }
     HRESULT STDMETHODCALLTYPE DragOver(DWORD keys,POINTL pt,DWORD* effect) override{
@@ -248,11 +252,11 @@ struct DockTarget final: IDropTarget {
     }
     HRESULT STDMETHODCALLTYPE Drop(IDataObject*,DWORD keys,POINTL pt,DWORD* effect) override{
         if(host==bar){
-            auto batch=std::move(paths);DragLeave();
+            bool direct=onShelf(pt);auto batch=std::move(paths);DragLeave();
             *effect=(batch.empty()||closing)?0:(*effect&DROPEFFECT_COPY);
-            if(*effect)post(bar,[batch]{
+            if(*effect)post(bar,[batch=std::move(batch),direct]{
                 if(closing)return;
-                if(batch.size()==1){plusui::openHub(L">stash");desk::fileMenu(batch.front());return;}
+                if(!direct&&batch.size()==1){plusui::openHub(L">stash");desk::fileMenu(batch.front());return;}
                 for(auto& path:batch)if(find(plusui::stash.begin(),plusui::stash.end(),path)==plusui::stash.end())plusui::toggleStash(path);
                 floating::open(SHELFVIEW);
             });

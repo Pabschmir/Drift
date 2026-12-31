@@ -4,7 +4,7 @@ enum Area {Bar,Dock,Launcher,Panels,Settings,Widgets,Count};
 enum Finish {Default,Frost,Clear,Matte,Solid,Liquid,Satin,Smoked};
 const vector<Str> names{L"Follow theme",L"Frosted",L"Clear",L"Matte",L"Solid",L"Liquid glass",L"Satin",L"Smoked glass"};
 constexpr PCWSTR areas[]={L"Bar",L"Dock",L"Launcher",L"Panels",L"Settings",L"Widgets"};
-int material[Count]{},intensity=42,spring=20;
+int material[Count]{0,0,0,0,Matte,0},intensity=42,spring=20;
 bool wallpaper=false,morph=true,fresh=false,songPopups=false;
 int wizard=-1;
 Str pack;

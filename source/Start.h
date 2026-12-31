@@ -88,11 +88,21 @@ void webSearch(){
 }
 float textWidth(const Str& s,float fontSize=19){
     static map<pair<Str,float>,float> widths;
+    static Str family;
+    static int tracking=0;
+    if(family!=style13::family||tracking!=design::tracking){
+        family=style13::family;tracking=design::tracking;widths.clear();
+    }
     auto key=make_pair(s,fontSize);if(auto it=widths.find(key);it!=widths.end())return it->second;
     if(widths.size()>=384)widths.clear();
     Ptr<IDWriteTextFormat> fmt;Ptr<IDWriteTextLayout> line;DWRITE_TEXT_METRICS m{};
     if(FAILED(dw->CreateTextFormat(style13::face(),style13::fonts(),DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,fontSize,L"en-US",&fmt))||
-       FAILED(dw->CreateTextLayout(s.c_str(),UINT(s.size()),fmt.Get(),4096,30,&line))||FAILED(line->GetMetrics(&m)))return 0;
+       FAILED(dw->CreateTextLayout(s.c_str(),UINT(s.size()),fmt.Get(),4096,30,&line)))return 0;
+    if(tracking&&!s.empty()){
+        Ptr<IDWriteTextLayout1> spaced;
+        if(SUCCEEDED(line.As(&spaced)))spaced->SetCharacterSpacing(0,tracking*.05f,0,{0,UINT(s.size())});
+    }
+    if(FAILED(line->GetMetrics(&m)))return 0;
     return widths[key]=m.widthIncludingTrailingWhitespace;
 }
 Str pinFolder;
@@ -156,11 +166,24 @@ bool keyboardFocus=false;
 int scroll=0,selected=0,over=-1;
 bool loading=false;
 unsigned version=0;
+namespace unified {
+    extern bool active;
+    int visible(int);
+    bool wantsIndex();
+    bool filesEnabled();
+    bool foldersEnabled();
+    bool maySuggest();
+    void compose(Str);
+    Str anchor();
+    void reset();
+    void windowsPrefix(Str);
+}
+void refreshSearchHistory();
 bool searching(){return !query.empty();}
 bool hasCard();
 bool online();
 int resultTop(){return hasCard()&&!online()?207:84;}
-int capacity(){return searching()?max(1,(bodyHeight()-67-resultTop())/50):cols()*gridRows();}
+int capacity(){if(unified::active&&!hub::active)return max(1,unified::visible(scroll));return searching()?max(1,(bodyHeight()-67-resultTop())/50):cols()*gridRows();}
 bool everything(){return lower(query).starts_with(L">everything ");}
 bool filesOnly(){return everything()||query.starts_with(L"/");}
 bool online(){return query.starts_with(L"?");}
@@ -211,13 +234,14 @@ void searchPC(){
 void matchHistory(){
     picks.clear();auto needle=lower(term());
     erase_if(suggestions,[](auto& s){return s.kind==5;});
-    if(!test&&needle.size()>=3&&iswalnum(needle.front())&&!localIntent()&&destination.empty()&&answer.empty())desk::enrich(needle);
+
     if(online()||!destination.empty()||!answer.empty())return;
     for(int i=0;i<int(suggestions.size());i++){
         auto& s=suggestions[i];
         if(!searching()){
             if(s.kind!=tab&&!(tab==1&&s.kind==2))continue;
         }else{
+            if(unified::active&&(s.kind==2?(s.folder?!unified::foldersEnabled():!unified::filesEnabled()):!unified::maySuggest()))continue;
             if(s.kind==5||picks.size()>=3||needle.empty()||(filesOnly()&&s.kind!=2))continue;
             auto visible=s.path.substr(0,s.path.find_first_of(L"?#"));
             if(lower(s.name+L" "+visible).find(needle)==Str::npos)continue;
@@ -226,10 +250,12 @@ void matchHistory(){
         if(picks.size()>=(searching()?3u:6u))break;
     }
 }
+namespace unified {int count();int appAt(int);int fileAt(int);int lastScroll();}
 int extra(){return searching()?int(files.size()+picks.size()):0;}
-int total(){return int(results.size())+extra();}
+int total(){return unified::active?unified::count():int(results.size())+extra();}
 int firstApps(){return min(3,int(results.size()));}
 int appIndex(int i){
+    if(unified::active)return unified::appAt(i);
     if(i<firstApps())return i;
     return i<firstApps()+extra()?-1:i-extra();
 }
@@ -307,14 +333,14 @@ Art artwork(const Pidl& item){
 #include "StartWeb.h"
 #include "QuickAnswer.h"
 void clearCard(){card={};previewPending=false;if(!test)KillTimer(pop,97);}
-int last(){if(searching())return max(0,total()-capacity());return max(0,((int(results.size())+cols()-1)/cols())*cols()-capacity());}
+int last(){if(unified::active)return unified::lastScroll();if(searching())return max(0,total()-capacity());return max(0,((int(results.size())+cols()-1)/cols())*cols()-capacity());}
 bool fetching=false;
 void loadIcons(){
     if(showingPins()){pinArt();return;}
     if(!test&&panel==START_APPS&&searching()){
         vector<Str> paths;
         for(int i=scroll;i<min(total(),scroll+capacity());i++){
-            int k=i-firstApps()-int(picks.size());
+            int k=unified::active?unified::fileAt(i):i-firstApps()-int(picks.size());
             if(k<0||k>=int(files.size()))continue;
             auto& f=files[k];
             if(f.folder||f.requested||!previewable(f.path))continue;
@@ -379,12 +405,30 @@ void rankMatches(vector<int>& matches){
     }
     stable_sort(matches.begin(),matches.end(),[&](int a,int b){return scores.at(a)>scores.at(b);});
 }
+#include "UnifiedSearch.h"
+#include "SearchView.h"
+void refreshSearchHistory(){
+    matchHistory();unified::compose();
+}
 void filter(){
-    if(hub::route())return;
+    unified::reset();
+    // Keep explicit routes and parameterized shortcuts. A bare name goes through All.
+    if(unified::plainShortcut(query))hub::reset();
+    else if(hub::route())return;
+    if(query.empty())unified::current=opt.search.category;
     if(query.empty())querySelected=false;
     answer=convertQuery(query);
     if(answer.empty())answer=Calculation{query}.result();copied=false;caret=true;
-    scheduleFiles();previewSearch();Str key=lower(term());results.clear();vector<int> other;
+    Str key=lower(term());results.clear();vector<int> other;
+    bool intent=localIntent();
+    destination=intent||online()?Str{}:site(term());
+    unified::active=!key.empty()&&!intent&&!online()&&answer.empty()&&destination.empty();
+    partial=false;scheduleFiles(intent);previewSearch();
+    if(unified::active){
+        unified::providers(key);
+        keyboardFocus=false;over=-1;selected=scroll=0;
+        refreshSearchHistory();loadIcons();return;
+    }
     if(showingPins()){
         if(home()&&!style13::applications){keyboardFocus=false;over=-1;selected=scroll=0;matchHistory();return;}
         for(int i=0;i<int(pinned.size());i++)if(pinned[i].parent==currentParent())results.push_back(i);
@@ -401,6 +445,7 @@ void filter(){
     keyboardFocus=false;over=-1;selected=scroll=0;matchHistory();loadIcons();
 }
 void start(){
+    unified::newSession();
     header=style13::headerMode?39:0;desk::resetIndex();
     static bool ranked=false;
     if(!test&&!ranked){
@@ -421,11 +466,20 @@ void start(){
         vector<Entry> data;try{data=catalog();}catch(...){}
         post(to,[data=std::move(data)]()mutable{
             loading=false;
-            if(!data.empty()){
+            if(!data.empty()&&!hub::previewing){
                 bool same=data.size()==apps.size()&&equal(data.begin(),data.end(),apps.begin(),[](auto& a,auto& b){return a.name==b.name&&a.parent==b.parent&&a.folder==b.folder;});
                 if(same){
                     for(int i=0;i<int(apps.size());i++)apps[i].item=std::move(data[i].item);
-                }else{++version;apps=std::move(data);filter();}
+                }else{
+                    auto keep=unified::anchor();
+                    ++version;apps=std::move(data);
+                    if(panel==START_APPS&&!hub::active){
+                        if(unified::active){
+                            results.clear();unified::local.clear();unified::providers(lower(term()));
+                            unified::compose(keep);loadIcons();
+                        }else filter();
+                    }
+                }
             }
             if(panel==START_APPS)drawPanel();
         });
@@ -434,6 +488,7 @@ void start(){
 
 int hit(int x,int y){
     if(hub::active)return hub::hitRow(x,y);
+    if(unified::active)return unified::hit(x,y);
     if(y>=bodyHeight()||x<16||x>=width()-16)return -1;
     if(searching()){
         if(y<resultTop()||y>=resultTop()+capacity()*50)return -1;
@@ -463,6 +518,7 @@ void paintContent(Paint& p){
     p.glyph(0xE81C,w-82,40,18,historyOpen?white:dim);
     p.glyph(0xE711,w-41,40,13,dim);
     if(hub::active){hub::paint(p);return;}
+    if(unified::active){unified::paint(p);return;}
     if(searching()){
         bool direct=!destination.empty(),math=!answer.empty();
         paintCard(p,online()?156:84);
@@ -594,6 +650,15 @@ void paintContent(Paint& p){
 }
 void launch(int i){
     if(test||i<0||i>=total())return;
+    if(unified::active){
+        using namespace unified;
+        auto h=unified::list.at(i);
+        if(h.kind==Expand){more(i);return;}
+        if(h.kind==Destination){unified::open(unified::catalog[h.index]);return;}
+        if(h.kind==Online){resultsView::open();return;}
+        if(h.kind==Local){remember();revealPath(files[h.index].path);return;}
+        if(h.kind==Recent){remember();useSuggestion(suggestions[picks[h.index]]);return;}
+    }
     remember();int k=i-firstApps(),app=appIndex(i);
     if(app<0){
         if(k<int(picks.size()))useSuggestion(suggestions[picks[k]]);
@@ -621,7 +686,7 @@ void accept(){
     else if(online())resultsView::open();
     else if(total())launch(selected);
     else if(localIntent())searchPC();
-    else if(!looking&&searching())resultsView::open();
+    else if(!unified::active&&!looking&&searching()&&opt.search.enabled[searchPrefs::Suggestions])resultsView::open();
 }
 void click(int x,int y){
     querySelected=false;
@@ -633,6 +698,11 @@ void click(int x,int y){
         caret=true;drawPanel();return;
     }
     if(searching()){
+        if(unified::active){
+            int cat=unified::tabAt(x,y);if(cat>=0){unified::change(cat);return;}
+            if(!card.url.empty()&&y>=112&&y<227){auto url=card.url;remember();hidePanel();browserTab(url);return;}
+            launch(hit(x,y));return;
+        }
         int cardY=online()?156:84;
         if(!card.url.empty()&&y>=cardY&&y<cardY+115){
             Str link=card.url;remember();hidePanel();browserTab(link);return;
@@ -672,6 +742,14 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
     if(resultsView::active){if(vk==VK_ESCAPE){resultsView::hide();drawPanel();}else if(!resultsView::movie.empty()){
         if(!ctrl)resultsView::videoKey(vk);
     }else if(ctrl&&vk==VK_RETURN)webSearch();return;}
+    if(unified::active&&!hub::active&&!historyOpen){
+        if((ctrl&&vk==VK_TAB)||(ctrl&&(vk==VK_LEFT||vk==VK_RIGHT))||(ctrl&&vk>='1'&&vk<='6')){
+            int delta=(vk==VK_LEFT||(vk==VK_TAB&&GetKeyState(VK_SHIFT)<0))?-1:1;
+            unified::change(vk>='1'&&vk<='6'?vk-'1':(unified::current+delta+searchPrefs::Tabs)%searchPrefs::Tabs);
+            return;
+        }
+        if(vk==VK_TAB||vk==VK_APPS){unified::fileAction(selected,false);return;}
+    }
     if(vk==VK_TAB&&!historyOpen){
         if(hub::active&&selected>=0&&selected<int(hub::rows.size())){
             auto path=hub::rows[selected].file;
@@ -740,7 +818,7 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
         else if(vk==VK_NEXT||vk==VK_PRIOR)selected+=vk==VK_NEXT?capacity():-capacity();
         else if(vk==VK_HOME||vk==VK_END)selected=vk==VK_HOME?0:n-1;
         else return;
-        keyboardFocus=true;over=-1;selected=clamp(selected,0,n-1);scroll=clamp(scroll,max(0,(selected/step+1)*step-capacity()),selected/step*step);
+        keyboardFocus=true;over=-1;selected=clamp(selected,0,n-1);if(unified::active)unified::ensure();else scroll=clamp(scroll,max(0,(selected/step+1)*step-capacity()),selected/step*step);
         loadIcons();
     }
     drawPanel();
@@ -755,7 +833,8 @@ void character(wchar_t c){
     if(c==L' '&&plusui::quick&&keyboardFocus&&hub::active&&selected>=0&&selected<int(hub::rows.size())&&!hub::rows[selected].file.empty()){
         hub::preview(hub::rows[selected].file);return;
     }
-    if(c==L' '&&plusui::quick&&keyboardFocus&&searching()&&!historyOpen&&!hub::active){
+    if(c==L' '&&plusui::quick&&keyboardFocus&&searching()&&!historyOpen&&!hub::active&&unified::active&&unified::fileAction(selected,true))return;
+    if(c==L' '&&plusui::quick&&keyboardFocus&&searching()&&!historyOpen&&!hub::active&&!unified::active){
         int pick=selected-firstApps();
         if(pick>=0&&pick<int(picks.size())){
             auto& suggestion=suggestions[picks[pick]];

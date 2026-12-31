@@ -33,11 +33,11 @@ void previewPins(bool second,int length,bool vertical,Sizes sizes,vector<TrayIte
     sizes[ui::Tray]=29*(2+int(pins.size()));
     if(vertical){
         for(int i=0;i<ui::WidgetCount;i++)if(sizes[i]&&i!=ui::Tray&&i!=ui::Badges)sizes[i]=32;
-        sizes[ui::Clock]=(second?opt.secondSeconds:opt.seconds)?63:45;
+        sizes[ui::Clock]=(displays::seconds(second))?63:45;
         if(sizes[ui::Music])sizes[ui::Music]=116;
     }
     int index=int(pins.size());
-    for(auto b:(second?opt.secondWidgets:opt.widgets).fit(length,sizes,false,recorder::active?34:0))
+    for(auto b:(displays::layout(second)).fit(length,sizes,false,recorder::active?34:0))
         if(b.id==ui::Tray)index=clamp((dropAt-b.x-29)/29,0,index);
     auto it=index==int(pins.size())?proposed.end():find(proposed.begin(),proposed.end(),pins[index].path);
     proposed.insert(it,heldPin);pins.insert(pins.begin()+index,*item);

@@ -41,6 +41,7 @@ optics::Preset preset(){
     for(int i=0;i<count;i++)p.v[i]=float(values[i])/factor(i);
     return p;
 }
+void invalidateMaterial();
 void schedule();
 void close();
 void tick();

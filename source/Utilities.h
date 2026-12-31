@@ -53,7 +53,7 @@ bool lit(int id){
     return (id==Reticle&&crosshair::active)||(id==Awake&&awakeEnd)||(id==tiles::Microphone&&muted)||(id==Topmost&&topState());
 }
 wchar_t glyph(int id){
-    constexpr wchar_t icons[]={0xE722,0xE8D2,0xE70B,0xF2B7,0xE8D6,0xE7F4,0xE718,0xE77F,0xE720,0xE8EF,0xE707};
+    constexpr wchar_t icons[]={0xE722,0xE8D2,0xE70B,0xF2B7,0,0xE7F4,0xE718,0xE77F,0xE720,0xE8EF,0xE707};
     if(id==tiles::Microphone&&muted)return 0xEC54;
     return id>=Shot&&id<Count?icons[id-Shot]:0xE10C;
 }
@@ -112,7 +112,10 @@ Str hint(int id){
     if(id==tiles::Microphone)return muted?L"Mic muted · Unmute":L"Mute microphones";
     if(id==Clip)return L"Search clipboard history";
     if(id==Topmost&&topState())return L"Remove always on top";
-    if(id==Shazam)return L"Shazam · Open web";
+    if(id==Awake&&!awakeEnd)return L"Keeps your computer awake while enabled.";
+    if(id==Topmost)return L"Keep the active window above other apps.";
+    if(id==Ocr)return L"Copy text from an area of your screen.";
+    if(id==Reticle)return L"Set up an aiming mark on your screen.";
     if(id==Awake&&awakeEnd)return awakeEnd==ULLONG_MAX?L"Caffeine · On":L"Awake · "+to_wstring((awakeEnd-min(awakeEnd,GetTickCount64())+59999)/60000)+L" min";
     if(id==Traffic)return stats.network;
     if(id>=Cpu&&id<=Gpu){
@@ -320,7 +323,6 @@ void perform(int id){
     case Shot:screenshot();break;
     case Ocr:scan::begin();break;
     case Notes:case Convert:case Translate:pad::open(id);break;
-    case Shazam:run(L"https://www.shazam.com/");break;
     case Awake:caffeine();break;
     case Topmost:{
         DWORD pid=0;GetWindowThreadProcessId(target,&pid);

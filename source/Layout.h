@@ -10,15 +10,17 @@
 namespace layout {
 using namespace std;
 enum Widget { Music, Weather, Monitor, Wireless, Limits, World, Privacy, Badges, Tray,
-              Controls, Volume, Power, Clock, Bell, Foreground, Picker, PowerMenu, Desktops, ToolCpu, ToolRam, ToolMemory, ToolDisk, ToolTraffic, ToolGpu, ToolShot, ToolOcr, ToolNotes, ToolTranslate, ToolShazam, ToolAwake, ToolTopmost, ToolClip, ToolMicrophone, ToolConvert, ToolReticle, WifiButton, BluetoothButton, WidgetCount };
-constexpr const wchar_t* labels[]={L"Media player",L"Weather",L"PC monitor",L"Wireless battery",L"AI usage",L"World clocks",L"Mic and camera",L"Unread apps",L"App tray",L"Control Center",L"Volume",L"Battery",L"Date and time",L"Notifications",L"Active window",L"Color picker",L"Power menu",L"Virtual desktops",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"Shazam",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair",L"Wi-Fi",L"Bluetooth"};
+              Controls, Volume, Power, Clock, Bell, Foreground, Picker, PowerMenu, Desktops, ToolCpu, ToolRam, ToolMemory, ToolDisk, ToolTraffic, ToolGpu, ToolShot, ToolOcr, ToolNotes, ToolTranslate, Retired28, ToolAwake, ToolTopmost, ToolClip, ToolMicrophone, ToolConvert, ToolReticle, WifiButton, BluetoothButton, Shelf, WidgetCount };
+constexpr const wchar_t* labels[]={L"Media player",L"Weather",L"PC monitor",L"Wireless battery",L"AI usage",L"World clocks",L"Mic and camera",L"Unread apps",L"App tray",L"Control Center",L"Volume",L"Battery",L"Date and time",L"Notifications",L"Active window",L"Color picker",L"Power menu",L"Virtual desktops",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair",L"Wi-Fi",L"Bluetooth",L"Shelf"};
+static_assert(Retired28==28&&Shelf==37&&std::size(labels)==WidgetCount);
 constexpr const wchar_t* sides[]={L"Off",L"Left",L"Center",L"Right"};
 struct Layout{
     array<int,WidgetCount> zone{3,0,0,0,0,0,3,3,3,3,3,3,3,3,1,0,3};
     vector<int> order;
-    Layout(){for(int i=0;i<WidgetCount;i++)order.push_back(i);move(Music,3,Tray);move(Picker,0,Controls);}
+    Layout(){for(int i=0;i<WidgetCount;i++)if(i!=Retired28)order.push_back(i);move(Music,3,Tray);move(Picker,0,Controls);}
+    void clean(){zone[Retired28]=0;std::erase(order,int(Retired28));}
     void move(int id,int dest,int before=-1){
-        if(id<0||id>=WidgetCount||dest<0||dest>3)return;
+        if(id==Retired28||id<0||id>=WidgetCount||dest<0||dest>3)return;
         zone[id]=dest;
         if(id==before)return;
         erase(order,id);auto it=find(order.begin(),order.end(),before);
@@ -30,7 +32,7 @@ struct Layout{
     vector<Box> fit(int width,array<int,WidgetCount> sizes,bool prioritizeTray=false,int reserved=0)const{
         constexpr int floor[]={90,58,78,54,30,60,22,23,29,32,32,56,65,32,56,32,32,50};
         int budget=max(0,width-46-reserved),sum=0;
-        for(int i=0;i<WidgetCount;i++){if(!zone[i])sizes[i]=0;sum+=sizes[i];}
+        for(int i=0;i<WidgetCount;i++){if(i==Retired28||!zone[i])sizes[i]=0;sum+=sizes[i];}
         array<int,10> shrink{Foreground,Music,Tray,Monitor,World,Badges,Weather,Wireless,Limits,Clock};
         if(prioritizeTray)rotate(shrink.begin()+2,shrink.begin()+3,shrink.end());
         for(int id:shrink){
@@ -101,6 +103,7 @@ inline bool sameTray(const wstring& name,const wstring& tip,const wstring& title
     if((n==L"batteryhub"||n==L"wirelessbattery")&&(k.starts_with(L"batteryhub")||k.starts_with(L"wirelessbattery")))return true;
     if((n==L"playit"||n==L"playitgg"||n==L"playitdtray")&&
        (k==L"playitgg"||k==L"playit"||k.starts_with(L"playitplayit")))return true;
+    if((n==L"obs64"||n==L"obs32")&&(k==L"obs"||k.starts_with(L"obsstudio")))return true;
     if(n==L"whatsapproot"&&k==L"whatsapp")return true;
     if(n==L"googledrivefs"&&k==L"googledrive")return true;
     if(n==L"rtss"&&k.starts_with(L"rivatunerstatisticsserver"))return true;
@@ -115,7 +118,7 @@ inline bool sameTray(const wstring& name,const wstring& tip,const wstring& title
         return j+1==title.size()||!iswalnum(title[j+1]);
     return false;
 }
-struct Event{wstring start,title;bool utc=false;};
+struct Event{wstring start,title;bool utc=false;wstring resource,tag,uid,calendarKey;unsigned color=0;};
 // Read VEVENT occurrences only. Never launch a URI, attachment or alarm.
 inline vector<Event> events(wstring data){
     vector<Event> out;wstring line,physical;

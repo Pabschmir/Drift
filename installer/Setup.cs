@@ -8,9 +8,11 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
 [assembly: AssemblyTitle("Drift Setup")]
-[assembly: AssemblyVersion("0.10.3.0")]
+[assembly: AssemblyInformationalVersion("0.11.0-beta.1")]
+[assembly: AssemblyVersion("0.11.0.0")]
 class Setup {
-    const string Version="0.10.3";
+    const string Version="0.11.0";
+    const string Display="0.11.0-beta.1";
     const string AppId=@"shell:AppsFolder\Drift.Desktop_sdwnykv89he3t!Drift";
     const string Uninstall=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DriftDesktop";
     static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Drift");
@@ -32,10 +34,16 @@ class Setup {
                 throw new Exception("Please exit Drift and try again.");
         }
     }
-    static void Identity(bool remove){
+    static void Identity(bool remove, bool preflight=false){
         // Windows retains control over package policy and listener consent.
         string script=@"$ErrorActionPreference='Stop';try{
             $root=$env:DriftInstallRoot
+            if($env:DriftCheckChannel -eq '1'){
+                $other=@(Get-AppxPackage -Name Drift.Desktop | Where-Object { $_.InstallLocation -ne $root -or !$_.IsDevelopmentMode })
+                if($other.Count){throw 'Drift is installed through another channel. Update it using the same method, without running classic Setup.'}
+                if(Get-AppxPackage -Name Drift.DesktopPreview){throw 'Keep your registered preview separate. Classic Setup has made no changes.'}
+                exit 0
+            }
             $app=Get-AppxPackage -Name Drift.Desktop | Where-Object { $_.InstallLocation -eq $root }
             " + (remove ? @"if($app){Remove-AppxPackage -Package $app.PackageFullName -PreserveApplicationData}" :
             @"if(!$app -or $app.Version -ne [version]'"+Version+@".0'){
@@ -44,16 +52,22 @@ class Setup {
             $app=Get-AppxPackage -Name Drift.Desktop | Where-Object { $_.InstallLocation -eq $root }
             if(!$app -or $app.PackageFamilyName -ne 'Drift.Desktop_sdwnykv89he3t' -or $app.Status -ne 'Ok'){throw 'Identity verification failed.'}
             $manifest=Get-AppxPackageManifest -Package $app.PackageFullName
-            if($manifest.Package.Capabilities.Capability.Name -notcontains 'userNotificationListener'){throw 'Missing listener capability.'}")+
+            if($manifest.Package.Capabilities.Capability.Name -notcontains 'userNotificationListener'){throw 'Missing listener capability.'}
+            if($manifest.Package.Applications.Application.Extensions.Extension.StartupTask.TaskId -notcontains 'DriftSignIn'){throw 'Missing sign-in task.'}")+
             @"}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}";
         var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
             "-NoProfile -NonInteractive -Command \""+script+"\"");
         start.UseShellExecute=false;start.CreateNoWindow=true;start.RedirectStandardError=true;
         start.EnvironmentVariables["DriftInstallRoot"]=Root;
+        start.EnvironmentVariables["DriftCheckChannel"]=preflight?"1":"0";
         using(var p=Process.Start(start)){
             string error=p.StandardError.ReadToEnd();p.WaitForExit();
             if(p.ExitCode!=0)throw new Exception(error.Length==0?"Windows could not verify the package.":error.Substring(0,Math.Min(480,error.Length)));
         }
+    }
+    static bool DeclaresLogin(System.Xml.XmlDocument xml){
+        return !(xml.SelectNodes("//*[local-name()='StartupTask']").Count!=1||
+               xml.SelectSingleNode("//*[local-name()='Extension' and @Category='windows.startupTask' and @Executable='Drift.exe' and @*[local-name()='Parameters']='--startup']/*[local-name()='StartupTask' and @TaskId='DriftSignIn' and @Enabled='false']")==null);
     }
     static void PreviewUpdate(string id, string arch){
         using(var app=Process.GetProcessById(Int32.Parse(id))){
@@ -62,6 +76,13 @@ class Setup {
             if(!String.Equals(Path.GetFileName(folder),"RegisteredDrift",StringComparison.OrdinalIgnoreCase) ||
                !String.Equals(Path.GetFileName(exe),"Drift.exe",StringComparison.OrdinalIgnoreCase) ||
                !File.Exists(Path.Combine(folder,"AppxManifest.xml")))throw new Exception("Unrecognized preview installation.");
+            // An executable-only update cannot replace the registered manifest.
+            // Refuse before closing a working preview if its declaration is missing.
+            var manifest=new System.Xml.XmlDocument();
+            manifest.XmlResolver=null;
+            manifest.Load(Path.Combine(folder,"AppxManifest.xml"));
+            if(!DeclaresLogin(manifest))
+                throw new Exception("This preview needs a matching package update for Launch at sign-in. No files were replaced. Keep this preview until the full update is available.");
             Root=folder;
             string next=Target(Guid.NewGuid().ToString("N")+".exe");
             try{
@@ -78,14 +99,12 @@ class Setup {
         bool registered=false;
         try{Identity(false);registered=true;}
         catch(Exception e){
-            MessageBox.Show("Drift is installed, but Windows could not register notification sync. For notification sync without Developer Mode, uninstall this copy and use the signed MSIX from the Drift release page.\n\n"+e.Message,
+            MessageBox.Show("Drift is installed, but Windows could not verify package registration for notifications and sign-in. For notification sync without Developer Mode, uninstall this copy and use the signed MSIX from the Drift release page.\n\n"+e.Message,
                 "Drift • Notification setup",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
         if(registered){
             File.Delete(Link);
-            using(var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true)){
-                if(run!=null&&(string)run.GetValue("Drift")=="\""+Target("Drift.exe")+"\"")run.SetValue("Drift","explorer.exe "+AppId);
-            }
+            // Do not silently convert legacy startup entries or enable a second route.
             Process.Start(new ProcessStartInfo("explorer.exe",AppId){UseShellExecute=false});return;
         }
         Process.Start(new ProcessStartInfo(Target("Drift.exe")){WorkingDirectory=Root});
@@ -95,6 +114,7 @@ class Setup {
         string stage=Target(Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
         var done=new List<string>();
+        bool keepStage=false;
         try {
             using(var zip=new ZipArchive(Assembly.GetExecutingAssembly().GetManifestResourceStream("payload"))){
                 foreach(string f in Files){
@@ -123,32 +143,42 @@ class Setup {
                 dynamic shortcut=shell.CreateShortcut(Link);
                 shortcut.TargetPath=Target("Drift.exe");shortcut.WorkingDirectory=Root;shortcut.Save();
                 using(var key=Registry.CurrentUser.CreateSubKey(Uninstall)){
-                    key.SetValue("DisplayName","Drift");key.SetValue("DisplayVersion",Version);
+                    key.SetValue("DisplayName","Drift");key.SetValue("DisplayVersion",Display);
                     key.SetValue("DisplayIcon",Target("Drift.exe"));key.SetValue("InstallLocation",Root);
                     key.SetValue("UninstallString","\""+Target("Drift-Setup.exe")+"\" /remove");
                     key.SetValue("URLInfoAbout","https://github.com/Pabschmir/Drift");
                 }
             }
         }catch{
+            // Keep all remaining originals if restoring a locked target also fails.
+            keepStage=true;
             foreach(string f in done){
                 string old=Path.Combine(stage,f+".old");
                 if(File.Exists(old)) File.Replace(old,Target(f),null);
                 else File.Delete(Target(f));
             }
+            keepStage=false;
             throw;
         }finally{
-            foreach(string f in Files){File.Delete(Path.Combine(stage,f));File.Delete(Path.Combine(stage,f+".old"));}
-            Directory.Delete(stage);
+            if(!keepStage){
+                foreach(string f in Files){File.Delete(Path.Combine(stage,f));File.Delete(Path.Combine(stage,f+".old"));}
+                Directory.Delete(stage);
+            }
         }
     }
     static void Remove(){
         CloseInstalled();
         if(File.Exists(Target("AppxManifest.xml")))Identity(true);
         using(var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true)){
-            if(run!=null&&((string)run.GetValue("Drift")=="\""+Target("Drift.exe")+"\""||(string)run.GetValue("Drift")=="explorer.exe "+AppId))run.DeleteValue("Drift");
+            if(run!=null&&((run.GetValue("Drift") as string)=="\""+Target("Drift.exe")+"\" --startup"||(run.GetValue("Drift") as string)=="\""+Target("Drift.exe")+"\""||(run.GetValue("Drift") as string)=="explorer.exe "+AppId))run.DeleteValue("Drift");
         }
         File.Delete(Link);
-        File.Delete(Target(@"Previous\Drift-Setup.exe"));
+        RemoveFiles();
+        Registry.CurrentUser.DeleteSubKey(Uninstall,false);
+        if(Directory.GetFileSystemEntries(Root).Length==0)Directory.Delete(Root);
+    }
+    static void RemoveFiles(){
+        if(File.Exists(Target(@"Previous\Drift-Setup.exe")))File.Delete(Target(@"Previous\Drift-Setup.exe"));
         if(Directory.Exists(Target("Previous"))&&Directory.GetFileSystemEntries(Target("Previous")).Length==0)
             Directory.Delete(Target("Previous"));
         foreach(string f in Files){
@@ -156,12 +186,20 @@ class Setup {
                 File.Move(Self,Path.Combine(Path.GetTempPath(),"Drift-removed-"+Guid.NewGuid()+".exe"));
             else File.Delete(Target(f));
         }
-        Registry.CurrentUser.DeleteSubKey(Uninstall,false);
-        if(Directory.GetFileSystemEntries(Root).Length==0)Directory.Delete(Root);
     }
     static void Check(){
         Root=Path.Combine(Path.GetTempPath(),"Drift-Check-"+Guid.NewGuid());
-        Directory.CreateDirectory(Root);File.WriteAllText(Target("Drift.ini"),"preserve");
+        Directory.CreateDirectory(Root);
+        Install("x64",true);
+        if(File.Exists(Target("Drift.ini")))throw new Exception("Fresh profile seeded by installer");
+        File.WriteAllText(Target("Drift.ini"),"preserve");
+        // Simulate a file locked part-way through an upgrade and check reversal.
+        File.WriteAllText(Target("Drift.exe"),"previous");
+        bool stopped=false;
+        using(var locked=File.Open(Target("WebView2Loader.dll"),FileMode.Open,FileAccess.Read,FileShare.None)){
+            try{Install("x64",true);}catch(IOException){stopped=true;}
+        }
+        if(!stopped||File.ReadAllText(Target("Drift.exe"))!="previous")throw new Exception("Rollback failed");
         Directory.CreateDirectory(Target("Quick Notes"));
         File.WriteAllText(Target(@"Quick Notes\9.json"),"{\"title\":\"preserve\"}");
         File.WriteAllText(Target("Drift-notes.txt"),"legacy");
@@ -170,8 +208,12 @@ class Setup {
             var xml=new System.Xml.XmlDocument();xml.Load(Target("AppxManifest.xml"));
             var identity=xml.SelectSingleNode("//*[local-name()='Identity']");
             if(identity.Attributes["ProcessorArchitecture"].Value!=arch||identity.Attributes["Version"].Value!=Version+".0"||
-               xml.SelectSingleNode("//*[local-name()='Capability' and @Name='userNotificationListener']")==null)
+               xml.SelectSingleNode("//*[local-name()='Capability' and @Name='userNotificationListener']")==null||
+               !DeclaresLogin(xml))
                 throw new Exception("Invalid Windows identity");
+            var task=xml.SelectSingleNode("//*[local-name()='StartupTask']");
+            task.ParentNode.RemoveChild(task);
+            if(DeclaresLogin(xml))throw new Exception("Legacy preview accepted");
             foreach(string png in new[]{"44.png","50.png","150.png"})if(new FileInfo(Target(png)).Length<64)throw new Exception("Missing package art");
             foreach(string f in new[]{"Drift.exe","WebView2Loader.dll"})
             using(var r=new BinaryReader(File.OpenRead(Target(f)))){
@@ -182,7 +224,15 @@ class Setup {
             if(File.ReadAllText(Target(@"Quick Notes\9.json"))!="{\"title\":\"preserve\"}" ||
                File.ReadAllText(Target("Drift-notes.txt"))!="legacy")throw new Exception("Notes changed");
         }
-        foreach(string f in Files)File.Delete(Target(f));
+        RemoveFiles();
+        if(File.ReadAllText(Target("Drift.ini"))!="preserve"||
+           File.ReadAllText(Target(@"Quick Notes\9.json"))!="{\"title\":\"preserve\"}"||
+           File.ReadAllText(Target("Drift-notes.txt"))!="legacy")throw new Exception("Uninstall changed user data");
+        Install("x64",true);
+        Directory.CreateDirectory(Target("Previous"));
+        File.Copy(Self,Target(@"Previous\Drift-Setup.exe"));
+        RemoveFiles();
+        if(Directory.Exists(Target("Previous")))throw new Exception("Obsolete installer left behind");
         File.Delete(Target(@"Quick Notes\9.json"));Directory.Delete(Target("Quick Notes"));
         File.Delete(Target("Drift-notes.txt"));File.Delete(Target("Drift.ini"));Directory.Delete(Root);
     }
@@ -190,17 +240,30 @@ class Setup {
         bool test=args.Length==1&&args[0]=="/check";
         try{
             if(test){Check();return 0;}
+            using(var gate=new System.Threading.Mutex(false,@"Local\Drift-Setup-01")){
+                try{
+                    if(!gate.WaitOne(0))throw new Exception("Another Drift installer is already running.");
+                }catch(System.Threading.AbandonedMutexException){}
+                try{return Run(args);}finally{gate.ReleaseMutex();}
+            }
+        }catch(Exception e){
+            if(!test)MessageBox.Show(e.Message,"Drift Setup",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            else Console.Error.WriteLine(e.ToString());
+            return 1;
+        }
+    }
+    static int Run(string[] args){
             Application.EnableVisualStyles();
             if(args.Length==1&&args[0]=="/register"){
                 if(MessageBox.Show("Restart Drift and retry Windows notification setup? Windows controls access to your notifications.",
-                    "Drift",MessageBoxButtons.YesNo)==DialogResult.Yes){CloseInstalled();Finish();}
+                    "Drift",MessageBoxButtons.YesNo)==DialogResult.Yes){Identity(false,true);CloseInstalled();Finish();}
                 return 0;
             }
             bool remove=args.Length==1&&args[0]=="/remove";
             bool update=File.Exists(Target("Drift.exe"));
             string text=remove?"Uninstall Drift? Your preferences and pins will be kept.":
-                (update?"Update Drift to "+Version+"? Drift will restart and keep your settings.":"Install Drift "+Version+" for your Windows account and add it to Start?")+
-                "\n\n"+Root+"\n\nSetup will register Drift for Windows notification access. You can decline the Windows permission prompt.\n\nStart can suggest sites from Zen. Questions can fetch previews from Wikipedia. Both are optional in Settings.";
+                (update?"Update Drift to "+Display+"? Drift will restart and keep your settings.":"Install Drift "+Display+" for your Windows account and add it to Start?")+
+                "\n\n"+Root+"\n\nSetup will register Drift for notifications and optional sign-in. Sign-in stays off on a fresh install. You can decline the Windows permission prompt.\n\nStart can suggest sites from Zen. Questions can fetch previews from Wikipedia. Both are optional in Settings.";
             bool automatic=args.Length==1&&args[0]=="/update"&&update;
             bool preview=args.Length==2&&args[0]=="/preview-update";
             if(!automatic&&!preview&&MessageBox.Show(text,"Drift Setup",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;
@@ -208,12 +271,8 @@ class Setup {
             string cpu=Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432")??Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE");
             string arch=String.Equals(cpu,"ARM64",StringComparison.OrdinalIgnoreCase)?"arm64":"x64";
             if(preview){PreviewUpdate(args[1],arch);return 0;}
+            Identity(false,true);
             Install(arch,false);
             Finish();return 0;
-        }catch(Exception e){
-            if(!test)MessageBox.Show(e.Message,"Drift Setup",MessageBoxButtons.OK,MessageBoxIcon.Error);
-            else Console.Error.WriteLine(e.ToString());
-            return 1;
-        }
     }
 }

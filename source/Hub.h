@@ -323,12 +323,14 @@ Str world(Str q){
     return {};
 }
 #include "LauncherCommands.h"
+#include "RunFolders.h"
 bool route(){
     reset();if(query.empty())return false;
+    if(runFolders::route())return true;
     Str q=lower(query);
     if(q==L">prefixes"){
         begin();grid=true;
-        for(auto [symbol,label]:vector<pair<Str,Str>>{{L">",L"Terminal · > ipconfig"},{L"?",L"Search the web"},{L"/",L"Find files & folders"},{L"=",L"Calculate or convert"},{L"@",L"Apps & windows"},{L"#",L"System settings / hex"},{L":",L"Drift controls"},{L"!",L"Windows settings"},{L"~",L"Clipboard history"},{L"https://",L"Open a website"}})
+        for(auto [symbol,label]:vector<pair<Str,Str>>{{L">",L"Terminal · > ipconfig"},{L"%",L"Open a folder · %temp%"},{L"?",L"Search the web"},{L"/",L"Find files & folders"},{L"=",L"Calculate or convert"},{L"@",L"Apps & windows"},{L"#",L"System settings / hex"},{L":",L"Drift controls"},{L"!",L"Windows settings"},{L"~",L"Clipboard history"},{L"https://",L"Open a website"}})
             add(symbol,label,[symbol]{set(symbol);});
         return true;
     }
@@ -357,8 +359,7 @@ bool route(){
     }
     if(q.front()==L'!'){
         begin();
-        for(auto [key,label]:vector<pair<Str,Str>>{{L"display",L"Display"},{L"sound",L"Sound"},{L"bluetooth",L"Bluetooth"},{L"network-wifi",L"Wi-Fi"},{L"notifications",L"Notifications"},{L"appsfeatures",L"Installed apps"},{L"personalization",L"Personalization"},{L"windowsupdate",L"Windows Update"},{L"powersleep",L"Power and sleep"}})
-            if(lower(label+L" "+key).find(q.substr(1))!=Str::npos)add(label,L"Windows settings",[key]{hidePanel();run(L"ms-settings:"+key);});
+        unified::windowsPrefix(q.substr(1));
         if(rows.empty())add(L"Open Windows Settings",L"No matching section",[]{hidePanel();run(L"ms-settings:");});
         return true;
     }

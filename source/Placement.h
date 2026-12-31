@@ -9,7 +9,7 @@ namespace dockScreen {
 struct Monitor {Str id;RECT work;bool primary;};
 vector<Monitor> displays;
 Str selected;
-RECT other{};
+RECT other{},physical{};
 bool secondary=false;
 BOOL CALLBACK list(HMONITOR monitor,HDC,LPRECT,LPARAM){
     MONITORINFOEXW info{};info.cbSize=sizeof(info);
@@ -19,7 +19,7 @@ BOOL CALLBACK list(HMONITOR monitor,HDC,LPRECT,LPARAM){
     }
     return TRUE;
 }
-void refresh(){
+void refresh(HMONITOR reserved=nullptr,RECT bounds={}){
     if(test)return;
     displays.clear();secondary=false;
     EnumDisplayMonitors(nullptr,nullptr,list,0);
@@ -29,12 +29,15 @@ void refresh(){
     }
     for(auto& d:displays)if(d.id==selected&&!d.primary){
         secondary=true;other=d.work;
-        if(opt.secondBar){
-            int h=px(30*opt.secondSize*.01f);
-            if(opt.secondEdge==ABE_TOP)other.top+=h;
-            if(opt.secondEdge==ABE_BOTTOM)other.bottom-=h;
-            if(opt.secondEdge==ABE_RIGHT)other.right-=h;
-            if(opt.secondEdge==ABE_LEFT)other.left+=h;
+        auto monitor=MonitorFromRect(&other,MONITOR_DEFAULTTONEAREST);
+        MONITORINFO info{sizeof(info)};
+        physical=GetMonitorInfoW(monitor,&info)?info.rcMonitor:other;
+        // rcWork may already exclude the companion reservation.
+        if(reserved&&reserved==monitor&&!IsRectEmpty(&bounds)){
+            if(::displays::edge(true)==ABE_TOP)other.top=max(other.top,bounds.bottom);
+            if(::displays::edge(true)==ABE_BOTTOM)other.bottom=min(other.bottom,bounds.top);
+            if(::displays::edge(true)==ABE_RIGHT)other.right=min(other.right,bounds.left);
+            if(::displays::edge(true)==ABE_LEFT)other.left=max(other.left,bounds.right);
         }
     }
 }

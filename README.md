@@ -21,7 +21,15 @@
 
 <p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Preview builds &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
-## Install or update
+## Testing release · 0.11.0-beta.1
+
+[Download the beta](https://github.com/Pabschmir/Drift/releases/tag/v0.11.0-beta.1) · [Read the testing and rollback guide](docs/Beta-testing.md)
+
+Type a few words to find an app, a Windows control or a Drift preference. Try independent display layouts, multicolour gradients and the Drift Default preset. The beta is an optional download for testers.
+
+![Drift search for battery with separate Windows Settings, Control Panel and command results](docs/images/search-beta.png)
+
+## Install or update the stable version
 
 Choose one installer for Windows 11. Both include x64 and ARM64.
 

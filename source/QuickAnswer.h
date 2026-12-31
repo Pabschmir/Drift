@@ -37,7 +37,7 @@ WebAnswer lookup(Str s){
 }
 map<Str,pair<ULONGLONG,WebAnswer>> cache;
 void previewSearch(){
-    if(test||!opt.webPreview||filesOnly()||!answer.empty()||!destination.empty()||term().size()<3||term().size()>144)return;
+    if(health::blockLookups||(!online()&&!unified::maySuggest())||test||!opt.webPreview||filesOnly()||!answer.empty()||!destination.empty()||term().size()<3||term().size()>144)return;
     if(!online()&&(localIntent()||!question(term())))return;
 
     Str key=lower(term());
@@ -49,6 +49,7 @@ void previewSearch(){
 }
 void fetchPreview(){
     KillTimer(pop,97);
+    if(health::blockLookups||!opt.webPreview||(!online()&&!unified::maySuggest())){clearCard();return;}
     if(!previewPending||panel!=START_APPS||resultsView::active)return;
     if(lookupBusy.exchange(true)){SetTimer(pop,97,300,nullptr);return;}
     background([s=term(),to=bar,token=revision.load()]{

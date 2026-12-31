@@ -29,11 +29,13 @@ Str dateKey(const SYSTEMTIME& t,bool time=false){
     return Str(result,time?12:8);
 }
 vector<ui::Event> schedule;
+struct InternetHandle{HINTERNET h;~InternetHandle(){if(h)WinHttpCloseHandle(h);}};
+#include "Agenda.h"
 Str scheduleStatus=L"Select a local .ics file";
 void reloadSchedule(){
     if(test)return;
     Str path=opt.calendar;
-    if(path.empty()){schedule.clear();scheduleStatus=L"Select a local .ics file";return;}
+    if(path.empty()){schedule.clear();agenda::publish();scheduleStatus=L"Select a local .ics file";return;}
     background([to=bar,path]{
         auto data=localBytes(path,8*1024*1024);
         auto list=ui::events(utf16(data));
@@ -46,14 +48,14 @@ void reloadSchedule(){
         stable_sort(list.begin(),list.end(),[](auto& a,auto& b){return a.start<b.start;});
         post(to,[path,list,ok=!data.empty()]{
             if(path!=opt.calendar)return;
-            schedule=list;scheduleStatus=ok?to_wstring(schedule.size())+L" events linked":L"Unavailable or over 8 MB";drawPanel();
+            schedule=list;scheduleStatus=ok?to_wstring(schedule.size())+L" events linked":L"Unavailable or over 8 MB";agenda::publish();drawPanel();
         });
     });
 }
-struct InternetHandle{HINTERNET h;~InternetHandle(){if(h)WinHttpCloseHandle(h);}};
+
 string getJsonBytes(PCWSTR host,Str path,size_t limit=262144){
     if(health::blockLookups)throw 1;
-    InternetHandle s{WinHttpOpen(L"Drift/0.10.3 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
+    InternetHandle s{WinHttpOpen(L"Drift/0.11.0 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
     if(!s.h)throw 1;
     WinHttpSetTimeouts(s.h,4500,4500,6000,6000);
     InternetHandle c{WinHttpConnect(s.h,host,INTERNET_DEFAULT_HTTPS_PORT,0)};
@@ -195,7 +197,7 @@ void readPercentages(Str tip,bool cached){
 void mergeBatteries(){
     accessories=hardware;
     if(opt.batteryTool==L"native"){erase_if(accessories,[](auto& r){return !r.direct;});return;}
-    erase_if(trayUpdates::batteryTips,[](auto& item){return !IsWindow(item.second.owner);});
+    erase_if(trayUpdates::batteryTips,[](auto& item){return !item.second.owner.valid();});
     for(auto& item:tray)if(lower(item.path).ends_with(L"wirelessbattery.exe")){
         if(item.liveName.find(L'%')!=Str::npos)readPercentages(item.liveName,false);
         else if(trayUpdates::batteryTips.empty())readPercentages(item.tip,true);

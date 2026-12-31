@@ -35,7 +35,7 @@ struct Renderer{
     int previous=-2;
     float previousBlur=-1,previousTaps=-1;
     struct Params {
-        float canvas[4],bounds[4],optical[4],tone[4],edge[4],pigment[4],mode[4],light[4];
+        float canvas[4],bounds[4],optical[4],tone[4],edge[4],pigment[4],mode[4],light[4],notch[4];
     } params{};
     void init(ID3D11Device* d){
         d->GetImmediateContext(&ctx);
@@ -83,10 +83,13 @@ struct Renderer{
     }
     // The caller supplies the GPU backdrop in input, or selects a generated test scene.
     // Target must be a separate texture. Render text only after all lenses.
-    void prepare(ID3D11Texture2D* dst,int pattern,float time,const Preset& p,int material,int quality,float scale,bool overlay=false){
+    void prepare(ID3D11Texture2D* dst,int pattern,float time,const Preset& p,int material,int quality,float scale,bool overlay=false,treatment::Kind kind=treatment::selected){
         auto a=p.v;
+        bool refine=material==Liquid&&kind!=treatment::Reference;
+        auto& finish=treatment::profile(kind);
         bool opaque=material==Matte||material==Satin;
         float blur=quality&&!opaque?a[1]*scale:0;
+        if(refine)blur=min(60.f*scale,blur*finish.diffusion);
         if(blur>0&&!temp.tex){
             Ptr<ID3D11Device> device;ctx->GetDevice(&device);
             temp.make(device.Get(),width,height);soft.make(device.Get(),width,height);
@@ -98,6 +101,18 @@ struct Renderer{
             {float(p.tint>>16)/255,float((p.tint>>8)&255)/255,float(p.tint&255)/255,a[12]*scale},
             {float(material),float(quality),a[13]/100,a[14]/100},
             {cosf(a[15]*.01745329f-2.25f),sinf(a[15]*.01745329f-2.25f),min(quality==2?36.f:9.f,max(1.f,ceilf(blur*.65f))),overlay?1.f:0.f}};
+        if(refine){
+            params.optical[0]=treatment::density(params.optical[0],kind);
+            params.optical[2]*=finish.bend;
+            params.optical[3]*=finish.band;
+            params.tone[1]*=finish.saturation;
+            params.tone[3]*=finish.specular;
+            params.edge[0]*=finish.rim;
+            params.edge[1]*=finish.dispersion;
+            params.edge[2]*=finish.grain;
+            params.edge[3]*=finish.shadow;
+            params.notch[3]=scale; // reserved component, independent of island geometry
+        }
         D3D11_VIEWPORT vp{0,0,float(width),float(height),0,1};
         D3D11_RECT rect{0,0,LONG(width),LONG(height)};
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -119,6 +134,12 @@ struct Renderer{
         auto saved=params;
         params.bounds[0]=x+w/2;params.bounds[1]=y+h/2;params.bounds[2]=w/2;params.bounds[3]=h/2;
         if(!enabled){params.optical[2]=0;params.edge[1]=0;}
+        if(params.notch[3]>0){
+            float extent=min(w,h)/params.notch[3];
+            params.edge[0]*=clamp(.65f+extent*.004f,.70f,1.18f);
+            params.optical[3]=min(params.optical[3],min(w,h)*.36f);
+            params.optical[2]=min(params.optical[2],params.optical[3]*.72f);
+        }
         float margin=params.edge[3]+2;
         D3D11_RECT rect{max(0L,LONG(x-margin)),max(0L,LONG(y-margin)),
             min(LONG(width),LONG(x+w+margin)),min(LONG(height),LONG(y+h+margin))};

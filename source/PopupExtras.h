@@ -20,7 +20,8 @@ void hint(Button button){
     if(button==CLIMATE){weatherHint();return;}
     if(button==SONGTEXT&&style13::musicHover){mediaHint();return;}
     int slotId=slotIndex(button);
-    if(button>=UTILITY0&&button<BADGE0)text=utility::hint(tiles::Cpu+int(button)-UTILITY0);
+    if(button==SHELFBUTTON)text=L"Shelf · Drop files here to keep them for later.";
+    else if(button>=UTILITY0&&button<BADGE0)text=utility::hint(tiles::Cpu+int(button)-UTILITY0);
     else if(button==SOUND)text=L"Volume mixer  ·  Scroll for volume";
     else if(button==TASKVIEW)text=L"Task View  ·  Win + Tab";
     else if(button==OPTIONS)text=L"Settings  ·  Ctrl + F to search";

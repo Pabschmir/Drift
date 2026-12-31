@@ -50,11 +50,12 @@ void customLayout(bool save){
     opt.barSize=field(L"Bar",opt.barSize,80,140);opt.dockSize=field(L"Dock",opt.dockSize,80,150);
     launcherSize=field(L"Launcher",launcherSize,75,130);autoDock=field(L"Hide",autoDock,0,1);
     opt.quiet=field(L"Quiet",opt.quiet,0,1);plusui::island=field(L"Style",plusui::island,0,3);
-    for(int i=0;i<ui::WidgetCount;i++)opt.widgets.zone[i]=field((L"Zone"+to_wstring(i)).c_str(),opt.widgets.zone[i],0,3);
+    for(int i=0;i<ui::WidgetCount;i++)if(i!=ui::Retired28)opt.widgets.zone[i]=field((L"Zone"+to_wstring(i)).c_str(),opt.widgets.zone[i],0,3);
     if(save)WritePrivateProfileStringW(section,L"Order",ui::encode(opt.widgets.order).c_str(),settings.c_str());
     else{
         wchar_t order[512]{};GetPrivateProfileStringW(section,L"Order",L"",order,512,settings.c_str());
         if(*order)opt.widgets.order=ui::decode(order,ui::WidgetCount,true);
+        opt.widgets.clean();
     }
 }
 int beforeRule=-1,ignoredRule=-1;

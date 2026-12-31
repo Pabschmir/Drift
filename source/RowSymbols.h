@@ -8,6 +8,7 @@ int resolve(int id,const Str& title){
     if(cache.size()>=512)cache.clear();
     auto s=lower(title);
     static constexpr pair<PCWSTR,int> rules[]={
+        {L"rendering",0xE81E},{L"symbols",0xE8D2},{L"themes",0xE771},{L"finish",0xE8A9},{L"wallpaper",0xE91B},
         {L"reset",0xE72C},{L"restore",0xE777},{L"double-click",0xE962},{L"exceptions",0xE8F7},
         {L"health",0xE9D9},{L"keycap",Key},{L"top edge",0xE74A},{L"keyboard",0xE765},{L"hotkey",Key},{L"keybind",Key},{L"shortcut key",Key},
         {L"crosshair",ReticleMark},{L"terminal",Terminal},{L"powershell",Terminal},

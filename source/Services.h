@@ -289,23 +289,23 @@ void syncTrack(int command=0,double fraction=0){
     mediaBusy=true;again=false;
     MediaRequest request{};if(!mediaJobs.empty()){request=mediaJobs.front();mediaJobs.pop_front();}
     int job=request.command;
-    background([to=bar,m=sessions,job,request,wanted=opt.player,art=opt.cover||find(pins.begin(),pins.end(),L"drift:music")!=pins.end()]()mutable{
+    background([to=bar,m=sessions,job,request,wanted=opt.player,filter=opt.mediaFilter,art=opt.cover||find(pins.begin(),pins.end(),L"drift:music")!=pins.end()]()mutable{
         vector<Str> available;map<Str,bool> playback;
         Track next;Session target{nullptr};bool sent=false;
         try{
             if(!m)m=Sessions::RequestAsync().get();
             Session current=m.GetCurrentSession();
             Str active=current?current.SourceAppUserModelId().c_str():L"";
-            bool automatic=wanted==L"Spotify"||wanted==L"Automatic";
+
             int best=-1;
             for(auto s:m.GetSessions()){
                 Str id=s.SourceAppUserModelId().c_str();
                 if(find(available.begin(),available.end(),id)==available.end())available.push_back(id);
+                if(!filter.accepts(id))continue;
                 bool playing=false;
                 try{playing=s.GetPlaybackInfo().PlaybackStatus()==Playback::Playing;}catch(...){}
                 playback[id]|=playing;
-                if(job&&!request.source.empty()?id!=request.source:!automatic&&wanted!=id)continue;
-                int score=8*playing+4*(id==active)+2*(wanted==L"Spotify"&&shelfui::mediaToken(id)==L"spotify")+(s==current);
+                int score=filter.score(id,wanted,request.source,job!=0,playing,id==active,s==current);
                 if(score>best){target=s;best=score;}
             }
             if(target){
@@ -380,7 +380,7 @@ void syncTrack(int command=0,double fraction=0){
             }
         }catch(...){}
         HWND fallback=nullptr;
-        if(wanted==L"Spotify"&&(!target||next.title.empty()||(job&&job<=3&&!sent))){
+        if(wanted==L"Spotify"&&filter.accepts(L"Spotify")&&(!target||next.title.empty()||(job&&job<=3&&!sent))){
             EnumWindows(spotifyCandidate,reinterpret_cast<LPARAM>(&fallback));
             if(fallback&&(!target||lower(next.source).find(L"spotify")!=Str::npos)){
                 wchar_t title[512]{};GetWindowTextW(fallback,title,512);
@@ -394,8 +394,10 @@ void syncTrack(int command=0,double fraction=0){
             }
         }
         post(to,[=]{
-            spotifyWindow=fallback;
             mediaBusy=false;
+            // Never publish results captured before a preference change.
+            if(filter!=opt.mediaFilter||wanted!=opt.player){syncTrack();return;}
+            spotifyWindow=fallback;
             auto invalidate=[to](auto const&,auto const&){PostMessage(to,SONG,0,0);};
             try{
                 if(!sessions&&m){sessions=m;mediaList=sessions.SessionsChanged(invalidate);currentSong=sessions.CurrentSessionChanged(invalidate);}
@@ -411,7 +413,7 @@ void syncTrack(int command=0,double fraction=0){
             reconcile(fresh,track);track=fresh;track.youtube=youtubeCaption(track);refreshDockMusic();mini::updateMeter();refreshPreviewPlayback();
             if(track.title.empty()&&track.playing)track.title=track.artist.empty()?L"Playing":track.artist;
             if(job&&!sent){
-                if(job<=3&&request.source.empty()&&!target&&(wanted==L"Automatic"||wanted==L"Spotify"))sendKey(job==1?VK_MEDIA_PREV_TRACK:job==2?VK_MEDIA_PLAY_PAUSE:VK_MEDIA_NEXT_TRACK,false);
+                if(filter.browsers&&filter.excluded.empty()&&job<=3&&request.source.empty()&&!target&&(wanted==L"Automatic"||wanted==L"Spotify"))sendKey(job==1?VK_MEDIA_PREV_TRACK:job==2?VK_MEDIA_PLAY_PAUSE:VK_MEDIA_NEXT_TRACK,false);
                 else mediaErrorUntil=GetTickCount64()+2200;
             }
             drawBar();drawPanel();

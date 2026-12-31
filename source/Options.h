@@ -43,7 +43,7 @@ void manage();
 void switcher(bool reverse=false);
 void endInline();
 void fileMenu(Str path,bool suggestion=false);
-void resetIndex();void controls(Str key);void enrich(Str key);void openSuggestion(Str);void setup();
+void resetIndex();void controls(Str key);void openSuggestion(Str);void setup();
 void folder(Str path);
 bool routeCustom(Str q);
 bool fuzzy(Str,Str);void registerAction(Str,Str,function<void()>);

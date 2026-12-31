@@ -17,7 +17,9 @@ bool hasIdentity(){
     return get&&get(&n,full)==ERROR_SUCCESS;
 }
 bool openSource(Str id);
+bool leavingToast=false;
 void closeToast(){
+    leavingToast=false;
     bannerQueue.clear();
     if(!toast)return;
     KillTimer(bar,42);ShowWindow(toast,SW_HIDE);currentToast={};
@@ -28,6 +30,7 @@ int toastRangeX(){return max(0,screenW-px(344));}
 int toastRangeY(){return max(0,bottom-toastTop()-px(96));}
 bool toastInput(UINT msg,int x,int y){
     if(msg==WM_LBUTTONDOWN||msg==WM_LBUTTONDBLCLK){
+        if(leavingToast){leavingToast=false;toastSurface.visual->SetOffsetY(0.f);comp->Commit();}
         if(x>292&&y<44){nextToast();return true;}
         KillTimer(bar,42);toastMove={};toastMove.captured=true;
         GetCursorPos(&toastMove.down);ClientToScreen(toast,&toastMove.origin);SetCapture(toast);
@@ -70,35 +73,51 @@ void hideDuplicate(HWND w){
     Str exe=lower(processPath(pid));
     if(exe.ends_with(L"\\shellexperiencehost.exe")||exe.ends_with(L"\\shellhost.exe"))ShowWindowAsync(w,SW_HIDE);
 }
+void paintBanner(Paint& p,const Alert& a){
+    p.component=11;
+    p.light=plusui::isLight(false);p.glass(1,1,342,94,18,.93f);
+    p.box(15,18,40,40,12,white,.11f);
+    if(!paintLogo(p,a.logo,21,24,28))p.glyph(0xEA8F,35,38,20);
+    p.text(a.app,67,10,228,22,design::type::secondary,dim);
+    p.glyph(0xE711,318,22,11,dim);
+    p.text(a.title,67,32,261,24,design::type::label,white,false,true);
+    p.text(a.body,67,56,261,24,design::type::description,dim);
+}
 void banner(const Alert& a,bool demo=false){
     if(test||!toast||(!demo&&(!opt.banners||plusui::quiet()||noticeOpen||fullscreen)))return;
     if(toastMove.captured)return;
     appearance::chime(a.source==L"drift.demo"?studioPrefs::voices[studioPrefs::Reminder]:studioPrefs::selectSound(a.source));currentToast=a;
     toastSurface.draw(344,96,[&](Paint& p){
-        p.light=plusui::isLight(false);p.glass(1,1,342,94,18,.93f);
-        p.box(15,18,40,40,12,white,.11f);
-        if(!paintLogo(p,a.logo,21,24,28))p.glyph(0xEA8F,35,38,20);
-        p.text(compact(a.app,27),67,9,220,23,12,dim);
-        p.glyph(0xE711,318,22,11,dim);
-        p.text(compact(a.title,33),67,32,265,24,14,white,false,true);
-        p.text(compact(a.body,38),67,57,265,24,12,dim);
+        paintBanner(p,a);
     });
     int w=px(344),x=opt.anchor==0?px(10):opt.anchor==1?(screenW-w)/2:screenW-w-px(10);
     if(opt.barEdge==ABE_LEFT&&opt.anchor==0)x+=barHeightPx();
     if(opt.barEdge==ABE_RIGHT&&opt.anchor==2)x-=barHeightPx();
     int y=toastTop();if(opt.anchor==3){x=MulDiv(opt.customX,toastRangeX(),10000);y+=MulDiv(opt.customY,toastRangeY(),10000);}
-    toastSurface.visual->SetOffsetY(tween(-px(90),0,.17f).Get());comp->Commit();
+    leavingToast=false;
+    if(motion::enabled&&design::intensity)toastSurface.visual->SetOffsetY(tween(-px(22),0,.14f).Get());
+    else toastSurface.visual->SetOffsetY(0.f);
+    comp->Commit();
     SetWindowPos(toast,HWND_TOPMOST,x,y,w,px(96),SWP_NOACTIVATE|SWP_SHOWWINDOW);
     if(!demo)hideDuplicate(FindWindowW(L"Windows.UI.Core.CoreWindow",L"New notification"));
     SetTimer(bar,42,a.source==L"drift.demo"?14000:5200,nullptr);
 }
 #include "Inbox.h"
 void nextToast(){
+    leavingToast=false;
     if(toast){KillTimer(bar,42);ShowWindow(toast,SW_HIDE);}currentToast={};
     while(!bannerQueue.empty()){
         auto item=bannerQueue.front();bannerQueue.pop_front();
         if(pendingAlert(item)){banner(item);return;}
     }
+}
+void expireToast(){
+    if(!leavingToast&&motion::enabled&&design::intensity&&toast&&IsWindowVisible(toast)&&!toastMove.captured){
+        leavingToast=true;
+        toastSurface.visual->SetOffsetY(tween(0.f,-px(96),.085f).Get());comp->Commit();
+        if(SetTimer(bar,42,UINT(ceil(motion::scaledDuration(85))),nullptr))return;
+    }
+    nextToast();
 }
 void forceNotice(){
     if(test)return;

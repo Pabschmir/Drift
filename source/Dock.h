@@ -1,6 +1,7 @@
 #include <filesystem>
 #include "DockGroups.h"
 #include "DockUX.h"
+#include "Signature.h"
 vector<HWND> recentWindows;
 struct FrameQuery{DWORD frame,child;};
 BOOL CALLBACK frameChild(HWND child,LPARAM data){
@@ -74,17 +75,24 @@ float slot(int i){
     for(int j=0;j<i;++j)x+=tileSpan(items[j]);
     return x+(items[i].kind==BIN?32:tileSpan(items[i])*.5f);
 }
+bool layoutWriteFailed=false;
+void storeDockValue(PCWSTR key,const Str& value){
+    if(!WritePrivateProfileStringW(L"Layout",key,value.c_str(),settings.c_str())){
+        layoutWriteFailed=true;shellStage("config.layout.write.failed",GetLastError());
+    }
+}
 void saveDockOrder(){
-    WritePrivateProfileStringW(L"Layout",L"DockOrder",ui::encode(shelfOrder.ids).c_str(),settings.c_str());
+    storeDockValue(L"DockOrder",ui::encode(shelfOrder.ids));
 }
 void saveLayout(){
+    layoutWriteFailed=false;
     // Start new portable INIs as UTF-16 so non-ASCII shortcut names round-trip.
     HANDLE file=CreateFileW(settings.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     if(file!=INVALID_HANDLE_VALUE){WORD bom=0xFEFF;DWORD n;WriteFile(file,&bom,2,&n,nullptr);CloseHandle(file);}
     auto put=[](PCWSTR key,Str value){
         wchar_t old[4096]{};
         GetPrivateProfileStringW(L"Layout",key,L"",old,4096,settings.c_str());
-        if(value!=old)WritePrivateProfileStringW(L"Layout",key,value.c_str(),settings.c_str());
+        if(value!=old)storeDockValue(key,value);
     };
     auto save=[&](PCWSTR key,int val){put(key,to_wstring(val));};
     save(L"Zoom",zoom);save(L"CenteredClock",centerClock);save(L"LowDock",lowDock);save(L"Hide",autoDock);save(L"Notify",notifyEnabled);
@@ -134,8 +142,20 @@ void loadLayout(Str fileOverride={}){
         auto data=std::filesystem::path(local)/L"Drift";CoTaskMemFree(local);
         std::filesystem::create_directories(data);settings=(data/L"Drift.ini").wstring();
     }
-    if(fileOverride.empty())health::startup();
-    personal::fresh=!health::safe&&!test&&!PathFileExistsW(settings.c_str());
+    if(fileOverride.empty()){
+        if(!health::safe){
+            HANDLE probe=CreateFileW(settings.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,0,nullptr);
+            if(probe!=INVALID_HANDLE_VALUE){CloseHandle(probe);shellStage("config.open");}
+            else{
+                DWORD error=GetLastError();
+                if(error!=ERROR_FILE_NOT_FOUND){shellStage("config.unreadable",error);throw HRESULT_FROM_WIN32(error);}
+                shellStage("config.new");
+            }
+        }
+        health::startup();
+    }
+    personal::fresh=!health::safe&&!test&&fileOverride.empty()&&signature::fresh(settings);
+    if(personal::fresh)signature::initialize(settings);
     auto opt=[](const wchar_t* key,int val){return GetPrivateProfileInt(L"Layout",key,val,settings.c_str());};
     zoom=clamp((int)opt(L"Zoom",150),100,170);centerClock=opt(L"CenteredClock",0);lowDock=opt(L"LowDock",0);autoDock=opt(L"Hide",1);notifyEnabled=opt(L"Notify",0);
     sideGesture=opt(L"DockSides",1);notifyPaused=opt(L"NotifyPaused",0);askedBefore=opt(L"Asked",0);
@@ -249,35 +269,55 @@ Ptr<IDCompositionAnimation> settle(float start){
 }
 #include "Placement.h"
 void magnify(int idx,bool instant=false){
+    if(idx<0||idx>=int(items.size()))idx=-1;
     if(!instant&&hover==idx)return;
     hover=idx;
     instant=instant||!motion::enabled;
-    vector<float> extra(items.size());float all=0;
-    for(int i=0;i<(int)items.size();i++){
-        float fall=idx<0||items[idx].kind==DIVIDER||items[i].kind==DIVIDER?0.f:max(0.f,1-abs(slot(i)-slot(idx))/112.f);
-        extra[i]=shelfui::wideTile(items[i])?0:32*(opt.iconSize*.01f)*(zoom*.01f-1)*fall*fall*(3-2*fall);
-        all+=extra[i];
+    // UI-thread workspace. Build centres once even for mixed-width dock tiles.
+    struct Metric{float centre,extra;};
+    static vector<Metric> metrics;
+    metrics.resize(items.size());
+    float edgeX=float(appearance::padding),all=0;
+    for(size_t i=0;i<items.size();++i){
+        int span=tileSpan(items[i]);
+        metrics[i].centre=edgeX+(items[i].kind==BIN?32:span*.5f);
+        edgeX+=span;
+    }
+    for(size_t i=0;i<items.size();++i){
+        float fall=idx<0||items[idx].kind==DIVIDER||items[i].kind==DIVIDER?0.f:max(0.f,1-abs(metrics[i].centre-metrics[idx].centre)/112.f);
+        metrics[i].extra=shelfui::wideTile(items[i])?0:32*(opt.iconSize*.01f)*(zoom*.01f-1)*fall*fall*(3-2*fall);
+        all+=metrics[i].extra;
     }
     float shift=-all*.5f;
     auto now=motion::nowMs();
     for(int i=0;i<(int)sprites.size();i++){
         auto& s=sprites[i];float k=(now-s.tick)/motion::scaledDuration(dockTweenMs);
-        s.start=ease(s.start,s.goal,k);s.x0=ease(s.x0,s.x1,k);
-        s.goal=shelfui::wideTile(items[i])?1.f:items[i].kind==DIVIDER?.5f:(32*opt.iconSize*.01f+extra[i])/64;s.x1=(slot(i)+shift+extra[i]*.5f-shelfui::pivot(items[i]))*dpi*dockFactor();
-        s.markStart=ease(s.markStart,s.markEnd,k);
-        s.markEnd=s.x1+(items[i].kind==BIN?6-extra[i]*.5f:shelfui::pivot(items[i])-5)*dpi*dockFactor();
-        if(s.marker.visual){
-            if(instant){s.marker.visual->SetOffsetX(s.markEnd);s.markStart=s.markEnd;}
-            else s.marker.visual->SetOffsetX(tween(s.markStart,s.markEnd).Get());
+        auto [centre,extra]=metrics[i];
+        float goal=shelfui::wideTile(items[i])?1.f:items[i].kind==DIVIDER?.5f:(32*opt.iconSize*.01f+extra)/64;
+        float x=(centre+shift+extra*.5f-shelfui::pivot(items[i]))*dpi*dockFactor();
+        float mark=x+(items[i].kind==BIN?6-extra*.5f:shelfui::pivot(items[i])-5)*dpi*dockFactor();
+        shift+=extra;
+        // A constant channel already at target needs no composition animation.
+        // Rebase moving channels on interruption, including direction reversals.
+        bool scaleChanged=instant||s.goal!=goal||s.start!=s.goal;
+        bool xChanged=instant||s.x1!=x||s.x0!=s.x1;
+        bool markChanged=instant||s.markEnd!=mark||s.markStart!=s.markEnd;
+        s.start=instant?goal:ease(s.start,s.goal,k);s.goal=goal;
+        s.x0=instant?x:ease(s.x0,s.x1,k);s.x1=x;
+        s.markStart=instant?mark:ease(s.markStart,s.markEnd,k);s.markEnd=mark;
+        s.tick=now;
+        if(s.marker.visual&&markChanged){
+            if(instant)s.marker.visual->SetOffsetX(mark);
+            else s.marker.visual->SetOffsetX(tween(s.markStart,mark).Get());
         }
-        s.tick=now;shift+=extra[i];
         if(instant){
-            s.scale->SetScaleX(s.goal);s.scale->SetScaleY(s.goal);s.visual->SetOffsetX(s.x1);
-            s.start=s.goal;s.x0=s.x1;
+            s.scale->SetScaleX(goal);s.scale->SetScaleY(goal);s.visual->SetOffsetX(x);
         }else{
-            auto a=tween(s.start,s.goal);
-            s.scale->SetScaleX(a.Get());s.scale->SetScaleY(a.Get());
-            s.visual->SetOffsetX(tween(s.x0,s.x1).Get());
+            if(scaleChanged){
+                auto a=tween(s.start,goal);
+                s.scale->SetScaleX(a.Get());s.scale->SetScaleY(a.Get());
+            }
+            if(xChanged)s.visual->SetOffsetX(tween(s.x0,x).Get());
         }
     }
     check(comp->Commit());
@@ -294,7 +334,9 @@ int dockIndex(float x){
 void shelfBackground(Paint& p){
     p.area=personal::Dock;
     p.light=plusui::isLight(false);
-    p.glass(1,28,shelfWidth-2,49,14,tint());
+    float scale=dpi*dockFactor();
+    p.glass(dxp(1)/scale,dxp(28)/scale,(dxp(shelfWidth)-2*dxp(1))/scale,
+            (dxp(78)-dxp(1)-dxp(28))/scale,14,tint());
 
 
 }

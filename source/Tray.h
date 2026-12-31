@@ -1,9 +1,21 @@
-struct TrayItem{Str path,name,tip;Str key;Art snapshot;Str liveName;bool eject=false;FILETIME stamp{};Art registryArt;};
+#include "TraySession.h"
+using traySession::Ticket;
+struct TrayItem{
+    Str path,name,tip,key;Art snapshot;Str liveName;bool eject=false;FILETIME stamp{};Art registryArt;
+    traySession::Scope scope{};
+    traySession::Process process{};
+    traySession::Owner callback{};
+    HWND host{};
+    vector<int> runtime;
+    shared_ptr<atomic<bool>> retired;
+    POINT click{};bool anchored=false;
+};
 vector<TrayItem> tray;
 TrayItem ejectItem;
-bool trayBusy=false;
+traySession::Lane trayBusy,trayActionBusy;
 bool sameTrayState(const TrayItem& a,const TrayItem& b){
-    if(a.path!=b.path||a.name!=b.name||a.liveName!=b.liveName||a.tip!=b.tip||a.key!=b.key)return false;
+    if(a.scope!=b.scope||a.process!=b.process||a.callback!=b.callback||a.retired!=b.retired||a.host!=b.host||a.runtime!=b.runtime||
+       a.path!=b.path||a.name!=b.name||a.liveName!=b.liveName||a.tip!=b.tip||a.key!=b.key)return false;
     return a.snapshot==b.snapshot||(a.snapshot&&b.snapshot&&a.snapshot->w==b.snapshot->w&&
         a.snapshot->h==b.snapshot->h&&a.snapshot->data==b.snapshot->data);
 }
@@ -24,6 +36,7 @@ vector<TrayItem> liveTray(const vector<TrayItem>& prior={}){
     vector<TrayItem> found;
     HKEY key=nullptr;
     if(RegOpenKeyExW(HKEY_CURRENT_USER,L"Control Panel\\NotifyIconSettings",0,KEY_READ,&key)!=ERROR_SUCCESS)return found;
+    struct KeyCloser{HKEY key;~KeyCloser(){RegCloseKey(key);}} closer{key};
     map<Str,pair<FILETIME,size_t>> registrations;
     wchar_t entry[128];
     for(DWORD n=0;n<8192;n++){
@@ -54,62 +67,77 @@ vector<TrayItem> liveTray(const vector<TrayItem>& prior={}){
         if(fresh)found.emplace_back();
         found[index]={path,label(path),tip,entry};found[index].stamp=changed;
     }
-    set<Str> live;
+    map<Str,traySession::Process> live;
     HANDLE processes=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
     if(processes!=INVALID_HANDLE_VALUE){
+        struct SnapshotCloser{HANDLE h;~SnapshotCloser(){CloseHandle(h);}} snapshot{processes};
         PROCESSENTRY32W e{sizeof(e)};
         if(Process32FirstW(processes,&e))do{
             for(auto& i:found)if(!_wcsicmp(e.szExeFile,PathFindFileNameW(i.path.c_str()))){
-                live.insert(dockKey(processPath(e.th32ProcessID)));break;
+                auto path=dockKey(processPath(e.th32ProcessID));
+                auto [it,first]=live.try_emplace(path);
+                if(first)it->second=traySession::process(e.th32ProcessID);
+                else it->second={}; // Multiple instances. Bind actions only to the live UIA element.
+                break;
             }
         }while(Process32NextW(processes,&e));
-        CloseHandle(processes);
     }
-    erase_if(found,[&](auto& i){return !live.contains(dockKey(i.path));});
+    erase_if(found,[&](auto& i){
+        auto it=live.find(dockKey(i.path));if(it==live.end())return true;
+        i.process=it->second;return false;
+    });
     Ptr<IWICImagingFactory> factory;
     if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))){
         for(auto& app:found){
-            auto cached=find_if(prior.begin(),prior.end(),[&](auto& old){return old.path==app.path&&old.key==app.key&&CompareFileTime(&old.stamp,&app.stamp)==0;});
+            auto cached=find_if(prior.begin(),prior.end(),[&](auto& old){return old.process==app.process&&old.path==app.path&&old.key==app.key&&CompareFileTime(&old.stamp,&app.stamp)==0;});
             if(cached!=prior.end())app.snapshot=cached->registryArt;
             if(!app.snapshot)app.snapshot=snapshotArt(factory.Get(),key,app.key.c_str());
             if(!app.snapshot)app.snapshot=fileArt(app.path);
             app.registryArt=app.snapshot;
         }
     }
-    RegCloseKey(key);
     sort(found.begin(),found.end(),[](auto& a,auto& b){return a.name<b.name;});return found;
 }
-void mergeLiveTray(vector<TrayItem>& list,TrayItem& eject);
+void mergeLiveTray(vector<TrayItem>& list,TrayItem& eject,bool discover=false,Ticket request={});
 int trayRows();
-void scanTray(bool periodic=false){
-    if(test||trayBusy)return;
-    trayBusy=true;if(!periodic)trayHint.clear();
-    background([to=bar,periodic,prior=periodic?tray:vector<TrayItem>{}]{
-        auto list=liveTray(prior);
-        TrayItem eject;
-        try{mergeLiveTray(list,eject);}catch(...){}
-        post(to,[list=std::move(list),eject,periodic]()mutable{
-            trayBusy=false;trayUpdates::overlay(list);
-            if(periodic&&sameTrayState(ejectItem,eject)&&equal(list.begin(),list.end(),tray.begin(),tray.end(),sameTrayState))return;
-            tray=std::move(list);mergeBatteries();ejectItem=eject;
-            trayScroll=clamp(trayScroll,0,(int)tray.size()-trayRows());
-            drawBar();redrawTrayPanel();
+bool pendingDiscovery=false,pendingRefresh=false;
+void scanTray(bool periodic=false,bool discover=false){
+    if(test||closing)return;
+    if(discover)cancelTrayWork();
+    if(trayBusy.busy()){pendingDiscovery|=discover;pendingRefresh|=!periodic;return;}
+    auto scope=traySession::capture();
+    if(!scope.shell.task){shellTrace(L"Drift: discovery missing shell\n");return;}
+    auto request=make_shared<traySession::Request>(scope);
+    if(!trayBusy.begin(request))return;
+    pendingRefresh=pendingDiscovery=false;
+    if(!periodic)trayHint.clear();
+    try{
+        background([to=bar,periodic,discover,request,prior=tray]{
+            vector<TrayItem> list;TrayItem eject;
+            bool ok=false;
+            try{
+                if(request->valid()){
+                    list=liveTray(prior);
+                    mergeLiveTray(list,eject,discover,request);
+                    ok=request->valid();
+                }
+            }catch(...){}
+            post(to,[list=std::move(list),eject,periodic,request,ok]()mutable{
+                if(trayBusy.job!=request)return;
+                bool publish=trayBusy.finish(request);
+                bool again=exchange(pendingRefresh,false),expand=exchange(pendingDiscovery,false);
+                if(again||expand){scanTray(false,expand);return;}
+                if(!publish||!ok){shellTrace(L"Drift: discovery expired, cancelled or stale\n");return;}
+                trayUpdates::overlay(list);
+                if(periodic&&sameTrayState(ejectItem,eject)&&equal(list.begin(),list.end(),tray.begin(),tray.end(),sameTrayState))return;
+                tray=std::move(list);mergeBatteries();ejectItem=eject;
+                trayScroll=clamp(trayScroll,0,(int)tray.size()-trayRows());
+                drawBar();redrawTrayPanel();
+            });
         });
-    });
+    }catch(...){trayBusy.cancel();}
 }
-
-// Explorer's top-level window has no UIA children when hidden. The XAML
-// bridge retains the actual icon buttons in both the taskbar and overflow.
-bool trayActionBusy=false;
-atomic<unsigned> trayRequest{0};
 int trayCenter=0;
-HWND overflowWindow(bool includeHidden=false){
-    for(auto name:{L"TopLevelWindowForOverflowXamlIsland",L"NotifyIconOverflowWindow"}){
-        HWND w=FindWindowW(name,nullptr);
-        if(w&&(includeHidden||IsWindowVisible(w)))return w;
-    }
-    return nullptr;
-}
 bool matchesTray(const TrayItem& app,const Str& title){
     if(!app.liveName.empty()&&lower(app.liveName)==lower(title))return true;
     return !app.path.starts_with(L"uia:")&&ui::sameTray(app.name,app.tip,title);
@@ -124,17 +152,44 @@ Str uiaText(IUIAutomationElement* e,int prop,bool fold=true){
     text.erase(0,text.find_first_not_of(L" \r\n\t"));
     return fold?lower(text):text;
 }
+vector<int> trayRuntime(IUIAutomationElement* element){
+    SAFEARRAY* raw=nullptr;
+    auto resultCode=element->GetRuntimeId(&raw);
+    if(!raw)return {};
+    struct Free{SAFEARRAY* p;~Free(){SafeArrayDestroy(p);}} cleanup{raw};
+    if(FAILED(resultCode)||SafeArrayGetDim(raw)!=1||SafeArrayGetElemsize(raw)!=sizeof(int)||raw->rgsabound[0].cElements>64)return {};
+    vector<int> result(raw->rgsabound[0].cElements);
+    for(size_t i=0;i<result.size();++i){
+        LONG index=raw->rgsabound[0].lLbound+LONG(i);
+        if(FAILED(SafeArrayGetElement(raw,&index,&result[i])))return {};
+    }
+    return result;
+}
 struct TrayButton{
     Ptr<IUIAutomationElement> element;
     Str name,help;
-    bool matches(const TrayItem& item)const{
-        return matchesTray(item,name)||(!help.empty()&&matchesTray(item,help));
-    }
+    HWND host{};
+    vector<int> runtime;
 };
+// Resolve artwork independently from the exact UI Automation target.
+TrayItem* trayArtwork(vector<TrayItem>& list,const TrayButton& button){
+    int best=0;TrayItem* choice=nullptr;
+    for(auto& entry:list){
+        if(entry.path.starts_with(L"uia:")||!entry.liveName.empty())continue;
+        int rank=(!_wcsicmp(entry.name.c_str(),button.name.c_str())||
+                  (!entry.tip.empty()&&!_wcsicmp(entry.tip.c_str(),button.name.c_str())))?3:
+                 matchesTray(entry,button.name)?2:
+                 !button.help.empty()&&matchesTray(entry,button.help)?1:0;
+        if(rank>best){best=rank;choice=&entry;}
+        else if(rank==best)choice=nullptr;
+    }
+    return choice;
+}
 struct TrayControls{
+    Ticket request;
     Ptr<IUIAutomation> uia;
     Ptr<IUIAutomationCondition> icons;
-    TrayControls(){
+    explicit TrayControls(Ticket t):request(std::move(t)){
         if(FAILED(CoCreateInstance(__uuidof(CUIAutomation),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&uia))))return;
         auto by=[&](PROPERTYID prop,const wchar_t* value){
             Ptr<IUIAutomationCondition> condition;
@@ -147,15 +202,16 @@ struct TrayControls{
     }
     vector<TrayButton> read(HWND host,bool chevronOnly=false){
         vector<TrayButton> result;
-        if(!host||!icons)return result;
+        auto& shell=request->scope.shell;
+        if(!host||!icons||!request->valid()||appbars::owner(host)!=shell.pid)return result;
         auto bridge=FindWindowExW(host,nullptr,L"Windows.UI.Composition.DesktopWindowContentBridge",nullptr);
         auto legacy=FindWindowExW(host,nullptr,L"TrayNotifyWnd",nullptr);
         for(HWND target:{bridge,host,legacy}){
-            if(!target)continue;
+            if(!target||appbars::owner(target)!=shell.pid||!request->active())continue;
             Ptr<IUIAutomationElement> root;
             if(FAILED(uia->ElementFromHandle(target,&root))||!root)continue;
             Ptr<IUIAutomationCondition> filter=icons;
-            if(chevronOnly||target==legacy||(!bridge&&host==overflowWindow(true))){
+            if(chevronOnly||target==legacy||(!bridge&&host==traySession::overflow(shell,true))){
                 VARIANT v{};v.vt=VT_I4;v.lVal=UIA_ButtonControlTypeId;
                 Ptr<IUIAutomationCondition> buttons;
                 if(FAILED(uia->CreatePropertyCondition(UIA_ControlTypePropertyId,v,&buttons)))continue;
@@ -164,15 +220,19 @@ struct TrayControls{
             Ptr<IUIAutomationElementArray> children;
             if(FAILED(root->FindAll(TreeScope_Descendants,filter.Get(),&children))||!children)continue;
             int n=0;children->get_Length(&n);
-            for(int i=0;i<min(n,128);++i){
+            for(int i=0;i<min(n,128)&&request->active();++i){
                 Ptr<IUIAutomationElement> el;
                 if(FAILED(children->GetElement(i,&el))||!el)continue;
                 Str name=uiaText(el.Get(),0,false);
                 if(name.empty()||name.size()>512)continue;
                 auto key=lower(name);
                 bool arrow=key.starts_with(L"show hidden icons")||key==L"hidden icons";
+                BOOL enabled=FALSE;
+                if(FAILED(el->get_CurrentIsEnabled(&enabled))||!enabled)continue;
                 if(arrow!=chevronOnly||key==L"explorer"||key==L"windows explorer")continue;
-                result.push_back({el,name,uiaText(el.Get(),3)});
+                int pid=0;
+                if(FAILED(el->get_CurrentProcessId(&pid))||DWORD(pid)!=shell.pid)continue;
+                result.push_back({el,name,uiaText(el.Get(),3),host,trayRuntime(el.Get())});
             }
             if(!result.empty())break;
         }
@@ -196,108 +256,186 @@ Art warpArtwork(const TrayItem& app,const Str& status){
         L"\\data\\flutter_assets\\assets\\tray_icons\\icons\\"+state+L".ico";
     HICON icon=(HICON)LoadImageW(nullptr,path.c_str(),IMAGE_ICON,32,32,LR_LOADFROMFILE);
     if(!icon)return {};
+    struct IconCloser{HICON icon;~IconCloser(){DestroyIcon(icon);}} closer{icon};
     Ptr<IWICImagingFactory> factory;Ptr<IWICBitmap> bitmap;Art art;
     if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))&&
        SUCCEEDED(factory->CreateBitmapFromHICON(icon,&bitmap)))art=fromWic(bitmap.Get());
-    DestroyIcon(icon);return art;
+    return art;
 }
-void mergeLiveTray(vector<TrayItem>& list,TrayItem& eject){
-    TrayControls controls;
-    HWND task=explorerTaskbar();
-    auto main=controls.read(task),more=controls.read(overflowWindow(true));
+// Explorer builds the overflow accessibility tree lazily. Only an explicit
+// expansion may initialize it. Never toggle an existing panel or poll on idle.
+bool sameButton(const TrayButton& button,const Ticket& request){
+    if(!request->active()||button.runtime.empty())return false;
+    auto& id=request->scope.shell;
+    BOOL enabled=FALSE;
+    int pid=0;
+    auto e=button.element.Get();
+    return SUCCEEDED(e->get_CurrentIsEnabled(&enabled))&&enabled&&
+        SUCCEEDED(e->get_CurrentProcessId(&pid))&&DWORD(pid)==id.pid&&
+        trayRuntime(e)==button.runtime&&uiaText(e,0,false)==button.name&&
+        (button.host==id.task||button.host==traySession::overflow(id,true))&&request->valid();
+}
+void discoverOverflow(TrayControls& controls){
+    auto& request=controls.request;
+    auto& id=request->scope.shell;
+    if(traySession::overflow(id,true))return;
+    auto arrows=controls.read(id.task,true);
+    if(arrows.size()!=1)return;
+    Ptr<IUIAutomationInvokePattern> toggle;
+    auto& arrow=arrows.front();
+    if(FAILED(arrow.element->GetCurrentPatternAs(UIA_InvokePatternId,IID_PPV_ARGS(&toggle)))||
+       !toggle||!sameButton(arrow,request)||traySession::overflow(id,true)||toggle->Invoke()!=S_OK)return;
+    for(int i=0;i<30&&request->active();++i){
+        Sleep(15);
+        if(auto host=traySession::overflow(id)){
+            if(sameButton(arrow,request)&&traySession::overflow(id)==host)toggle->Invoke();
+            break;
+        }
+    }
+}
+void mergeLiveTray(vector<TrayItem>& list,TrayItem& eject,bool discover,Ticket request){
+    if(!request)request=make_shared<traySession::Request>(traySession::Scope{appbars::probe(),0});
+    TrayControls controls(request);
+    auto& scope=request->scope;
+    auto task=scope.shell.task;
+    if(!controls.icons){
+        shellTrace(L"Drift: tray automation unavailable\n");request->cancelled=true;return;
+    }
+    if(discover)discoverOverflow(controls);
+    auto main=controls.read(task),more=controls.read(traySession::overflow(scope.shell,true));
     for(const auto* group:{&main,&more})for(const auto& button:*group){
+        if(!request->active())break;
+        TrayItem* item=nullptr;
         if(ui::ejectButton(button.name)){
-            DWORD pid=0;GetWindowThreadProcessId(task,&pid);
-            eject={processPath(pid),L"Eject devices",button.help,L"",{},button.name,true};
-            if(eject.path.empty())eject={};
-            continue;
+            eject={processPath(scope.shell.pid),L"Eject devices",button.help,L"",{},button.name,true};
+            if(eject.path.empty()){eject={};continue;}
+            item=&eject;
+        }else{
+            item=trayArtwork(list,button);
+            if(!item){
+                list.push_back({L"uia:"+lower(button.name),compact(button.name,38),button.help});
+                item=&list.back();
+            }
+            if(auto live=warpArtwork(*item,button.name+L" "+button.help))item->snapshot=live;
         }
-        auto it=find_if(list.begin(),list.end(),[&](auto& entry){return button.matches(entry);});
-        if(it!=list.end()){
-            it->liveName=button.name;
-            if(auto live=warpArtwork(*it,button.name+L" "+button.help))it->snapshot=live;
-        }
-        else list.push_back({L"uia:"+lower(button.name),compact(button.name,38),button.help,L"",{},button.name});
+        item->liveName=button.name;item->host=button.host;item->runtime=button.runtime;item->scope=scope;
     }
-    // A running process can have old registrations without an active tray icon.
-    // Filter those only when both sets of buttons are available.
-    if(!main.empty()&&!more.empty()){
-        erase_if(list,[task](const auto& item){return item.liveName.empty()&&!batteryWidget(task,item);});
-    }
+    erase_if(list,[&](auto& item){
+        if(!item.liveName.empty())return false;
+        auto w=batteryWidget(task,item);
+        if(!w)return true;
+        item.scope=scope;item.callback=traySession::ownerOf(w);return false;
+    });
 }
-bool invokeTrayButton(IUIAutomationElement* e,bool right,bool primaryDefault=false){
-    if(primaryDefault&&!right){
-        Ptr<IUIAutomationLegacyIAccessiblePattern> action;
-        if(SUCCEEDED(e->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,IID_PPV_ARGS(&action)))&&action)
-            return action->DoDefaultAction()==S_OK;
-    }
+bool targetLive(const TrayItem& item){
+    if(item.retired&&*item.retired)return false;
+    if(item.callback.window&&!item.callback.valid())return false;
+    return !item.process.pid||traySession::process(item.process.pid)==item.process;
+}
+bool invokeTrayButton(const TrayButton& button,const Ticket& request,const TrayItem* item,bool right,bool primaryDefault){
+    auto e=button.element.Get();
+    auto valid=[&]{
+        if(!sameButton(button,request)||(item&&!targetLive(*item))||!request->active())return false;
+        request->invoked->store(GetTickCount());
+        return true;
+    };
     if(right){
         Ptr<IUIAutomationElement3> context;
-        return SUCCEEDED(e->QueryInterface(IID_PPV_ARGS(&context)))&&context->ShowContextMenu()==S_OK;
+        return SUCCEEDED(e->QueryInterface(IID_PPV_ARGS(&context)))&&context&&valid()&&context->ShowContextMenu()==S_OK;
     }
+    Ptr<IUIAutomationLegacyIAccessiblePattern> legacy;
+    if(primaryDefault&&SUCCEEDED(e->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,IID_PPV_ARGS(&legacy)))&&legacy)
+        return valid()&&legacy->DoDefaultAction()==S_OK;
     Ptr<IUIAutomationInvokePattern> click;
     if(SUCCEEDED(e->GetCurrentPatternAs(UIA_InvokePatternId,IID_PPV_ARGS(&click)))&&click)
-        return click->Invoke()==S_OK;
-    Ptr<IUIAutomationLegacyIAccessiblePattern> legacy;
-    return SUCCEEDED(e->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,IID_PPV_ARGS(&legacy)))&&legacy&&legacy->DoDefaultAction()==S_OK;
+        return valid()&&click->Invoke()==S_OK;
+    return !primaryDefault&&SUCCEEDED(e->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,IID_PPV_ARGS(&legacy)))&&
+        legacy&&valid()&&legacy->DoDefaultAction()==S_OK;
 }
-// An app gesture must never focus Explorer, expand the chevron or send keys.
-// Reacquire the element on the worker's COM apartment for each gesture.
-bool invokeIcon(const TrayItem& app,bool right,unsigned request,bool primaryDefault){
-    TrayControls controls;
-    // Prefer the current exact label to a fuzzy match on the wrong icon.
-    for(int attempt=0;attempt<2&&request==trayRequest;++attempt){
-        Ptr<IUIAutomationElement> best;int score=0;bool ambiguous=false;
-        for(HWND host:{explorerTaskbar(),overflowWindow(true)}){
-            for(auto& button:controls.read(host)){
-                if(request!=trayRequest)return false;
-                bool eject=ui::ejectButton(button.name);
-                if(app.eject!=eject)continue;
-                int rank=eject?4:!app.liveName.empty()&&lower(app.liveName)==lower(button.name)?3:
-                    !app.tip.empty()&&lower(app.tip)==lower(button.name)?2:button.matches(app)?1:0;
-                if(rank>score){best=button.element;score=rank;ambiguous=false;}
-                else if(rank&&rank==score)ambiguous=true;
-            }
+// Registry and fuzzy labels may decorate a button. Only an exact live element
+// in the original host can receive its action, including after a retry.
+bool invokeIcon(const TrayItem& app,bool right,const Ticket& request,bool primaryDefault){
+    if(!targetLive(app)||!request->valid()||app.scope!=request->scope){
+        shellTrace(L"Drift: retired icon, owner or shell changed\n");return false;
+    }
+    auto& shell=app.scope.shell;
+    if(app.runtime.empty()&&app.callback.window&&app.callback.window==batteryWidget(shell.task,app)){
+        HWND widget=app.callback.window;
+        RECT r{};
+        if(!GetClientRect(widget,&r)||!app.callback.valid()||!request->valid())return false;
+        LPARAM pt=MAKELPARAM(r.right/2,r.bottom/2);
+        request->invoked->store(GetTickCount());
+        return PostMessageW(widget,right?WM_RBUTTONDOWN:WM_LBUTTONDOWN,right?MK_RBUTTON:MK_LBUTTON,pt)&&
+            app.callback.valid()&&PostMessageW(widget,right?WM_RBUTTONUP:WM_LBUTTONUP,0,pt);
+    }
+    if(app.runtime.empty()||app.liveName.empty()){
+        shellTrace(L"Drift: no live tray automation identity\n");return false;
+    }
+    TrayControls controls(request);
+    for(int attempt=0;attempt<2&&request->active();++attempt){
+        if(app.host!=shell.task&&app.host!=traySession::overflow(shell,true))return false;
+        auto buttons=controls.read(app.host);
+        const TrayButton* match=nullptr;
+        for(auto& button:buttons){
+            if(button.name!=app.liveName||button.runtime!=app.runtime||app.eject!=ui::ejectButton(button.name))continue;
+            if(match)return false;
+            match=&button;
         }
-        if(best&&!ambiguous&&request==trayRequest){
-            BOOL available=FALSE;
-            if(SUCCEEDED(best->get_CurrentIsEnabled(&available))&&available)
-                return invokeTrayButton(best.Get(),right,primaryDefault);
-        }
+        if(match)return invokeTrayButton(*match,request,&app,right,primaryDefault);
         if(!attempt)Sleep(35);
     }
     return false;
 }
-// Only the explicit Windows tray shortcut is allowed to expand Explorer's list.
-bool openWindowsTray(unsigned request){
-    if(overflowWindow())return true;
-    TrayControls controls;
-    auto arrows=controls.read(explorerTaskbar(),true);
-    if(arrows.empty()||request!=trayRequest||!invokeTrayButton(arrows.front().element.Get(),false))return false;
-    for(int i=0;i<15&&request==trayRequest;++i){
-        if(overflowWindow())return true;
+HWND openWindowsTray(const Ticket& request){
+    auto& id=request->scope.shell;
+    if(!request->valid())return nullptr;
+    if(traySession::overflow(id))return nullptr; // Leave an already-open native window alone.
+    TrayControls controls(request);
+    auto arrows=controls.read(id.task,true);
+    if(arrows.size()!=1||traySession::overflow(id)||!invokeTrayButton(arrows.front(),request,nullptr,false,false))return nullptr;
+    for(int i=0;i<15&&request->active();++i){
+        if(auto host=traySession::overflow(id))return host;
         Sleep(25);
     }
-    return false;
+    return nullptr;
 }
-void trayUnavailable(const TrayItem& item,bool right);
-
-HWND adjustedTray=nullptr;
-RECT nativeBounds{};
+// Capture the originating message before deferral or UIA delivery. GetMessagePos
+// is already in desktop pixels in this per-monitor-aware thread.
+void captureTrayPoint(TrayItem& item){
+    if(item.anchored)return;
+    auto value=GetMessagePos();
+    item.click={GET_X_LPARAM(value),GET_Y_LPARAM(value)};
+    item.anchored=true;
+}
+POINT trayMenuOrigin(POINT,RECT,LONG,LONG,LONG);
+traySession::Placement adjustedTray;
 void restoreOverflow(){
-    if(adjustedTray&&IsWindow(adjustedTray))SetWindowPos(adjustedTray,nullptr,nativeBounds.left,nativeBounds.top,0,0,
+    auto old=exchange(adjustedTray,{});
+    KillTimer(bar,46);
+    if(old.matches())SetWindowPos(old.window,nullptr,old.original.left,old.original.top,0,0,
         SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_ASYNCWINDOWPOS);
-    adjustedTray=nullptr;KillTimer(bar,46);
 }
-void showOverflowHere(){
-    HWND host=overflowWindow();
-    if(!host||adjustedTray||!GetWindowRect(host,&nativeBounds))return;
-    adjustedTray=host;
-    int width=nativeBounds.right-nativeBounds.left;
-    RECT r{};GetWindowRect(bar,&r);
-    auto at=byBar(bx(trayCenter),width,nativeBounds.bottom-nativeBounds.top);
-    SetWindowPos(host,nullptr,at.x,at.y,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
-    SetTimer(bar,46,180,nullptr);
+void showOverflowHere(HWND host,traySession::Scope scope,POINT point){
+    if(!host||adjustedTray.window||!scope.current()||traySession::overflow(scope.shell)!=host)return;
+    traySession::Placement entry{scope,host};
+    DWORD pid=0;
+    entry.thread=GetWindowThreadProcessId(host,&pid);
+    entry.dpi=GetDpiForWindow(host);entry.monitor=MonitorFromWindow(host,MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{sizeof(info)};
+    if(!entry.thread||pid!=scope.shell.pid||!entry.dpi||!GetMonitorInfoW(entry.monitor,&info)||
+       !GetWindowRect(host,&entry.original)||IsRectEmpty(&entry.original))return;
+    entry.work=info.rcWork;entry.originalRole=traySession::role(host);
+    entry.until=GetTickCount64()+30000;
+    auto& r=entry.original;
+    MONITORINFO target{sizeof(target)};
+    if(!GetMonitorInfoW(MonitorFromPoint(point,MONITOR_DEFAULTTONULL),&target))return;
+    auto at=trayMenuOrigin(point,target.rcWork,r.right-r.left,r.bottom-r.top,4);
+    entry.expected=r;
+    if(!entry.matches()||!SetTimer(bar,46,180,nullptr))return;
+    OffsetRect(&entry.expected,at.x-r.left,at.y-r.top);
+    if(SetWindowPos(host,nullptr,at.x,at.y,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS))
+        adjustedTray=entry;
+    else KillTimer(bar,46);
 }
 // Track one newly opened menu for the selected app. The WinEvent callback
 // and this state run on Drift's UI thread. Never touch unrelated windows,
@@ -310,91 +448,151 @@ POINT trayMenuOrigin(POINT anchor,RECT work,LONG width,LONG height,LONG pad){
     return {fit(anchor.x,work.left,work.right,width,pad),fit(anchor.y,work.top,work.bottom,height,pad)};
 }
 struct TrayPopup{
-    Str key;
+    traySession::Owner owner;
+    traySession::Scope scope;
+    shared_ptr<atomic<DWORD>> invoked;
     POINT anchor{};
     RECT work{};
     ULONGLONG until=0;
-    bool context=false;
+    shared_ptr<atomic<bool>> retired;
 } trayPopup;
 int trayIconCenter(const TrayItem& item);
-void expectTrayPopup(const TrayItem& item,bool right){
+void expectTrayPopup(const TrayItem& item,const Ticket& request){
     trayPopup={};
-    if(item.path.empty()||item.path.starts_with(L"uia:"))return;
-    RECT strip{};
-    MONITORINFO mi{sizeof(mi)};
-    if(!GetWindowRect(bar,&strip)||!GetMonitorInfoW(MonitorFromWindow(bar,MONITOR_DEFAULTTONEAREST),&mi))return;
-    auto work=mi.rcWork;
-    POINT at=byBar(bx(trayIconCenter(item)),0,0);
-    if(item.eject){
-        GetCursorPos(&at);at.y+=px(9);
-        if(GetMonitorInfoW(MonitorFromPoint(at,MONITOR_DEFAULTTONEAREST),&mi))work=mi.rcWork;
+    if(!item.callback.window||!item.callback.valid()||(item.retired&&*item.retired)){
+        shellTrace(L"Drift: no verified menu owner, leaving native placement\n");return;
     }
-    trayPopup={dockKey(item.path),at,work,GetTickCount64()+1200,right};
+    MONITORINFO mi{sizeof(mi)};
+    auto at=item.anchored?item.click:byBar(bx(trayIconCenter(item)),0,0);
+    if(!GetMonitorInfoW(MonitorFromPoint(at,MONITOR_DEFAULTTONULL),&mi))return;
+    trayPopup={item.callback,item.scope,request->invoked,at,mi.rcWork,GetTickCount64()+1200,item.retired};
 }
-void positionTrayPopup(HWND w){
-    if(trayPopup.key.empty()||GetTickCount64()>trayPopup.until||GetAncestor(w,GA_ROOT)!=w)return;
-    wchar_t name[128]{};GetClassNameW(w,name,size(name));
-    bool menu=!wcscmp(name,L"#32768");
-    bool custom=trayPopup.context&&(!wcscmp(name,L"SDL_app")||
-        (GetWindowLongPtrW(w,GWL_STYLE)&WS_POPUP))&&wcscmp(name,L"tooltips_class32");
-    if(!menu&&!custom)return;
-    DWORD pid=0;GetWindowThreadProcessId(w,&pid);
-    if(!pid||dockKey(processPath(pid))!=trayPopup.key)return;
+void positionTrayPopup(HWND w,DWORD eventTime){
+    if(!trayPopup.invoked||GetTickCount64()>trayPopup.until)return;
+    auto start=trayPopup.invoked->load();
+    auto& owner=trayPopup.owner;
+    if(trayPopup.retired&&*trayPopup.retired)return;
+    if(!start||DWORD(eventTime-start)>1200||GetWindow(w,GW_OWNER)!=owner.window||GetAncestor(w,GA_ROOT)!=w)return;
+    wchar_t name[64]{};
+    if(!GetClassNameW(w,name,size(name))||wcscmp(name,L"#32768")||
+       !trayPopup.scope.current()||!owner.valid()||traySession::ownerOf(w).app!=owner.app)return;
     RECT bounds{};
-    if(!GetWindowRect(w,&bounds)||IsRectEmpty(&bounds)||IsZoomed(w)||IsIconic(w))return;
+    if(!GetWindowRect(w,&bounds)||IsRectEmpty(&bounds)||!IsWindowVisible(w))return;
     LONG width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
-    if(!menu&&(width>px(600)||height>px(900)||width<px(30)||height<px(10)))return;
-    if(opt.barEdge==ABE_BOTTOM)trayPopup.anchor.y-=height;
-    if(opt.barEdge==ABE_RIGHT)trayPopup.anchor.x-=width;
-    auto at=trayMenuOrigin(trayPopup.anchor,trayPopup.work,width,height,px(4));
+    MONITORINFO target{sizeof(target)};
+    if(!GetMonitorInfoW(MonitorFromPoint(trayPopup.anchor,MONITOR_DEFAULTTONULL),&target)||
+       !EqualRect(&trayPopup.work,&target.rcWork))return;
+    auto at=trayMenuOrigin(trayPopup.anchor,trayPopup.work,width,height,4);
     trayPopup={};
     if(bounds.left!=at.x||bounds.top!=at.y)
         SetWindowPos(w,nullptr,at.x,at.y,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_ASYNCWINDOWPOS);
 }
-struct TrayGesture{TrayItem item;bool right=false,primaryDefault=false;};
+struct TrayGesture{
+    TrayItem item;
+    bool right=false,primaryDefault=false;
+    Ticket request;
+};
 TrayGesture queuedTray;
-void activateTray(TrayItem item,bool right=false,bool primaryDefault=false){
-    if(!test&&trayActionBusy&&!item.path.empty()){queuedTray={item,right,primaryDefault};return;}
-    if(test||trayActionBusy)return;
-    bool nativeList=item.path.empty();
-    if(!nativeList&&!item.eject&&!primaryDefault&&opt.trayClickMenu)right=true;
-    expectTrayPopup(item,right);
-    if(HWND widget=batteryWidget(explorerTaskbar(),item)){
-        RECT r{};GetClientRect(widget,&r);
-        LPARAM pt=MAKELPARAM(r.right/2,r.bottom/2);
-        if(PostMessageW(widget,right?WM_RBUTTONDOWN:WM_LBUTTONDOWN,right?MK_RBUTTON:MK_LBUTTON,pt)&&
-           PostMessageW(widget,right?WM_RBUTTONUP:WM_LBUTTONUP,0,pt))return;
-    }
-    trayActionBusy=true;
-    auto request=++trayRequest;
-    SetTimer(bar,37,3500,nullptr);
-    background([to=bar,item,right,request,nativeList,primaryDefault]{
-        bool ok=false;
-        try{ok=nativeList?openWindowsTray(request):invokeIcon(item,right,request,primaryDefault);}catch(...){}
-        post(to,[item,ok,right,request,nativeList]{
-            if(request!=trayRequest)return;
-            KillTimer(bar,37);trayActionBusy=false;
-            if(!queuedTray.item.path.empty()){
-                auto next=exchange(queuedTray,TrayGesture{});
-                activateTray(next.item,next.right,next.primaryDefault);return;
-            }
-            if(!ok){trayPopup={};trayUnavailable(item,right);}
-            else if(nativeList)showOverflowHere();
-        });
-    });
-}
-
 TrayItem pendingTray;
+uint64_t clickDue=0;
 constexpr UINT trayClickDelay=217;
+void clearTrayClick(){
+    KillTimer(bar,trayClickDelay);pendingTray={};clickDue=0;
+}
+void cancelTrayDiscovery(){
+    trayBusy.cancel();pendingDiscovery=pendingRefresh=false;
+}
+void cancelTrayWork(){
+    clearTrayClick();cancelTrayDiscovery();
+    trayActionBusy.cancel();trayPopup={};queuedTray={};
+    KillTimer(bar,37);restoreOverflow();
+}
+void trayShellChanged(){
+    auto scope=traySession::capture();
+    if(trayBusy.job&&trayBusy.job->scope!=scope)cancelTrayDiscovery();
+    if(trayActionBusy.job&&trayActionBusy.job->scope!=scope){
+        trayActionBusy.cancel();KillTimer(bar,37);
+    }
+    if(queuedTray.request&&queuedTray.request->scope!=scope)queuedTray={};
+    if(adjustedTray.window&&adjustedTray.scope!=scope)restoreOverflow();
+    if(trayPopup.invoked&&trayPopup.scope!=scope)trayPopup={};
+    if(!pendingTray.path.empty()&&pendingTray.scope!=scope)clearTrayClick();
+    if(trayUpdates::receiver&&trayUpdates::bound!=scope)trayUpdates::stop();
+    if(!tray.empty()&&tray.front().scope!=scope){tray.clear();trayScroll=0;}
+    if(ejectItem.scope!=scope)ejectItem={};
+    trayUpdates::start();
+}
+void runTrayGesture(TrayGesture action){
+    auto request=action.request;
+    if(!request||!request->scope.current()||!trayActionBusy.begin(request))return;
+    auto remaining=request->deadline-GetTickCount64();
+    if(remaining>3500||!SetTimer(bar,37,UINT(remaining),nullptr)){trayActionBusy.cancel();return;}
+    expectTrayPopup(action.item,request);
+    try{
+        background([to=bar,action=std::move(action),request]{
+            bool nativeList=action.item.path.empty(),ok=false;
+            HWND host=nullptr;
+            try{
+                if(nativeList){host=openWindowsTray(request);ok=host!=nullptr;}
+                else ok=invokeIcon(action.item,action.right,request,action.primaryDefault);
+            }catch(...){}
+            post(to,[ok,request,nativeList,host,point=action.item.click]{
+                if(trayActionBusy.job!=request)return;
+                bool apply=trayActionBusy.finish(request);
+                KillTimer(bar,37);
+                if(queuedTray.request){
+                    runTrayGesture(exchange(queuedTray,{}));return;
+                }
+                if(!apply||!ok){
+                    trayPopup={};
+                    shellTrace(apply?L"Drift: tray target changed or action unsupported\n":L"Drift: stale tray action\n");
+                    if(apply&&!nativeList)scanTray(true);
+                }else if(nativeList)showOverflowHere(host,request->scope,point);
+            });
+        });
+    }catch(...){KillTimer(bar,37);trayActionBusy.cancel();trayPopup={};}
+}
+void expireTrayGesture(){
+    auto request=trayActionBusy.job;
+    if(!request||GetTickCount64()<request->deadline)return; // queued tick from an earlier action
+    KillTimer(bar,37);trayActionBusy.cancel();trayPopup={};
+    if(queuedTray.request&&!queuedTray.request->active())queuedTray={};
+}
+void activateTray(TrayItem item,bool right=false,bool primaryDefault=false){
+    if(test||closing)return;
+    auto scope=traySession::capture();
+    bool nativeList=item.path.empty();
+    if(!scope.shell.task||(!nativeList&&scope!=item.scope)){
+        shellTrace(L"Drift: stale tray request\n");return;
+    }
+    captureTrayPoint(item);
+    clearTrayClick();cancelTrayDiscovery();
+    if(!nativeList&&!item.eject&&!primaryDefault&&opt.trayClickMenu)right=true;
+    trayPopup={};trayActionBusy.cancel();
+    TrayGesture action{std::move(item),right,primaryDefault,make_shared<traySession::Request>(scope)};
+    if(trayActionBusy.busy()){queuedTray=std::move(action);return;}
+    queuedTray={};runTrayGesture(std::move(action));
+}
 void dispatchSingleTray(){
-    KillTimer(bar,trayClickDelay);
-    if(!pendingTray.path.empty())activateTray(exchange(pendingTray,TrayItem{}));
+    auto now=GetTickCount64();
+    if(now<clickDue)return;
+    if(now-clickDue>3500){clearTrayClick();return;}
+    auto item=std::move(pendingTray);clearTrayClick();
+    if(!item.path.empty()&&item.scope.current())activateTray(std::move(item));
 }
 void queueTrayClick(TrayItem item){
-    dispatchSingleTray();pendingTray=std::move(item);
-    if(!SetTimer(bar,trayClickDelay,GetDoubleClickTime(),nullptr))dispatchSingleTray();
+    clearTrayClick();
+    if(!item.scope.current())return;
+    cancelTrayDiscovery();trayActionBusy.cancel();queuedTray={};trayPopup={};
+    captureTrayPoint(item);pendingTray=std::move(item);
+    auto delay=GetDoubleClickTime();clickDue=GetTickCount64()+delay;
+    if(!SetTimer(bar,trayClickDelay,delay,nullptr)){clickDue=GetTickCount64();dispatchSingleTray();}
 }
 void doubleTray(TrayItem item){
-    if(!pendingTray.path.empty()&&pendingTray.path!=item.path)dispatchSingleTray();
-    KillTimer(bar,trayClickDelay);pendingTray={};activateTray(item,false,true);
+    bool same=!pendingTray.path.empty()&&pendingTray.scope==item.scope&&pendingTray.path==item.path&&
+        pendingTray.host==item.host&&pendingTray.runtime==item.runtime&&pendingTray.callback==item.callback&&
+        pendingTray.process==item.process&&pendingTray.retired==item.retired;
+    bool changed=!pendingTray.path.empty()&&!same;
+    clearTrayClick();
+    if(!changed)activateTray(std::move(item),false,true);
 }

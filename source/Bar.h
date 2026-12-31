@@ -7,7 +7,7 @@ Button hover=EMPTY;
 vector<ButtonArea> hits;
 vector<TrayItem> icons;
 vector<ui::Layout::Box> boxes;
-bool side(){return opt.secondEdge%2==0;}
+bool side(){return ::displays::edge(true)%2==0;}
 }
 int draggingWidget=-1,dropSide=0,dropAt=0;
 bool draggingPin=false;
@@ -77,7 +77,7 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
     auto& buttons=second?companion::hits : ::buttons;
     auto& slots=second?companion::icons : ::slots;
     auto& widgetBoxes=second?companion::boxes : ::widgetBoxes;
-    auto layout=second?opt.secondWidgets:opt.widgets;
+    auto layout=displays::layout(second);
     if(plusui::peek)for(int id:{int(ui::Wireless),int(ui::Monitor),int(ui::WifiButton),int(ui::BluetoothButton),int(ui::Volume),int(ui::Bell),int(ui::Controls),int(ui::Clock)})if(!layout.zone[id])layout.zone[id]=3;
     auto& trayCenter=second?companion::center : ::trayCenter;
     auto& trayTotal=second?companion::total : ::trayTotal;
@@ -86,7 +86,7 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
     int barWidth=second?companion::width : ::barWidth;
     Button hot=second?companion::hover : ::hot;
     bool trayExpanded=::trayExpanded&&!(glide::preview(second)&&draggingPin);
-    bool seconds=second?opt.secondSeconds:opt.seconds;
+    bool seconds=displays::seconds(second);
     p.glass(0,0,30,barWidth,0,tint());
     auto add=[&](Button id,int y,int h,wchar_t icon=0){
         buttons.push_back({id,float(y),float(h)});
@@ -105,6 +105,7 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
             bool net=b.id==ui::WifiButton;add(net?NETWORKBUTTON:RADIOBUTTON,y,h);
             p.glyph(net?0xE701:0xE702,15,y+h/2,15,(net?wifi:bluetooth)==0?0x909797:white);continue;
         }
+        if(b.id==ui::Shelf){add(SHELFBUTTON,y,h);p.glyph(0xE8B7,15,y+h/2,16);continue;}
         if(b.id>=ui::ToolCpu){
             int id=b.id-ui::ToolCpu;add(Button(UTILITY0+id),y,h);
             utility::barIcon(p,tiles::Cpu+id,15,y+h/2,0);continue;
@@ -122,7 +123,10 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
             auto put=[&](const TrayItem& t,bool pin){
                 int pos=glide::slot(second,t.path,pin?exchange(pinY,pinY+29):y+29+29*int(slots.size()));add(Button(int(PIN0)+int(slots.size())),pos,29);
                 slots.push_back(t);
-                if(!paintLogo(p,t.snapshot,7,pos+6,16))p.text(t.name.substr(0,1),0,pos,30,29,13,white,true);
+                if(!paintLogo(p,t.snapshot,7,pos+6,16)){
+                    if(t.path.starts_with(L"uia:"))p.text(t.name.substr(0,1),0,pos,30,29,13,white,true);
+                    else icon(p,t.path,7,pos+6,16);
+                }
                 if(badgeCount(t.path,t.name))paintBadge(p,22,pos+7,9);
             };
             if(trayExpanded||glide::sizing[second])for(int j=0;j<trayCapacity&&trayFirst+j<trayTotal;j++)put(extra[trayFirst+j],false);
@@ -187,44 +191,29 @@ float inset(float t){
     float k=sqrtf(u*(2-u));
     return 14*(t<=.5f?k:2-k);
 }
-int depth(int i){return !split()?30:absent(i)?0:4+lround(26*progress[i]);}
+int depth(int i){return !split()?30:absent(i)?0:4+lround(26*clamp(progress[i],0.f,1.f));}
 float margin(int i,int width,float t){
     if(!split())return inset(t);
     return (width-min(74,width))*.5f*(1-progress[i])+inset(t)*progress[i];
 }
 }
 int islandWidth(){return min(plusui::island==3?notch::span:744,barWidth-4);}
-vector<pair<int,int>> islandParts(){
+struct IslandParts {
+    pair<int,int> items[3];
+    int count;
+    const auto* begin()const{return items;}
+    const auto* end()const{return items+count;}
+    auto operator[](int i)const{return items[i];}
+};
+IslandParts islandParts(){
     int span=islandWidth(),left=(barWidth-span)/2;
     if(notch::split()){
         int center=span-359;
-        return {{0,92},{clamp((barWidth-center)/2,96,barWidth-center-257),center},{barWidth-253,253}};
+        return {{{0,92},{clamp((barWidth-center)/2,96,barWidth-center-257),center},{barWidth-253,253}},3};
     }
-    return {{left,span}};
+    return {{{left,span}},1};
 }
-void islandShape(Paint& p,int left,int span,int style,bool bottom,int index){
-    float alpha=clamp(tint(),.78f,.96f);
-    if(style==1){p.glass(left,1,span,28,14,alpha);return;}
-    int h=notch::depth(index);if(!h)return;
-    if(h==4){p.box(left+(span-74)*.5f,bottom?26:0,74,4,2,accent,.91f);return;}
-    struct Outline{Ptr<ID2D1PathGeometry> path;int width=0,depth=0,x=0;bool bottom=false;};
-    static Outline cache[3];auto& o=cache[index];
-    if(!o.path||o.x!=left||o.width!=span||o.depth!=h||o.bottom!=bottom){
-        o={};o.width=span;o.depth=h;o.x=left;o.bottom=bottom;
-        Ptr<ID2D1Factory> f;p.dc->GetFactory(&f);
-        Ptr<ID2D1GeometrySink> pen;check(f->CreatePathGeometry(&o.path));check(o.path->Open(&pen));
-        for(int j=0;j<=120;j++){
-            float t=(j<=60?j:120-j)/60.f;
-            float offset=notch::margin(index,span,t);
-            D2D1_POINT_2F point{left+(j<=60?offset:span-offset),bottom?30-t*h:t*h};
-            if(j==0)pen->BeginFigure(point,D2D1_FIGURE_BEGIN_FILLED);else pen->AddLine(point);
-        }
-        pen->EndFigure(D2D1_FIGURE_END_CLOSED);check(pen->Close());
-    }
-    p.dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(),o.path.Get()),nullptr);
-    p.glass(left,0,span,30,0,alpha);
-    p.dc->PopLayer();
-}
+#include "IslandMask.h"
 void morphPlay(Paint& p,float x,bool second){
     static motion::Value state[2];
     float k=state[second].display(track.playing?1.f:0.f,true,235);
@@ -241,12 +230,12 @@ void morphPlay(Paint& p,float x,bool second){
     }
 }
 void renderBar(Paint& p,bool second){
-    p.area=personal::Bar;
+    p.area=personal::Bar;p.barGlass=displays::style(second).glass;
     p.light=plusui::isLight(second);
     auto& buttons=second?companion::hits : ::buttons;
     auto& slots=second?companion::icons : ::slots;
     auto& widgetBoxes=second?companion::boxes : ::widgetBoxes;
-    auto layout=second?opt.secondWidgets:opt.widgets;
+    auto layout=displays::layout(second);
     if(plusui::peek)for(int id:{int(ui::Wireless),int(ui::Monitor),int(ui::WifiButton),int(ui::BluetoothButton),int(ui::Volume),int(ui::Bell),int(ui::Controls),int(ui::Clock)})if(!layout.zone[id])layout.zone[id]=3;
     auto& trayCenter=second?companion::center : ::trayCenter;
     auto& trayTotal=second?companion::total : ::trayTotal;
@@ -255,7 +244,7 @@ void renderBar(Paint& p,bool second){
     int barWidth=second?companion::width : ::barWidth;
     Button hot=second?companion::hover : ::hot;
     bool trayExpanded=::trayExpanded&&!(glide::preview(second)&&draggingPin);
-    bool seconds=second?opt.secondSeconds:opt.seconds;
+    bool seconds=displays::seconds(second);
     bool vertical=second?companion::side():barSide();
     (second?secondSong:songStrip).width=0;
     buttons.clear();slots.clear();badgeApps.clear();
@@ -274,7 +263,7 @@ void renderBar(Paint& p,bool second){
         widgetBoxes.clear();
         bool split=notch::split();
         auto parts=islandParts();int part=0;
-        for(auto [origin,width]:parts)islandShape(p,origin,width,plusui::island,opt.barEdge==ABE_BOTTOM,part++);
+        for(auto [origin,width]:parts)islandShape(p,origin,width,part++);
         if(split)x=parts[0].first+16;
         else if(plusui::island!=1)x+=6;
         auto slot=[&](int widget,Button id,int w){
@@ -348,6 +337,7 @@ void renderBar(Paint& p,bool second){
     for(int i=ui::ToolCpu;i<ui::WidgetCount;i++)
         sizes[i]=i>ui::ToolGpu?33:i==ui::ToolTraffic?134:i==ui::ToolMemory?90:72;
     if(seconds)sizes[ui::Clock]=170;
+    if(!vertical&&!displays::style(second).date)sizes[ui::Clock]=seconds?82:61;
     if(second&&sizes[ui::Music])sizes[ui::Music]=min(228,max(140,barWidth/2-96));
     glide::previewPins(second,barWidth,vertical,sizes,pinned,extra);
     if(vertical){sideBar(p,pinned,extra,sizes,second);return;}
@@ -359,6 +349,7 @@ void renderBar(Paint& p,bool second){
             bool net=box.id==ui::WifiButton;add(net?NETWORKBUTTON:RADIOBUTTON,x,w);
             p.glyph(net?0xE701:0xE702,c,15,15*iconSize,(net?wifi:bluetooth)==0?0x909797:white);continue;
         }
+        if(box.id==ui::Shelf){add(SHELFBUTTON,x,w);p.glyph(0xE8B7,c,15,16*iconSize);continue;}
         if(box.id>=ui::ToolCpu){
             int id=box.id-ui::ToolCpu;add(Button(UTILITY0+id),x,w);
             utility::barIcon(p,tiles::Cpu+id,x+16,15,w);continue;
@@ -447,8 +438,10 @@ void renderBar(Paint& p,bool second){
             auto put=[&](const TrayItem& t,bool pin){
                 float cx=add(Button(int(PIN0)+int(slots.size())),glide::slot(second,t.path,pin?exchange(pinX,pinX+29):x+29+29*int(slots.size())),29);
                 slots.push_back(t);float s=16*iconSize;
-                if(t.path.starts_with(L"uia:"))p.text(t.name.substr(0,1),cx-11,0,22,30,13,white,true,true);
-                else if(!paintLogo(p,t.snapshot,cx-s/2,15-s/2,s))icon(p,t.path,cx-s/2,15-s/2,s);
+                if(!paintLogo(p,t.snapshot,cx-s/2,15-s/2,s)){
+                    if(t.path.starts_with(L"uia:"))p.text(t.name.substr(0,1),cx-11,0,22,30,13,white,true,true);
+                    else icon(p,t.path,cx-s/2,15-s/2,s);
+                }
                 int n=badgeCount(t.path,t.name);
                 if(n)paintBadge(p,cx+7,8,9);
                 if(pin&&trayExpanded)p.box(cx-3,26,6,2,1,accent);
@@ -489,7 +482,7 @@ void renderBar(Paint& p,bool second){
             {
             Str clock=timeText(st);
             if(seconds&&w>=75)clock+=(st.wSecond<10?L":0":L":")+to_wstring(st.wSecond);
-            if(w>=(seconds?155:126))clock=dateText(st,L"ddd d MMM")+L"  "+clock;
+            if(displays::style(second).date&&w>=(seconds?155:126))clock=dateText(st,L"ddd d MMM")+L"  "+clock;
             add(CLOCK,x,w);p.text(clock,x,0,w,30,13,white,true,true);break;}
         case ui::Bell:
             p.glyph(switches::state[1]==1?0xE7ED:0xEA8F,add(BELL,x,w),15,15*iconSize);

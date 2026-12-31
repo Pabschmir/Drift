@@ -54,12 +54,13 @@ void mediaForPreview(){
 void refreshPreviewPlayback(){
     if(!previewOpen()||peek.media.empty())return;
     auto it=playbackById.find(peek.media);
-    if(it!=playbackById.end()&&peek.playing!=it->second){
+    if(it==playbackById.end()){peek.media.clear();InvalidateRect(preview,nullptr,FALSE);return;}
+    if(peek.playing!=it->second){
         peek.playing=it->second;InvalidateRect(preview,nullptr,FALSE);
     }
 }
 void previewTransport(int button){
-    if(test||peek.media.empty()||button<1||button>3)return;
+    if(test||peek.media.empty()||!opt.mediaFilter.accepts(peek.media)||button<1||button>3)return;
     background([id=peek.media,button,m=sessions,to=bar]()mutable{
         bool sent=false,playing=false;
         try{

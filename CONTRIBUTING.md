@@ -39,6 +39,8 @@ The native checks exercise the resource guard with simulated load. For the optio
 
 ## Package both architectures
 
+For this testing branch, read the [beta build and release checks](docs/Beta-testing.md#release-checks) first. Use a full build for regression tests. Set DRIFT_DISTRIBUTION=1 and DRIFT_RUST=required for both shipping executables so the test harness is omitted. The release tag must match ProductVersion, including its beta suffix. Use the numeric package version for Windows only.
+
 ```powershell
 .\source\build.ps1 -Arch both
 .\installer\Build-Setup.ps1

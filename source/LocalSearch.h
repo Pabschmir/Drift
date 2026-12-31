@@ -10,11 +10,10 @@ void cancelFiles(){clearCard();++revision;if(!test)KillTimer(pop,88);looking=fal
 bool localIntent(){
     FileQuery f(term());return f.filtered||filesOnly()||!f.drive.empty()||!f.extension.empty();
 }
-void scheduleFiles(){
+void scheduleFiles(bool intent){
     cancelFiles();
-    destination=localIntent()||online()?Str{}:site(term());
-    if(test||panel!=START_APPS||online()||!answer.empty()||!destination.empty()||term().size()<(filesOnly()?1:2))return;
-    looking=true;SetTimer(pop,88,localIntent()?65:170,nullptr);
+    if(!unified::wantsIndex()||test||panel!=START_APPS||online()||!answer.empty()||!destination.empty()||term().size()<(filesOnly()?1:2))return;
+    looking=true;SetTimer(pop,88,intent?65:170,nullptr);
 }
 bool previewable(const Str& path){
     static const set<Str> types={L".jpg",L".jpeg",L".png",L".bmp",L".gif",L".webp",L".avif",L".heic",L".tiff",L".tif",L".mp4",L".m4v",L".mov",L".wmv",L".avi",L".mpg",L".mpeg",L".ogv",L".mkv",L".webm"};
@@ -52,7 +51,13 @@ void findFiles(){
     vector<wchar_t> keys(32768);
     GetPrivateProfileStringW(L"StartHidden",nullptr,L"",keys.data(),DWORD(keys.size()),settings.c_str());
     for(auto key=keys.data();*key;key+=wcslen(key)+1)hiddenPaths.insert(key);
-    FileQuery q(term());DWORD drives=GetLogicalDrives();
+    FileQuery q(term());
+    if(unified::active){
+        if(!unified::wantsIndex()){looking=false;return;}
+        if(!unified::filesEnabled())q.type=1;
+        if(!unified::foldersEnabled())q.type=2;
+    }
+    DWORD drives=GetLogicalDrives();
     for(int n=0;n<26;n++)if(drives&(1u<<n)){
         Str root=Str(1,wchar_t(L'A'+n))+L":";
         if(!q.drive.empty()&&lower(root)!=q.drive)continue;

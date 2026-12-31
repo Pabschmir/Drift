@@ -83,8 +83,10 @@ void trayUI(Paint& p){
         auto& t=tray[i+trayScroll];int y=51+44*i;
         bool pin=pinnedTray(t.path);
         if(pin)p.box(14,y,316,41,10,slate);
-        if(t.path.starts_with(L"uia:"))p.text(t.name.substr(0,1),27,y+10,21,21,14,white,true,true);
-        else if(!paintLogo(p,t.snapshot,27,y+10,21))icon(p,t.path,27,y+10,21);
+        if(!paintLogo(p,t.snapshot,27,y+10,21)){
+            if(t.path.starts_with(L"uia:"))p.text(t.name.substr(0,1),27,y+10,21,21,14,white,true,true);
+            else icon(p,t.path,27,y+10,21);
+        }
         p.text(compact(t.name,28),59,y,225,41,14);
 
     }
@@ -104,7 +106,7 @@ void extraClick(int x,int y){
             activateTray({});
             return;
         }
-        if(x>285&&y<47){scanTray();return;}
+        if(x>285&&y<47){scanTray(false,true);return;}
         if(y<51)return;int n=(y-51)/44;
         if(n<trayRows()){
             auto item=tray[n+trayScroll];

@@ -27,7 +27,7 @@ INT_PTR CALLBACK folderProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
         auto label=control(L"STATIC",caption.c_str(),100,0,18,14,310,26);
         SendMessage(label,WM_SETFONT,(WPARAM)d->title,TRUE);
         HWND edit=control(L"EDIT",d->text.c_str(),101,ES_AUTOHSCROLL|WS_TABSTOP,26,58,292,23);
-        SendMessage(edit,EM_SETLIMITTEXT,d->prompt.empty()?26:d->prompt==L"Full path or web URL"?2048:d->prompt.starts_with(L"LRCLIB")?256:64,0);
+        SendMessage(edit,EM_SETLIMITTEXT,d->prompt.empty()?26:d->prompt==L"Full path or web URL"?2048:d->prompt.starts_with(L"LRCLIB")?256:d->prompt.starts_with(L"Media app ID")?160:64,0);
         control(L"BUTTON",L"Cancel",IDCANCEL,BS_OWNERDRAW|WS_TABSTOP,130,105,92,35);
         control(L"BUTTON",d->editing?L"Save":L"Create",IDOK,BS_OWNERDRAW|WS_TABSTOP,230,105,96,35);
         SendMessage(w,DM_SETDEFID,IDOK,0);

@@ -124,18 +124,17 @@ void align(){
 }
 void autoHide(){
     if(replaceBar){
-        auto name=guardName(GetCurrentProcessId())+L".AutoHide";
-        auto pref=OpenEventW(EVENT_MODIFY_STATE|SYNCHRONIZE,FALSE,name.c_str());
-        if(!pref){utility::tell(L"Taskbar guard unavailable.");return;}
-        bool on=WaitForSingleObject(pref,0)!=WAIT_OBJECT_0;
-        if(on)SetEvent(pref);else ResetEvent(pref);
-        CloseHandle(pref);
+        bool on=false;
+        if(!guardProcess||!guardLink.state||WaitForSingleObject(guardProcess,0)!=WAIT_TIMEOUT||
+           !shellGuard::toggle(*guardLink.state,on)){
+            utility::tell(L"Taskbar guard unavailable.");return;
+        }
         utility::tell(on?L"Windows auto-hide will be on when Drift releases the taskbar.":L"Windows auto-hide will be off when Drift releases the taskbar.");
         return;
     }
-    APPBARDATA ab{sizeof(ab)};ab.hWnd=explorerTaskbar();
-    ab.lParam=SHAppBarMessage(ABM_GETSTATE,&ab)^ABS_AUTOHIDE;
-    if(!ab.hWnd||!SHAppBarMessage(ABM_SETSTATE,&ab))utility::tell(L"Windows could not change taskbar auto-hide.");
+    auto id=appbars::probe();
+    if(!id.task||!shellGuard::change(id,!shellGuard::autoHidden(id.task)))
+        utility::tell(L"Windows could not change taskbar auto-hide.");
 }
 void execute(){
     if(test||closing||inMenu)return;

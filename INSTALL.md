@@ -1,5 +1,7 @@
 # Install Drift on Windows 11
 
+**Trying 0.11.0-beta.1?** Use the [beta instructions and rollback guide](docs/Beta-testing.md). The links below are for the stable channel.
+
 [Drift 0.10.3](https://github.com/Pabschmir/Drift/releases/tag/v0.10.3) supports x64 and ARM64. Each installer includes both builds. Choose one method per PC. If you already have Drift, jump to [updating](#update-drift).
 
 ## Classic installer
