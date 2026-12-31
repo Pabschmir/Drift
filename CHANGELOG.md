@@ -1,13 +1,13 @@
 # Drift changes
 
-## 0.11.0-beta.1 · Testing release
+## [0.11.0](https://github.com/Pabschmir/Drift/releases/tag/v0.11.0)
 
 - Categorized launcher search, keyboard filters and configurable result order.
 - Drift Default for new profiles, multicolour gradients, per-surface glass settings and independent bar layouts.
 - Shelf on the bar, media exclusions, movable crosshair settings and calendar provider support.
 - Improved sign-in and dock persistence, delayed Explorer restoration, tray handling and classic uninstallation.
 
-See the [beta guide](docs/Beta-testing.md) for installation, open issues and recovery.
+See the [release guide](docs/Release-0.11.0.md) for installation, open issues and recovery.
 
 ## 0.10.3 stabilization preview
 
@@ -29,12 +29,12 @@ See the [beta guide](docs/Beta-testing.md) for installation, open issues and rec
 - Choose Satin or Smoked glass in Appearance. Settings has refreshed icons and spacing.
 - Added an [installation guide](INSTALL.md), [screenshot gallery](docs/Gallery.md) and tools for maintainers.
 
-## [0.9.14](https://github.com/Pabschmir/Drift/releases/tag/v0.9.14)
+## [0.9.14](https://github.com/Pabschmir/Drift/tree/v0.9.14)
 
 - Added per-surface finishes, wallpaper colors, local icon packs and a first-run guide.
 - Added desktop widgets, dock stacks, saved workspaces, reminders and file tools.
 - Added notification filters and snooze controls. Song change popups are off by default.
 
-## [0.9.11](https://github.com/Pabschmir/Drift/releases/tag/v0.9.11)
+## [0.9.11](https://github.com/Pabschmir/Drift/tree/v0.9.11)
 
 - Added launcher terminal commands, workflows, usage meters and searchable window switching.

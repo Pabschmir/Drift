@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.10.3">Download 0.10.3</a></strong>
+  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.11.0">Download 0.11.0</a></strong>
   &nbsp; · &nbsp; <a href="INSTALL.md">Installation</a>
   &nbsp; · &nbsp; <a href="docs/Gallery.md">Screenshots</a>
   &nbsp; · &nbsp; <a href="Quick-guide.md">Quick guide</a>
@@ -19,13 +19,13 @@
 
 ![Drift bar layouts, glass Control Center, lyrics, weather, timer and dock with open app labels](docs/images/islands.png)
 
-<p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Preview builds &nbsp; · &nbsp; Screenshots use sample data</sub></p>
+<p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Stable 0.11.0 &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
-## Testing release · 0.11.0-beta.1
+## What’s new in 0.11.0
 
-[Download the beta](https://github.com/Pabschmir/Drift/releases/tag/v0.11.0-beta.1) · [Read the testing and rollback guide](docs/Beta-testing.md)
+[Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.11.0) · [Checks and rollback](docs/Release-0.11.0.md)
 
-Type a few words to find an app, a Windows control or a Drift preference. Try independent display layouts, multicolour gradients and the Drift Default preset. The beta is an optional download for testers.
+Type a few words to find an app, a Windows control or a Drift preference. Try independent display layouts, multicolour gradients and the Drift Default preset. Customize result order in **Settings → Start & search**.
 
 ![Drift search for battery with separate Windows Settings, Control Panel and command results](docs/images/search-beta.png)
 
@@ -35,10 +35,10 @@ Choose one installer for Windows 11. Both include x64 and ARM64.
 
 | I want to… | Download | First step |
 | --- | --- | --- |
-| Install Drift for my Windows account | [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.10.3/Drift-Setup.exe) | [Check the file](INSTALL.md#check-a-download), run Setup and open Drift from Start. Notification registration may be limited. |
-| Sync Windows notifications using MSIX | [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.10.3/Drift.msixbundle) | Follow the [certificate and installation guide](INSTALL.md#msix-with-notification-support) first. This self-signed preview requires administrator access to establish trust. |
+| Install Drift for my Windows account | [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.11.0/Drift-Setup.exe) | [Check the file](INSTALL.md#check-a-download), run Setup and open Drift from Start. Notification registration may be limited. |
+| Sync Windows notifications using MSIX | [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.11.0/Drift.msixbundle) | Follow the [certificate and installation guide](INSTALL.md#msix-with-notification-support) first. This self-signed package requires administrator access to establish trust. |
 
-**Already installed?** From 0.9.10 onward use **Settings → Updates → Check for updates**. For earlier versions, portable copies or a change of installer, follow the [upgrade steps](INSTALL.md#update-drift).
+**Already installed?** Save your previous installer and data before upgrading. Older release downloads have been retired. From 0.9.10 onward use **Settings → Updates → Check for updates**. For earlier versions, portable copies or a change of installer, follow the [upgrade steps](INSTALL.md#update-drift).
 
 ## Quick start
 
@@ -58,7 +58,7 @@ This hides Explorer taskbars on all connected displays. Turn replacement off or 
 
 </details>
 
-## What's new in 0.10.3
+## Control Center and performance
 
 **Build your own Control Center.** Drag controls onto custom pages, resize them from the corner and adjust sound or brightness anywhere along a slider. [See the editing guide](docs/Control-Center.md).
 
@@ -159,7 +159,7 @@ Drag the Settings header to move the window or any edge to resize it. Under **De
 | **Crosshair** | Toggle with **>xhair**. Open **>xhair setting** to choose a shape or local image and adjust position, color, size and opacity. The overlay starts off each session. |
 | **Screenshots** | Choose Snipping Tool, ShareX region capture or a local app under **Quick tools → Screenshot app**. |
 | **Mini player** | The second monitor has compact playback controls. Click the current track for album art, playback controls and player volume. Seeking, shuffle and repeat depend on the player. |
-| **Clocks & calendar** | Display up to three time zones, read events from a local `.ics` file and highlight Indonesian public holidays and joint leave dates. |
+| **Clocks & calendar** | Display up to three time zones, read events from a local `.ics` file and highlight Indonesian public holidays and joint leave dates. Google and iCloud sync are experimental. Try them with a test calendar first. |
 | **System widgets** | Track CPU, GPU, RAM, disk usage and network speed. See local weather and wireless device battery levels. |
 | **Screen recording** | Choose desktop audio and microphone independently. Stop an OBS recording from either Drift bar. |
 

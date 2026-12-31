@@ -1101,7 +1101,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     test=!wcscmp(args,L"--test");
     bool fromLogin=!wcscmp(args,L"--startup");
     if(!test&&(!*args||health::safe||fromLogin)){
-        shellDiagnostics::startup.begin();shellStage("build.0.11.0.beta",1);
+        shellDiagnostics::startup.begin();shellStage("build.0.11.0",0);
         shellStage(fromLogin?"entry.startup":health::safe?"entry.safe":"entry.ordinary");
         shellStage(hasIdentity()?"ui.registered":"ui.loose");
     }

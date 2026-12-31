@@ -1,16 +1,16 @@
 # Drift screenshot gallery
 
-## 0.11.0-beta.1 · Search
+## 0.11.0 · Search
 
-These offscreen images use synthetic data. [Beta testing guide](Beta-testing.md)
+These offscreen images use synthetic data. [Release guide](Release-0.11.0.md)
 
 ![Windows power settings in Drift Start](images/search-beta.png)
 
 ![Search categories and web suggestion preferences](images/search-settings-beta.png)
 
-## Stable gallery
+## Desktop gallery
 
-These screenshots use sample data. Explore [Drift 0.10.3](https://github.com/Pabschmir/Drift/releases/tag/v0.10.3) on Windows 11.
+These earlier screenshots use sample data. Layouts and controls can differ in [Drift 0.11.0](https://github.com/Pabschmir/Drift/releases/tag/v0.11.0).
 
 [Install Drift](../INSTALL.md) · [Quick guide](../Quick-guide.md) · [Project home](../README.md)
 

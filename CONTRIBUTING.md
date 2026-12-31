@@ -33,13 +33,13 @@ For a repeatable check, let Drift settle, open and close the same panels repeate
 
 ## Release checks
 
-Run `./tools/Set-Version.ps1` to verify the current version across the build, source and installer. Preview a future change with `./tools/Set-Version.ps1 -Version 0.10.4 -WhatIf`. Omit `-WhatIf` to apply it, then rebuild. Update release links only once the assets exist.
+Run `./tools/Set-Version.ps1` to verify the current version across the build, source and installer. Preview a future change with `./tools/Set-Version.ps1 -Version 0.11.1 -WhatIf`. Omit `-WhatIf` to apply it, then rebuild. Update release links only once the assets exist.
 
 The native checks exercise the resource guard with simulated load. For the optional routing check, set `DRIFT_CHECK_ROUTE=1` in the test environment. It needs two outputs and no existing route for the test app. It temporarily changes the test app route and verifies restoration. Review check.txt for skipped hardware tests.
 
 ## Package both architectures
 
-For this testing branch, read the [beta build and release checks](docs/Beta-testing.md#release-checks) first. Use a full build for regression tests. Set DRIFT_DISTRIBUTION=1 and DRIFT_RUST=required for both shipping executables so the test harness is omitted. The release tag must match ProductVersion, including its beta suffix. Use the numeric package version for Windows only.
+Read the [build and release checks](docs/Release-0.11.0.md#release-checks) first. Use a full build for regression tests. Set DRIFT_DISTRIBUTION=1 and DRIFT_RUST=required for both shipping executables so the test harness is omitted. Use v followed by the exact ProductVersion for the release tag. Use the numeric package version for Windows only.
 
 ```powershell
 .\source\build.ps1 -Arch both
@@ -54,6 +54,6 @@ Build both executables and Setup first. Run `./installer/Build-MSIX.ps1 -Thumbpr
 
 Set `DRIFT_CHECK_FEED=1` and `DRIFT_CHECK_NOTES=1` and run the matching Drift executable with `--test` from the repository root. Check the exit code and the reports in build. These checks exercise the signature, file digests, rejection cases and an isolated WebView2 note migration.
 
-Publish the matching tag (for example `v0.9.11`) with **Drift-Setup.exe**, **build/Drift.msixbundle**, **build/Drift-update.p7m** and **build/Drift-Friends.cer** together. Include SHA256SUMS.txt for manual verification. Installed builds pin the signing certificate digest in source/Updater.h. Plan a signed transition before the current certificate expires or changes. The private key remains on the signing machine.
+Publish the matching tag (for example `v0.11.0`) with **Drift-Setup.exe**, **build/Drift.msixbundle**, **build/Drift-update.p7m** and **build/Drift-Friends.cer** together. Include SHA256SUMS.txt for manual verification. Installed builds pin the signing certificate digest in source/Updater.h. Plan a signed transition before the current certificate expires or changes. The private key remains on the signing machine.
 
 Keep generated binaries, settings, logs, private URLs and browser data out of commits. Run git diff --cached before submitting. Release binaries belong on GitHub Releases.
