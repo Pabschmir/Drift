@@ -214,6 +214,7 @@ struct View {
         if(msg==WM_MOUSEWHEEL&&(v->type==CALENDAR||v->type==SHELFVIEW||v->type==DEVICEVIEW)){
             v->scroll=max(0,v->scroll+(GET_WHEEL_DELTA_WPARAM(wp)<0?1:-1));v->paint();return 0;
         }
+        if(msg==WM_SIZE&&v->type==FORECAST&&wp!=SIZE_MINIMIZED&&v->win==w)v->paint();
         if(msg==WM_TIMER){
             if(v->type==COUNTDOWN&&(!plusui::due||plusui::shutdownDue)){DestroyWindow(w);return 0;}
             bool idle=IsIconic(w)||v->collapsed||!IsWindowVisible(w)||(plusui::conserve()&&(v->type==VISUALVIEW||v->type==GAMEVIEW||v->type==DEVICEVIEW));
@@ -276,7 +277,11 @@ struct View {
             lyricW=clamp(get(L"Width",422),344,8192);lyricH=clamp(get(L"Height",414),246,8192);
         }
         int x=get(L"X",pt.x-px(width()/2)),y=get(L"Y",pt.y-px(22)),w=pixels(width()),h=pixels(total());
-        MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(MonitorFromPoint({x,y},MONITOR_DEFAULTTONEAREST),&mi);
+        // A popup near a monitor seam may extend across it. Choose the invoking
+        // monitor on first open, then respect a saved position if still attached.
+        POINT anchor{x,y};
+        if(type==FORECAST&&(get(L"X",INT_MAX)==INT_MAX||!MonitorFromPoint(anchor,MONITOR_DEFAULTTONULL)))anchor=pt;
+        MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(MonitorFromPoint(anchor,MONITOR_DEFAULTTONEAREST),&mi);
         auto r=mi.rcWork;
         if(type==LYRICVIEW){w=min(w,int(r.right-r.left));h=min(h,int(r.bottom-r.top));}
         if(type!=LYRICVIEW){
@@ -294,7 +299,7 @@ struct View {
         if(test)return;
         if(type==PLAYER)mini::start();
         else if(type>=SHELFVIEW)SetTimer(win,1,type==VISUALVIEW?45:type==GAMEVIEW?1500:type==DEVICEVIEW?1000:type==SHELFVIEW?2000:500,nullptr);
-        else if(type!=QRVIEW)SetTimer(win,1,type==CALENDAR?10000:type==FORECAST?5000:type==LYRICVIEW||type==COUNTDOWN?1000:250,nullptr);
+        else if(type!=QRVIEW&&type!=FORECAST)SetTimer(win,1,type==CALENDAR?10000:type==LYRICVIEW||type==COUNTDOWN?1000:250,nullptr);
         if(desktop){layer(true);ShowWindow(win,SW_SHOWNOACTIVATE);}
         else{ShowWindow(win,SW_SHOW);SetForegroundWindow(win);}
     }

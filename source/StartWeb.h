@@ -166,7 +166,7 @@ void hide(){
     if(view)view->Stop();
     if(!movie.empty()){
         if(controller)controller->Close();
-        view.Reset();controller.Reset();movie.clear();mediaUrl.clear();
+        view.Reset();controller.Reset();environment.Reset();movie.clear();mediaUrl.clear();
     }
     if(controller&&!test&&!closing)SetTimer(pop,98,20000,nullptr);
 }
@@ -189,10 +189,14 @@ void show(){
 }
 void onFail(){
     failed=true;creating=false;
+    if(controller)controller->Close();
+    view.Reset();controller.Reset();environment.Reset();
     if(active&&!test)drawPanel();
 }
 void setup(ICoreWebView2Controller* c){
-    if(closing||!c){onFail();return;}
+    // Closing the flyout during creation must not strand a hidden controller.
+    if(!active||closing){if(c)c->Close();creating=false;environment.Reset();return;}
+    if(!c){onFail();return;}
     controller=c;creating=false;
     Ptr<ICoreWebView2Controller2> surface;
     if(SUCCEEDED(controller.As(&surface)))surface->put_DefaultBackgroundColor({255,20,21,24});
@@ -277,7 +281,8 @@ void open(Str file={}){
     if(!create||FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,0,local))){onFail();return;}
     auto env=handler<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,HRESULT,ICoreWebView2Environment*>(
         [](HRESULT hr,auto e){
-            if(FAILED(hr)||!e||closing){onFail();return;}
+            if(!active||closing){creating=false;return;}
+            if(FAILED(hr)||!e){onFail();return;}
             environment=e;
             auto done=handler<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,HRESULT,ICoreWebView2Controller*>(
                 [](HRESULT hr,auto c){if(FAILED(hr))onFail();else setup(c);});

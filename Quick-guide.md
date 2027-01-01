@@ -1,6 +1,6 @@
 # Drift quick guide
 
-**0.11.0** adds unified search. Try Ctrl + Tab to switch categories or Settings → Start & search to choose a default and reorder result groups. [Release notes](docs/Release-0.11.0.md)
+**0.11.2** improves second-monitor recovery and replaces unreadable tray labels with verified app names when possible. [Calendar availability](docs/Release-0.11.2.md#calendar) varies by provider. [Release notes](docs/Release-0.11.2.md)
 
 ## Desktop controls
 

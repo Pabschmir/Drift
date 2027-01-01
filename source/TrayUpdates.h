@@ -18,6 +18,8 @@ unsigned revision=0,receiverAttempts=0;
 weak_ptr<int> pending;
 void overlay(vector<TrayItem>& list){
     for(auto& app:list){
+        // No inferred artwork or callback for a rejected provider name.
+        if(!app.rejectedName.empty())continue;
         if(app.path.starts_with(L"uia:")){
             // The registry can lag a new registration. Match artwork only.
             // Never infer an action owner or menu target from a label.

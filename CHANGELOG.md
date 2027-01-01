@@ -1,5 +1,14 @@
 # Drift changes
 
+## [0.11.2](https://github.com/Pabschmir/Drift/releases/tag/v0.11.2)
+
+- Fixed a secondary taskbar reappearing after a delayed hide. Drift rechecks the current Explorer windows before retrying.
+- Fixed garbled tray labels and icons, including Cloudflare WARP. Drift uses a verified app logo or a neutral fallback when the status is unreadable.
+- Improved Settings readability, dock recognition of Settings and Weather placement. Reduced repeated work in Weather and the crosshair overlay.
+- Added calendar account controls and an experimental iCloud dialog. New Google sign-ins are unavailable in this build. Provider tests were offline.
+
+See the [release guide](docs/Release-0.11.2.md) for sync limitations and recovery steps.
+
 ## [0.11.0](https://github.com/Pabschmir/Drift/releases/tag/v0.11.0)
 
 - Categorized launcher search, keyboard filters and configurable result order.

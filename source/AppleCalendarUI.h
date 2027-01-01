@@ -3,7 +3,6 @@ namespace agenda {
 void showError(const Str& reason){
     if(test)return;
     Str text=reason;
-    if(reason.starts_with(L"Add Drift."))text=L"Open Windows Credential Manager → Windows Credentials → Add a generic credential.\n\nAddress   Drift.AppleCalendar\nUser name   Apple Account email\nPassword   Apple app-specific password for Drift\n\nNever use your main password. Return here and connect again.";
     MessageBoxW(preferencesWindow::visible()?preferencesWindow::window:bar,text.c_str(),L"Calendars",MB_OK|MB_ICONINFORMATION);
 }
 bool confirm(const Str& info){
@@ -11,11 +10,7 @@ bool confirm(const Str& info){
 }
 void commit(List list,Str primary,bool fetch){
     if(busy)return;
-    auto* selected=lookup(list,primary);
-    if(!selected||!selected->writable||!selected->visible){
-        primary.clear();
-        for(auto& c:list)if(c.writable&&c.visible){primary=c.key();break;}
-    }
+    primary=defaultKey(list,primary);
     if(!cache::save(list,primary)){showError(L"Could not save your calendar selection.");return;}
     if(!lookup(list,pendingRefresh))pendingRefresh.clear();
     ++epoch;calendars=std::move(list);preferred=primary;publish();
@@ -28,13 +23,17 @@ void chooseFolder(){
     auto rev=epoch.load();int n=choose(names,L"");
     if(rev!=epoch||n<0||n>=int(choices.size()))return;
     auto item=choices[n];
-    if(lookup(calendars,item.key())){choices.clear();status.clear();return;}
+    if(lookup(calendars,item.key())){choices.clear();status.clear();sync();return;}
     if(calendars.size()>=16){showError(L"Disconnect a calendar first. Maximum 16.");return;}
     List copy=calendars;copy.push_back(item);commit(std::move(copy),preferred,true);
 }
+}
+#include "CalendarAccounts.h"
+namespace agenda {
 void manage(int id){
-    if(test||busy)return;
-    if(id==4210||id==4211){choices.clear();sync(id==4210?Apple:Google,{},L"",true);return;}
+    if(test)return;
+    if(id==4210||id==4211){accountMenu(id==4211);return;}
+    if(busy)return;
     if(id==4212){sync(Refresh,{},L"",true);return;}
     if(id==4213){chooseFolder();return;}
     auto rev=epoch.load();List copy=calendars;
@@ -47,7 +46,7 @@ void manage(int id){
     }
     int index=id-4220;if(index<0||index>=int(copy.size()))return;
     auto& c=copy[index];
-    int action=choose({c.visible?L"Hide calendar":L"Show calendar",L"Calendar colour…",L"Disconnect…"},L"");
+    int action=choose({c.visible?L"Hide calendar":L"Show calendar",L"Calendar colour…",L"Remove calendar…"},L"");
     bool fetch=false;
     if(action==0){c.visible=!c.visible;fetch=c.visible;}
     else if(action==1){int color=wheel::chooseColor(c.color);if(color<0)return;c.color=color;}

@@ -7,29 +7,23 @@ bool strongTag(const Str& s){
         all_of(s.begin()+1,s.end()-1,[](wchar_t c){return c>32&&c<127&&c!=L'"';});
 }
 struct Reply{DWORD code;Str data,etag;};
-struct Login{
-    PCREDENTIALW record=nullptr;
-    Login(bool google=false){
-        if(!CredReadW(google?L"Drift.GoogleCalendar":L"Drift.AppleCalendar",CRED_TYPE_GENERIC,0,&record))throw Error{google?L"Connect Google with Connect-Google.ps1":L"Add Drift.AppleCalendar in Credential Manager"};
-    }
-    Login(const Login&)=delete;
-    ~Login(){if(record){if(record->CredentialBlob)SecureZeroMemory(record->CredentialBlob,record->CredentialBlobSize);CredFree(record);}}
-    void apply(HINTERNET request)const{
-        auto n=record->CredentialBlobSize;
-        if(!record->UserName||!*record->UserName||!n||n%2||n>512)throw Error{L"Check your calendar credential"};
-        wchar_t password[257]{};
-        memcpy(password,record->CredentialBlob,n);
-        BOOL ok=WinHttpSetCredentials(request,WINHTTP_AUTH_TARGET_SERVER,WINHTTP_AUTH_SCHEME_BASIC,record->UserName,password,nullptr);
-        SecureZeroMemory(password,sizeof(password));
-        if(!ok)throw Error{L"Could not set calendar credentials"};
-    }
-};
+}
+#include "CalendarIdentity.h"
+namespace agenda {
 atomic<unsigned> epoch{0};
+void checkReply(DWORD code,bool apple,bool token){
+    if(code==412||code==409)throw Error{L"Event changed. Refresh before editing."};
+    if(code==400&&token)throw Error{L"Google could not renew access. Reconnect Google Calendar."};
+    if(code==401)throw Error{apple?L"iCloud rejected the email or app-specific password. Generate a new one and retry.":L"Google access expired. Reconnect Google Calendar."};
+    if(code==403)throw Error{L"Calendar access denied"};
+    if(code==429)throw Error{L"Rate limited. Try later."};
+    if(code<200||code>=300)throw Error{L"Calendar request rejected"};
+}
 struct Transport{
     unsigned generation;
     Reply request(PCWSTR verb,const Str& host,const Str& path,const Str& content,Str extra,PCWSTR type,const Login* account=nullptr)const{
         auto failed=Error{L"Calendar connection failed"};
-        if(health::blockLookups||epoch!=generation)throw Error{L"Online access disabled"};
+        if(test||health::blockLookups||epoch!=generation)throw Error{L"Online access disabled"};
         InternetHandle s{WinHttpOpen(L"Drift Calendar/1",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
         if(!s.h||!WinHttpSetTimeouts(s.h,4000,4000,7000,7000))throw failed;
         InternetHandle c{WinHttpConnect(s.h,host.c_str(),INTERNET_DEFAULT_HTTPS_PORT,0)};
@@ -43,13 +37,10 @@ struct Transport{
         headers+=extra;
         if(epoch!=generation||health::blockLookups||!WinHttpSendRequest(r.h,headers.c_str(),DWORD(headers.size()),bytes.empty()?nullptr:bytes.data(),DWORD(bytes.size()),DWORD(bytes.size()),0)||
            !WinHttpReceiveResponse(r.h,nullptr))throw failed;
+        wipe(bytes);wipe(headers);wipe(extra);
         Reply reply{};DWORD size=sizeof(reply.code);
         if(!WinHttpQueryHeaders(r.h,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&reply.code,&size,nullptr))throw failed;
-        if(reply.code==412||reply.code==409)throw Error{L"Event changed. Refresh before editing."};
-        if(reply.code==401)throw Error{L"Reconnect calendar account"};
-        if(reply.code==403)throw Error{L"Calendar access denied"};
-        if(reply.code==429)throw Error{L"Rate limited. Try later."};
-        if(reply.code<200||reply.code>=300)throw Error{L"Calendar request rejected"};
+        checkReply(reply.code,account!=nullptr,host==L"oauth2.googleapis.com");
         wchar_t etag[256]{};size=sizeof(etag);
         if(WinHttpQueryHeaders(r.h,WINHTTP_QUERY_ETAG,nullptr,etag,&size,nullptr))reply.etag=etag;
         string raw;char block[16384];DWORD n;

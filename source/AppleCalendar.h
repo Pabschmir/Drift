@@ -11,6 +11,7 @@ Location resolve(const Location& base,Str link){
     if(link.starts_with(L"https://")){
         auto slash=link.find(L'/',8);if(slash==Str::npos)throw fail;
         dest.host=lower(link.substr(8,slash-8));link.erase(0,slash);
+        if(dest.host.ends_with(L":443"))dest.host.resize(dest.host.size()-4);
         const Str suffix=L"-caldav.icloud.com";
         if(dest.host!=L"caldav.icloud.com"){
             if(!dest.host.ends_with(suffix)||dest.host.front()!=L'p')throw fail;
@@ -27,8 +28,9 @@ Location resolve(const Location& base,Str link){
 }
 
 struct Client:Transport{
+    Grant* staged=nullptr;
     Reply operator()(PCWSTR verb,const Location& dest,const Str& content,Str extra)const{
-        Login account;
+        Login account(false,staged);
         auto checked=resolve({},dest.url());
         return request(verb,checked.host,checked.path,content,extra,Str(verb)==L"PUT"?L"text/calendar; charset=utf-8":L"application/xml; charset=utf-8",&account);
     }
@@ -60,7 +62,7 @@ template<class Send> vector<Folder> discover(Send send){
         auto loc=resolve(home,field(row,L"./*[local-name()='href']"));
         if(!loc.path.ends_with(L"/"))loc.path+=L"/";
         auto grants=row.SelectSingleNode(L".//*[local-name()='current-user-privilege-set']");
-        bool writable=!grants||grants.SelectSingleNode(L".//*[local-name()='write' or local-name()='all' or local-name()='write-content']");
+        bool writable=grants&&grants.SelectSingleNode(L".//*[local-name()='write' or local-name()='all' or local-name()='write-content']");
         if(loc.path.size()>1&&!name.empty()&&result.size()<64)result.push_back({loc,name.substr(0,96),writable});
     }
     if(result.empty())throw Error{L"No Apple calendars available"};
@@ -78,7 +80,7 @@ template<class Send> vector<ui::Event> pull(Send send,Location calendar){
         auto href=resolve(calendar,field(row,L"./*[local-name()='href']"));
         auto data=field(row,L".//*[local-name()='calendar-data']");
         auto tag=field(row,L".//*[local-name()='getetag']");
-        if(!href.path.starts_with(calendar.path)||data.empty())throw Error{L"Incomplete calendar response"};
+        if(href.host!=calendar.host||!href.path.starts_with(calendar.path)||data.empty())throw Error{L"Incomplete calendar response"};
         auto events=ui::events(data);
         Str uid;wistringstream lines(data);Str line;
         while(getline(lines,line))if(line.starts_with(L"UID:")){uid=line.substr(4);if(uid.ends_with(L"\r"))uid.pop_back();break;}

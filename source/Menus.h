@@ -7,6 +7,7 @@ void option(int id,Str name,bool selected=false,wchar_t glyph=0,Art image={}){
 }
 void separator(){option(0,L"");}
 void newInstance(const Item& item){
+    if(item.path==L"drift:settings"){if(!test)preferencesWindow::open();return;}
     if(!test&&item.path==L"drift:translate"){translation::open();return;}
     if(!test&&item.path==L"drift:notes"){sticky::create({});return;}
     if(test||item.kind!=APP||item.path.empty())return;
@@ -90,6 +91,10 @@ void menu(int index,int tool,MenuOrigin origin){
     if(origin==MenuOrigin::DesktopBar){
         if(index<0||menuItem.kind!=APP||!matchesDockWindow(menuItem,titleWindow))return;
         menuItem.hwnd=titleWindow;
+    }
+    if(index>=0&&menuItem.path==L"drift:settings"){
+        option(13,L"Show Settings");option(98,L"Close Settings");
+        finishCommands();showPanel(COMMANDS);return;
     }
     if(index>=0&&menuItem.path==L"drift:translate"){
         option(13,L"Open Translate");

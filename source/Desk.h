@@ -131,7 +131,7 @@ void controls(Str key){
     for(int i:opt.widgets.order)offer(Str(opt.widgets.zone[i]?L"Hide ":L"Show ")+ui::labels[i]+L" · Widgets",L"Top bar",[i]{
         hidePanel();opt.widgets.move(i,opt.widgets.zone[i]?0:3);apply();
     });
-    for(auto& t:tray)if(!t.path.empty())offer(L"Tray · "+t.name,pinnedTray(t.path)?L"Unpin":L"Pin",[path=t.path]{hidePanel();pinTray(path);drawBar();});
+    for(auto& t:tray)if(!t.path.empty()&&!t.unidentified())offer(L"Tray · "+t.name,pinnedTray(t.path)?L"Unpin":L"Pin",[path=t.path]{hidePanel();pinTray(path);drawBar();});
     auto old=std::move(::rows);int saved=page;
     for(int target:navOrder){
         page=target;buildRows();

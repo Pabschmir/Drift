@@ -84,6 +84,12 @@ try {
         Get-DriftTestSlice Host 'if(w==bar&&taskbarCreated&&msg==taskbarCreated&&!closing)' "`n    }"
         '}'
         'return -1;}'
+        'void powerNotice(HWND w,UINT msg,UINT wp){'
+        Get-DriftTestSlice Host 'if(w==bar&&msg==WM_POWERBROADCAST&&wp==PBT_APMRESUMEAUTOMATIC' 'if(w==bar&&!test){if(msg==WM_TIMECHANGE'
+        '}'
+        'int releaseTick(HWND w,UINT wp){'
+        Get-DriftTestSlice Host 'if(w==bar&&wp==releaseTimer){' 'if(w==bar&&wp==taskbarRetry){'
+        'return -1;}'
         'void watchdog(UINT wp){'
         Get-DriftTestSlice Host 'if(wp==17&&guardProcess&&!releasingShell){' "`n        }"
         '}'
@@ -135,6 +141,12 @@ try {
     & "$out/tray-ipc-$native.exe"
     if($LASTEXITCODE){throw "Owned tray IPC failure $LASTEXITCODE"}
     $exe="$out/replay-$native.exe"
+    & $exe --0112
+    if($LASTEXITCODE){throw "Secondary rapid re-show failed"}
+    & $exe --0111
+    if($LASTEXITCODE){throw "Secondary regression failed"}
+    & $exe --recovery
+    if($LASTEXITCODE){throw "Recovery invariants failed"}
     # Exercise the observation reader on synthetic data, even on headless builders.
     $screen='M 1 1 0 0 1920 1080 0 30 1920 1080 0 0'
     $fixture="$out/reader-test.trace"

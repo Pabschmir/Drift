@@ -1,5 +1,7 @@
 // Test-only Win32 substitutes. No SDK headers, handles, hooks, registry or desktop access.
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include <memory>
 #include <functional>
 #include <atomic>
@@ -38,9 +40,9 @@ enum { FALSE=0,TRUE=1,SW_HIDE=0,SW_SHOWNOACTIVATE=4,WAIT_TIMEOUT=258,WAIT_OBJECT
     ABM_NEW=0,ABM_REMOVE,ABM_QUERYPOS,ABM_SETPOS,ABM_GETSTATE,ABM_SETSTATE,
     ABE_LEFT=0,ABE_TOP,ABE_RIGHT,ABE_BOTTOM,ABS_AUTOHIDE=1,APPBAR=42,
     OBJID_WINDOW=0,CHILDID_SELF=0,SYNCHRONIZE=1,EVENT_MODIFY_STATE=2,
-    EVENT_OBJECT_SHOW=1,WINEVENT_OUTOFCONTEXT=0,WINEVENT_SKIPOWNPROCESS=1,
+    EVENT_OBJECT_SHOW=1,EVENT_OBJECT_HIDE=2,WINEVENT_OUTOFCONTEXT=0,WINEVENT_SKIPOWNPROCESS=1,
     QS_ALLINPUT=1,PM_REMOVE=1,SWP_NOSIZE=1,SWP_NOACTIVATE=2,SWP_NOZORDER=4,
-    SWP_ASYNCWINDOWPOS=8,WM_COPYDATA=74,SMTO_ABORTIFHUNG=2 };
+    SWP_ASYNCWINDOWPOS=8,SWP_HIDEWINDOW=16,SWP_NOSENDCHANGING=32,SWP_NOMOVE=64,SWP_NOOWNERZORDER=128,WM_COPYDATA=74,SMTO_ABORTIFHUNG=2 };
 void require(bool value,const string& msg){if(!value) throw runtime_error(msg);}
 
 // Opaque identities. The foreign proxy always precedes the genuine primary.
@@ -67,7 +69,8 @@ struct World {
     HWND task=ids+12;
     bool shell=true,attached=true,foreign=false,pref=false,timeout=false,dead=false;
     int reshow=0,reshowSecond=0;
-    bool cancelDuringHide=false;
+    DWORD secondaryThread=1;
+    bool cancelDuringHide=false,stallSecond=false; int exitCode=2;
     int delayHide=0,delayShow=0,returnAfter=0,readyCount=0,prefWrites=0,hideWrites=0,hookCount=0;
     bool dieAtHide=false,rejectShowOnce=false,pendingHide=false,pendingShow=false,failHook=false,rejectSecond=false,rejectAuto=false,stopEarly=false,loseDuringHide=false;
     bool failHide=false,failSet=false,failRemove=false,staleOverflow=false;
@@ -120,7 +123,7 @@ HWND GetShellWindow(){return sim.shell?ids+15:nullptr;}
 DWORD GetWindowThreadProcessId(HWND w,DWORD* pid){
     if(!w) return 0;
     *pid=((w==overflow && sim.foreignOverflow) || (w==proxy && !sim.ambiguous) || w==foreignBar || (w==secondary && sim.foreign))?999:DWORD(10+sim.generation);
-    return w==overflow?sim.overflowThread:w==ids+19?sim.senderThread:1;
+    return w==secondary?sim.secondaryThread:w==overflow?sim.overflowThread:w==ids+19?sim.senderThread:1;
 }
 HWND FindWindowExW(HWND,HWND prev,const wchar_t* cls,const wchar_t*){
     if(!wcscmp(cls,L"Shell_TrayWnd")) return !prev?proxy:prev==proxy?sim.task:nullptr;
@@ -169,6 +172,7 @@ bool ShowWindowAsync(HWND w,int command){
     if(sim.mutation=="skip-show" && show && w==sim.task) return true;
     if(show&&sim.rejectShowOnce){sim.rejectShowOnce=false;return false;}
     if(!show)++sim.hideWrites;
+    if(!show&&w==secondary&&sim.stallSecond)return true;
     if(!show&&sim.rejectSecond&&w==secondary)return false;
     if(w==sim.task){
         if(!show&&sim.loseDuringHide){lose();return true;}
@@ -226,11 +230,16 @@ UINT GetDpiForWindow(HWND){return sim.overflowDpi;}
 bool GetWindowRect(HWND w,RECT* rect){*rect=sim.overflowBounds;return w==overflow;}
 bool GetMonitorInfoW(HMONITOR monitor,MONITORINFO* info){info->rcWork=sim.workBounds;return monitor==ids+20;}
 bool IsWindow(HWND w){return w==overflow;}
-void SetWindowPos(HWND w,HWND,int x,int y,int,int,int){
+bool SetWindowPos(HWND w,HWND,int x,int y,int,int,int flags){
+    if(w==secondary){
+        require(flags==(SWP_HIDEWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_NOSENDCHANGING|SWP_ASYNCWINDOWPOS),"unexpected secondary operation");
+        return ShowWindowAsync(w,SW_HIDE);
+    }
     require(x==5&&y==6,"wrong restore position");
     require(w==overflow,"unexpected reposition");
     ++sim.overflowMoves;
     if(sim.staleOverflow) sim.fail("stale");
+    return true;
 }
 int SetTimer(HWND,UINT id,UINT delay,void*){
     if(id==99){
@@ -275,9 +284,13 @@ void DispatchMessageW(MSG*){}
 DWORD MsgWaitForMultipleObjects(int,HANDLE*,int,DWORD,int);
 void shellTrace(const wchar_t*){}
 DWORD GetLastError(){return 0;}
-bool GetExitCodeProcess(HANDLE,DWORD* code){*code=2;return true;}
+bool GetExitCodeProcess(HANDLE,DWORD* code){*code=sim.exitCode;return true;}
 vector<string> stages;
-void shellStage(const char* stage,DWORD=0){stages.push_back(stage);}
+bool tracing=false;
+void shellStage(const char* stage,DWORD code=0){
+    stages.push_back(stage);
+    if(tracing)cout<<sim.now<<" "<<stage<<" "<<code<<"\n";
+}
 bool shellFailure(const char* stage,DWORD code=0){shellStage(stage,code);return false;}
 namespace shellGuard {
 DWORD waitForGuard(DWORD count,HANDLE* events,DWORD budget){
@@ -308,6 +321,11 @@ void post(HWND,function<void()> completion){
 }
 void workOnce(){require(bool(sim.worker),"no worker");exchange(sim.worker,{})();}
 void finishOnce(){require(bool(sim.completion),"no completion");exchange(sim.completion,{})();}
+constexpr UINT WM_POWERBROADCAST=0x218,PBT_APMRESUMEAUTOMATIC=18;
+bool placing=false,inMenu=false;
+namespace displays {bool dirty=false;}
+namespace preferencesWindow {bool visible(){return false;}}
+void drawPanel(){}
 void position();
 #include "CurrentShell.inc"
 Ticket menu;
@@ -330,7 +348,7 @@ bool SetEvent(HANDLE e){
     else if(e==readyHandle){
         ++sim.readyCount;
         if(sim.mutation=="early-ready")sim.actual.primary=true;
-        if(sim.actual.primary||!sim.actual.hide||(sim.attached&&sim.actual.second)||sim.pendingHide||
+        if(sim.actual.primary||!sim.actual.hide||(sim.attached&&sim.actual.second&&(!guardLink.state||guardLink.state->secondaryPending!=1))||sim.pendingHide||
            sim.parentDead||sim.stopEarly||!sim.shell||!sim.task) sim.fail("false-ready");
         if(sim.mutation=="early-ready")sim.actual.primary=false;
         replaceBar=true;taskbarAttempts=0;KillTimer(bar,99);
@@ -376,6 +394,27 @@ DWORD MsgWaitForMultipleObjects(int,HANDLE*,int,DWORD delay,int){
     require(++sim.waits<=256 && delay<=1250,"guard did not quiesce");
     while(true){
         auto e=nextEvent();
+        if(e=="late-pair"){
+            require(sim.actual.second&&sim.stallSecond&&sim.hideWrites==3,"bad fixture state");
+            sim.stallSecond=false;
+            // Both transitions occurred between visibility samples on a responsive shell.
+            secondaryBars::shown(nullptr,EVENT_OBJECT_HIDE,secondary,OBJID_WINDOW,CHILDID_SELF,sim.secondaryThread,DWORD(sim.now-50));
+            secondaryBars::shown(nullptr,EVENT_OBJECT_SHOW,secondary,OBJID_WINDOW,CHILDID_SELF,sim.secondaryThread,DWORD(sim.now-40));
+            return WAIT_OBJECT_0+2;
+        }
+        if(e=="verify-pair"){
+            require(!sim.actual.second&&!sim.actual.primary&&sim.hideWrites==4&&replaceBar,"secondary still visible after observed hide and re-show");
+            continue;
+        }
+        if(e=="launch-burst"){
+            sim.stallSecond=true;sim.actual.second=true;secondaryBars::dirty=true;
+            return WAIT_OBJECT_0+2;
+        }
+        if(e=="pending-check"){
+            require(!sim.actual.primary&&sim.actual.second&&sim.hideWrites==3&&replaceBar,"primary lost or duplicate hide");
+            sim.stallSecond=false;sim.actual.second=false; // queued operation finally observed
+            continue;
+        }
         if(e=="scan"){
             sim.now+=delay;
             return WAIT_TIMEOUT;
@@ -502,12 +541,13 @@ void resetSession(){
     appbars::mainBar={};appbars::secondBar={};appbars::current={};
     appbars::attempts=appbars::generation=0;
     appbars::available=appbars::armed=false;
-    secondaryBars::dirty=false;secondaryBars::primaryTask=nullptr;
+    secondaryBars::watchHidden=secondaryBars::dirty=false;secondaryBars::primaryTask=nullptr;
     trayUpdates::receiver=nullptr;trayUpdates::bound={};trayUpdates::revision=0;trayRequest=0;adjustedTray={};
     menu.reset();trayActionBusy={};trayBusy={};pendingTray={};queuedTray={};trayPopup={};clickDue=0;
     closing=replaceBar=false;
     companion::bounds={};companion::edge=-1;
     wantTaskbar=true;taskbarAttempts=0;
+    releasePending=false;endingGuard=nullptr;releaseHints=releaseChecks=0;
     guardLink={};guardProcess=nullptr;recoveryBlocked=releasingShell=false;guardExits=0;
 }
 Outcome run(const vector<string>& events,const string& mutation=""){
@@ -756,8 +796,11 @@ void guardChecks(){
     replaceBar=true;
     restoreShell(); // wait expired, writer still alive
     require(!sim.actual.primary&&!sim.actual.second&&sim.actual.hide&&recoveryBlocked&&
-            !guardProcess&&!guardLink.state&&!replaceBar,"parent raced live guard");
+            !guardProcess&&guardLink.state==&s&&releasePending&&endingGuard==guardHandle&&!replaceBar,"parent raced live guard");
+    require(!checkRelease(),"early ownership transfer");
     require(restore(s),"delayed independent cleanup");
+    s.finished=1;sim.dead=true;
+    require(checkRelease()&&!recoveryBlocked&&!releasePending&&!guardLink.state,"verified late handoff");
     bool on=false;
     require(!toggle(s,on),"preference accepted after release");
     sim.verify();require(sim.errors.empty(),"handoff cleanup");
@@ -952,8 +995,36 @@ void synthetic(istream& input){
     cout<<"PASS synthetic fixtures="<<names.size()<<" clean="<<names.size()-known<<" expected-findings="<<known
         <<" permutations="<<permutations<<" replay=identical digest="<<hex<<digest<<"\n";
 }
+#include "cost.inc"
+#include "recovery.inc"
+void regression0112(){
+    resetSession();tracing=true;position();
+    shellGuard::Journal s{};s.launch=appbars::probe();
+    guardLink={&s,doneHandle};guardProcess=guardHandle;
+    sim.events={"launch-burst","late-pair","verify-pair","scan","hidden-check","stop"};
+    sim.exitCode=shellGuard::run(s,parentHandle,doneHandle,readyHandle);
+    require(!sim.exitCode&&!s.secondaryPending&&sim.actual.primary&&sim.actual.second&&sim.cursor==sim.events.size(),"incomplete restore");
+    puts("PASS confirmed secondary hide and immediate re-show between samples, then clean release");
+}
+void regression0111(){
+    resetSession();tracing=true;
+    sim.actual.hide=sim.expected.hide=true;
+    position();shellGuard::Journal s{};s.launch=appbars::probe();
+    guardLink={&s,doneHandle};guardProcess=guardHandle;
+    sim.events={"launch-burst","scan","scan","pending-check","scan","hidden-check","stop"};
+    sim.exitCode=shellGuard::run(s,parentHandle,doneHandle,readyHandle);
+    sim.dead=true;shellStage("guard.exit",sim.exitCode);
+    if(sim.exitCode)watchdog(17);else restoreShell();
+    require(!sim.exitCode&&!recoveryBlocked&&sim.readyCount==1&&sim.cursor==sim.events.size()&&
+        sim.actual.primary&&sim.actual.second&&sim.actual.hide,"secondary timeout disabled primary replacement");
+    puts("PASS 0111 secondary timeout during active replacement");
+}
 int main(int argc,char** argv){
     try{
+        if(argc==2&&(string(argv[1])=="--idle"||string(argv[1])=="--cost"))return costs(argv[1]);
+        if(argc==2&&string(argv[1])=="--recovery"){recoveryChecks();return 0;}
+        if(argc==2&&string(argv[1])=="--0112"){regression0112();return 0;}
+        if(argc==2&&string(argv[1])=="--0111"){regression0111();return 0;}
         require(argc==2,"provide one trace path");
         ifstream input(argv[1],ios::binary|ios::ate);
         require(input && input.tellg()>0 && input.tellg()<=4*1024*1024,"missing or oversized trace");

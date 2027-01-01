@@ -34,6 +34,10 @@ Str packageId(HWND w){
 bool matchesDockWindow(const Item& app,HWND window){
     if(!IsWindow(window)||!app.owns(window))return false;
     DWORD pid=0;GetWindowThreadProcessId(window,&pid);
+    if(app.path==L"drift:settings"){
+        wchar_t name[64]{};GetClassNameW(window,name,64);
+        return pid==GetCurrentProcessId()&&!wcscmp(name,L"DriftPreferences")&&IsWindowVisible(window);
+    }
     if(app.path==L"drift:notes"||app.path==L"drift:translate"){
         wchar_t cls[64]{};GetClassNameW(window,cls,64);
         return pid==GetCurrentProcessId()&&!wcscmp(cls,app.path==L"drift:notes"?L"Drift.Sticky":L"Drift.Translate");
@@ -196,6 +200,7 @@ BOOL CALLBACK collect(HWND w,LPARAM data){
     GetWindowThreadProcessId(w,&pid);
     if(pid==GetCurrentProcessId()){
         wchar_t cls[64]{};GetClassNameW(w,cls,64);
+        if(!wcscmp(cls,L"DriftPreferences"))addDockApp(*reinterpret_cast<vector<Item>*>(data),L"drift:settings",L"drift:settings",w);
         if(!wcscmp(cls,L"Drift.Translate"))addDockApp(*reinterpret_cast<vector<Item>*>(data),L"drift:translate",L"drift:translate",w);
         if(!wcscmp(cls,L"Drift.Sticky"))addDockApp(*reinterpret_cast<vector<Item>*>(data),L"drift:notes",L"drift:notes",w);
         return TRUE;

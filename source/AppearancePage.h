@@ -271,18 +271,8 @@ void paint(Paint& p,const Colors& c){
         text(label,right-w,y-15,w,30,13,readable(primary?c.bg:c.ink,fill),true,true);
     };
     UINT title=readable(c.ink,c.bg);
-    bool busyFill=false;
-    if(t::active()){
-        const auto& layer=t::layer(personal::Settings);
-        for(int i=0;i<layer.n;i++){
-            auto color=layer.stops[i].color;
-            UINT rgb=(UINT(color.r*255)<<16)|(UINT(color.g*255)<<8)|UINT(color.b*255);
-            UINT tint=a::blend(c.bg,rgb,int(color.a*layer.intensity*treatment::alpha(4)));
-            if(readable(title,tint)!=title){busyFill=true;break;}
-        }
-    }
-    if(!c.hc&&(busyFill||treatment::alpha(4)<.54f)){p.box(X-6,9,172,37,10,c.card,.92f);p.box(width-169,10,151,35,10,c.card,.92f);title=c.ink;}
-    text(L"Appearance",X,9,220,38,design::type::page,title,false,true);
+    // The common window tint also protects the title and caption buttons.
+    text(L"Appearance",201+sideExtra(),9,220,38,design::type::page,title,false,true);
     for(int i=0;i<4;i++){
         int x=width-167+i*39;
         bool enabled=i>=2||preferencesWindow::available(i==1);

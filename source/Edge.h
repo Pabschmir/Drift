@@ -3,6 +3,7 @@ HHOOK startHook=nullptr;
 HANDLE guardProcess=nullptr;
 bool recoveryBlocked=false,releasingShell=false;
 unsigned guardExits=0;
+LONG secondaryStatus=0;
 // Separate user intent from guard lifetime. Exiting Drift restores Explorer
 // without turning off the preference for the next sign-in.
 bool wantTaskbar=false;
@@ -53,10 +54,55 @@ int guardMain(DWORD pid){
     return code;
 }
 shellGuard::Link guardLink;
+// Keep the session lease until the old writer has stopped AND restoration
+// is verified. A timeout cannot transfer ownership or discard the journal.
+constexpr UINT releaseTimer=181;
+HANDLE endingGuard=nullptr;
+bool releasePending=false;
+unsigned releaseChecks=0,releaseHints=0;
+void releaseHint(){
+    // One extra check for a late Explorer return or resume after exhaustion.
+    if(!test&&!closing&&releasePending&&releaseChecks>=6&&releaseHints<2){
+        ++releaseHints;
+        if(!SetTimer(bar,releaseTimer,350,nullptr))shellStage("ui.release.timer.failed");
+    }
+}
+void scheduleRelease(){
+    if(test||closing||!releasePending)return;
+    if(releaseChecks>=6){shellStage("ui.release.exhausted");return;}
+    unsigned delay=min(10000u,350u<<releaseChecks++);
+    if(!SetTimer(bar,releaseTimer,delay,nullptr))shellStage("ui.release.timer.failed");
+}
+bool checkRelease(){
+    KillTimer(bar,releaseTimer);
+    if(!releasePending)return true;
+    if(releasingShell||!guardLink.state)return false;
+    if(endingGuard){
+        if(WaitForSingleObject(endingGuard,0)!=WAIT_OBJECT_0)return false;
+        CloseHandle(endingGuard);endingGuard=nullptr;
+        shellStage("ui.release.exited");
+    }
+    auto& state=*guardLink.state;
+    LONG result=shellGuard::read(state.finished);
+    if(!result){
+        // Unexpected death during the wait. Attempt the journal once only.
+        result=shellGuard::restore(state)?1:-1;
+        InterlockedExchange(&state.finished,result);
+    }
+    if(!shellGuard::verifyRelease(state))return false;
+    guardLink.close();releasePending=false;
+    recoveryBlocked=guardExits>=8;
+    shellStage("ui.release.verified");
+    return true;
+}
 void restoreShell(){
     if(releasingShell)return;
+    if(releasePending){
+        if(closing)checkRelease();
+        return;
+    }
     releasingShell=true;
-    cancelTrayWork();trayUpdates::stop();KillTimer(bar,17);replaceBar=false;
+    secondaryStatus=0;replaceBar=false;cancelTrayWork();trayUpdates::stop();KillTimer(bar,17);
     if(guardProcess){
         if(!SetEvent(guardLink.done))shellStage("ui.release.failed",GetLastError());
         DWORD wait=shellGuard::waitForGuard(1,&guardProcess,1500);
@@ -69,17 +115,27 @@ void restoreShell(){
             auto& state=*guardLink.state;
             LONG result=shellGuard::read(state.finished);
             safe=result?result==1:shellGuard::restore(state);
-            if(!result)shellStage(safe?"ui.recovered":"ui.recovery.rejected");
+            if(!result){
+                InterlockedExchange(&state.finished,safe?1:-1);
+                shellStage(safe?"ui.recovered":"ui.recovery.rejected");
+            }
         }else if(wait==WAIT_TIMEOUT)shellStage("ui.release.timeout");
         else shellStage("ui.release.wait.failed",GetLastError());
         if(safe)shellStage("ui.restore.confirmed");
         if(!safe){
             recoveryBlocked=true;
+            if(!closing){
+                releasePending=true;releaseHints=releaseChecks=0;
+                if(wait!=WAIT_OBJECT_0)endingGuard=exchange(guardProcess,nullptr);
+                scheduleRelease();
+            }
             shellStage("ui.recovery.blocked");
         }
-        CloseHandle(guardProcess);guardProcess=nullptr;
+        if(guardProcess){CloseHandle(guardProcess);guardProcess=nullptr;}
     }
-    guardLink.close();releasingShell=false;
+    if(!releasePending)guardLink.close();
+    if(!closing)scanTray();
+    releasingShell=false;
     shellStage("ui.inactive");
 }
 bool launchGuard(){
@@ -114,17 +170,17 @@ bool launchGuard(){
     return true;
 }
 void startReplacement(){
-    if(test||closing||replaceBar||releasingShell||guardProcess||recoveryBlocked||!wantTaskbar)return;
+    if(test||closing||replaceBar||releasingShell||guardProcess||recoveryBlocked||releasePending||!wantTaskbar)return;
     appbars::refresh();
     if(!appbars::settled()){
         shellStage(appbars::available?"ui.placement.pending":"ui.shell.unavailable");
         appbars::schedule();return;
     }
     shellStage("ui.placed");
+    cancelTrayWork();
     replaceBar=launchGuard();
     if(!replaceBar){
         restoreShell();controlHint=L"Waiting for Windows taskbar";retryTaskbar();
-        if(!closing)scanTray();
     }
     else{
         shellStage("ui.active");
@@ -132,12 +188,36 @@ void startReplacement(){
         if(controlHint==L"Waiting for Windows taskbar")controlHint.clear();
     }
 }
+void manualTaskbarRetry(){
+    if(test||closing||health::safe||releasingShell)return;
+    if(replaceBar){
+        if(guardProcess&&guardLink.state&&WaitForSingleObject(guardProcess,0)==WAIT_TIMEOUT&&
+           shellGuard::read(guardLink.state->secondaryPending)){
+            InterlockedExchange(&guardLink.state->secondaryRetry,1);
+            shellStage("ui.retry.secondary");
+        }
+        return;
+    }
+    if(guardProcess)return;
+    shellStage("ui.retry.manual");
+    releaseHints=releaseChecks=0;
+    if(!checkRelease()){
+        scheduleRelease();
+        shellStage("ui.retry.unverified");
+        MessageBoxW(bar,L"Windows has not confirmed taskbar restoration. Drift will keep the dock available. Check Startup.log for details.",L"Drift",MB_OK|MB_ICONWARNING);
+        return;
+    }
+    KillTimer(bar,taskbarRetry);
+    taskbarAttempts=guardExits=0;recoveryBlocked=false;
+    appbars::cancel();appbars::attempts=0;
+    if(wantTaskbar)retryTaskbar();
+}
 void swapShell(){
     if(health::safe)return;
     if(test)return;
     if(recoveryBlocked&&!wantTaskbar){
-        MessageBoxW(bar,L"Check the Windows taskbar and exit Drift before retrying replacement. The previous restoration could not be confirmed.",L"Drift",MB_OK);
-        return;
+        manualTaskbarRetry();
+        if(recoveryBlocked)return;
     }
     bool next=!wantTaskbar;
     if(!dockIntent::store(next)){

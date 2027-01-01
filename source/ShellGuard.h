@@ -6,11 +6,29 @@ bool isExplorerBar(HWND w){
     DWORD pid=appbars::owner(GetShellWindow());
     return pid&&appbars::owner(w)==pid;
 }
-bool dirty=false;
+bool dirty=false,watchHidden=false;
 HWND primaryTask=nullptr;
-void CALLBACK shown(HWINEVENTHOOK,DWORD,HWND w,LONG object,LONG child,DWORD,DWORD){
-    if(w&&object==OBJID_WINDOW&&child==CHILDID_SELF&&
-       (w==primaryTask||isExplorerBar(w)))dirty=true;
+// Same thread as run(). Out-of-context WinEvents can be delivered together
+// after a settle pass, even when no IsWindowVisible sample saw the hide.
+shellGuard::Journal* ledger=nullptr;
+void CALLBACK shown(HWINEVENTHOOK,DWORD event,HWND w,LONG object,LONG child,DWORD thread,DWORD when){
+    if(!w||object!=OBJID_WINDOW||child!=CHILDID_SELF)return;
+    if(event==EVENT_OBJECT_HIDE&&!watchHidden)return;
+    if(w==primaryTask){if(event==EVENT_OBJECT_SHOW)dirty=true;return;}
+    if(!isExplorerBar(w))return;
+    dirty=true;
+    if(!ledger||!thread||!watchHidden)return;
+    auto now=GetTickCount64();
+    for(auto& r:ledger->others){
+        if(r.hwnd!=w||r.stage!=shellGuard::hiding||r.thread!=thread||!r.deferred)continue;
+        // Compare the event's generation time, not the callback arrival time.
+        // Ignore old and future events, including across DWORD tick wrap.
+        if(now-r.postedAt>0x7fffffffULL||DWORD(when-DWORD(r.postedAt))>now-r.postedAt)return;
+        if(event==EVENT_OBJECT_HIDE){r.hiddenAt=when;r.sawHide=true;}
+        if(event==EVENT_OBJECT_SHOW&&r.sawHide&&DWORD(when-r.hiddenAt)<0x80000000u)
+            r.sawReturn=true;
+        return;
+    }
 }
 }
 namespace shellGuard {
@@ -71,26 +89,71 @@ bool change(const Identity& id,bool on,Journal* claim=nullptr){
     return shellFailure("autohide.readback.timeout");
 }
 bool current(Window& record,const Identity& id,bool primary){
+    DWORD pid{};
+    if(!record.thread||GetWindowThreadProcessId(record.hwnd,&pid)!=record.thread||pid!=id.pid)return false;
     return primary?record.hwnd==id.task:
         secondaryBars::isExplorerBar(record.hwnd)&&appbars::owner(record.hwnd)==id.pid;
 }
 bool hide(Window& record,HWND w,const Identity& id,bool primary,bool* posted){
     if(!IsWindowVisible(w))return true;
     if(record.stage==hiding)return true;
+    auto now=GetTickCount64();
+    // A confirmed re-show may get one later batch on the existing scan.
+    // An in-flight hide never reaches this branch, even on manual Retry.
+    if(record.deferred){
+        if(record.stage!=hidden||!posted||record.retried||now-record.burstStart<10000)return true;
+        record.deferred=false;record.retried=true;
+        shellStage("guard.secondary.retry");
+    }
+    if(!record.writes||now-record.burstStart>=10000){record.writes=0;record.burstStart=now;}
+    if(!primary&&(!posted||record.writes>=16)&&record.stage==hidden){
+        shellStage("guard.secondary.churn",record.writes);
+        record.deferred=true;
+        return true;
+    }
+    if(primary&&record.writes>=16&&posted)return shellFailure("guard.primary.churn");
     if(!posted)return shellFailure("guard.visibility.unstable",primary);
     record.hwnd=w;
+    DWORD pid{};
+    record.thread=GetWindowThreadProcessId(w,&pid);
     if(!current(record,id,primary)||appbars::probe()!=id)return shellFailure("guard.hide.owner");
     // Publish before posting. A dead writer may have queued the operation.
+    ++record.writes;
+    record.postedAt=GetTickCount64();
+    record.sawHide=record.sawReturn=false;
     InterlockedExchange(&record.stage,hiding);
-    if(ShowWindowAsync(w,SW_HIDE)){*posted=true;return true;}
+    // Keep the primary path unchanged. Request only the visibility change on
+    // secondary windows, without moving, activating or reordering Explorer.
+    bool sent=primary?ShowWindowAsync(w,SW_HIDE)!=0:
+        SetWindowPos(w,nullptr,0,0,0,0,SWP_HIDEWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|
+            SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_NOSENDCHANGING|SWP_ASYNCWINDOWPOS)!=0;
+    if(sent){*posted=true;return true;}
     InterlockedExchange(&record.stage,untouched);
     return shellFailure(primary?"guard.hide.primary.rejected":"guard.hide.secondary.rejected");
 }
 bool cover(Journal& s,const Identity& id,bool* posted){
     if(!sameProcess(id,s.owner))for(auto& w:s.others)w={};
-    if(id.task!=s.owner.task||!sameProcess(id,s.owner))s.primary={};
+    if(id.task!=s.owner.task||!sameProcess(id,s.owner)||
+       (s.primary.hwnd&&!current(s.primary,id,true)))s.primary={};
     s.owner=id;secondaryBars::primaryTask=id.task;
-    for(auto& w:s.others)if(w.hwnd&&!current(w,id,false))w={};
+    for(auto& w:s.others)if(w.hwnd){
+        if(!current(w,id,false)){w={};continue;}
+        if(w.stage==hiding&&w.deferred&&w.sawReturn&&IsWindowVisible(w.hwnd)){
+            if(appbars::probe()!=id||!current(w,id,false))return shellFailure("guard.secondary.changed");
+            // This hide completed and Explorer showed the same window again.
+            // Leave it in the journal so release still restores the window.
+            InterlockedExchange(&w.stage,hidden);
+            w.deferred=w.sawReturn=w.sawHide=false;
+            shellStage("guard.secondary.reshown");
+        }
+    }
+    if(read(s.secondaryRetry)==1&&InterlockedExchange(&s.secondaryRetry,0)==1){
+        for(auto& w:s.others)if(w.deferred&&w.stage==hidden)w.retried=false;
+        shellStage("guard.secondary.recheck");
+    }
+    // Explorer often dispatches both taskbars on the same thread. Do not
+    // queue the primary transition behind an already hidden secondary.
+    if(!hide(s.primary,id.task,id,true,posted))return false;
     int count=0;
     for(HWND w=nullptr;(w=FindWindowExW(nullptr,w,L"Shell_SecondaryTrayWnd",nullptr));){
         if(++count>128)return shellFailure("guard.enumeration.limit");
@@ -103,7 +166,7 @@ bool cover(Journal& s,const Identity& id,bool* posted){
         if(!slot)return shellFailure("guard.journal.full");
         if(!hide(*slot,w,id,false,posted))return false;
     }
-    return hide(s.primary,id.task,id,true,posted);
+    return true;
 }
 bool cancelled(HANDLE parent,HANDLE done){
     return WaitForSingleObject(parent,0)!=WAIT_TIMEOUT||WaitForSingleObject(done,0)!=WAIT_TIMEOUT;
@@ -114,7 +177,7 @@ bool settle(Journal& s,const Identity& id,HANDLE parent=nullptr,HANDLE done=null
     const bool restoring=!parent;
     bool quiet=false;
     // At the last readback allow the existing 15 ms confirmation, never
-    // another write. A permanently reappearing taskbar must still fail.
+    // another write. A permanently reappearing primary must still fail.
     // If Explorer stalls, only the independent guard can keep its lease
     // beyond the UI handoff. No additional polling in the active desktop.
     const bool extended=restoring&&independent;
@@ -145,12 +208,36 @@ bool settle(Journal& s,const Identity& id,HANDLE parent=nullptr,HANDLE done=null
                 shellStage("restore.late.compensated",primary);
                 pending|=primary?1:2;return;
             }
+            if(!restoring&&!primary&&w.deferred){
+                if(visible)return; // The journal still owns any in-flight hide.
+                w.deferred=false;
+            }
             if(visible!=restoring){pending|=primary?1:2;return;}
             InterlockedExchange(&w.stage,restoring?untouched:hidden);
         };
         check(s.primary,true);
         for(auto& w:s.others)check(w,false);
-        if(!pending&&(!startup||(quiet&&!posted)))return true;
+        if(!restoring){
+            // The primary is a separate navigation surface. Never convert an
+            // ambiguous secondary hide to "hidden", or post a second hide.
+            if(i==limit&&pending==2){
+                if(cancelled(parent,done)||appbars::probe()!=id||IsWindowVisible(id.task))
+                    return shellFailure("guard.secondary.primary.changed");
+                shellStage("guard.secondary.pending.hide",pending);
+                for(auto& w:s.others)if(w.stage==hiding)w.deferred=true;
+                pending=0;
+            }
+            if(!pending&&(!startup||(quiet&&!posted))){
+                LONG count=0;
+                for(auto& w:s.others)if(w.deferred)++count;
+                secondaryBars::watchHidden=count!=0;
+                if(read(s.secondaryPending)!=count){
+                    InterlockedExchange(&s.secondaryPending,count);
+                    shellStage(count?"guard.secondary.deferred":"guard.secondary.resolved",count);
+                }
+                return true;
+            }
+        }else if(!pending)return true;
         if(restoring&&(pending&4))return shellFailure("restore.window.changed",pending);
         if(extended&&i==limit)shellStage("restore.slow",pending);
         if(pending&&(extended?GetTickCount64()>=deadline:i>=limit))
@@ -199,6 +286,34 @@ bool restore(Journal& s,bool independent=false){
     if(appbars::probe()!=id)return shellFailure("restore.final.identity");
     return ok;
 }
+// Only the lease holder may call this after the guard has exited.
+// One observation per wakeup. Never replay a hide, force a preference, or
+// infer delivery of an outstanding hide from an already visible window.
+bool verifyRelease(Journal& s){
+    auto id=appbars::probe();
+    if(!id.task)return false;
+    bool safe=true;
+    if(sameProcess(id,s.owner)){
+        auto verify=[&](Window& w,bool primary){
+            if(w.stage==untouched||!current(w,id,primary))return;
+            bool visible=IsWindowVisible(w.hwnd)!=0;
+            if(w.stage==hiding&&visible){safe=false;return;}
+            if(visible){w={};return;}
+            safe=false;
+            if(w.stage==showing||appbars::probe()!=id||!current(w,id,primary))return;
+            InterlockedExchange(&w.stage,showing);
+            bool sent=ShowWindowAsync(w.hwnd,SW_SHOWNOACTIVATE)!=0;
+            shellStage(sent?"ui.late.compensated":"ui.late.rejected",primary);
+        };
+        verify(s.primary,true);
+        for(auto& w:s.others)verify(w,false);
+    }
+    if(!safe||!IsWindowVisible(id.task))return false;
+    LONG value=read(s.preference);
+    if(read(s.started)&&((value&~(sampledOn|sealed))==forcing||
+       autoHidden(id.task)!=desired(value)))return false;
+    return appbars::probe()==id;
+}
 bool initialize(Journal& s,HANDLE parent,HANDLE done){
     auto id=appbars::probe();
     if(!id.task||id!=s.launch)return shellFailure("guard.launch.identity");
@@ -216,8 +331,9 @@ bool initialize(Journal& s,HANDLE parent,HANDLE done){
 }
 int run(Journal& s,HANDLE parent,HANDLE done,HANDLE ready){
     if(cancelled(parent,done)){shellStage("guard.entry.cancelled");return 2;}
-    secondaryBars::dirty=false;
-    auto hook=SetWinEventHook(EVENT_OBJECT_SHOW,EVENT_OBJECT_SHOW,nullptr,secondaryBars::shown,
+    secondaryBars::dirty=false;secondaryBars::watchHidden=false;
+    secondaryBars::ledger=&s;
+    auto hook=SetWinEventHook(EVENT_OBJECT_SHOW,EVENT_OBJECT_HIDE,nullptr,secondaryBars::shown,
                               0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
     bool active=false;
     if(!hook)shellStage("guard.hook.failed");
@@ -250,6 +366,7 @@ int run(Journal& s,HANDLE parent,HANDLE done,HANDLE ready){
         observe(s,autoHidden(id.task));
         active=settle(s,id,parent,done);
     }
+    secondaryBars::ledger=nullptr;
     if(hook)UnhookWinEvent(hook);
     shellStage("restore.begin",read(s.started));
     bool restored=restore(s,true);

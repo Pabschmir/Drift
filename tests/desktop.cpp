@@ -28,12 +28,16 @@ bool available=true,placed=false,scheduled=false;
 void refresh(){}
 bool settled(){return available&&placed;}
 void schedule(){scheduled=true;}
+void cancel(){scheduled=false;}
+unsigned attempts=0;
 }
 #include "../source/TraySession.h"
 namespace shellGuard {
-struct Journal {LONG child{},finished=1;appbars::Identity launch;};
+struct Journal {LONG child{},finished=1,secondaryPending{},secondaryRetry{};appbars::Identity launch;};
 LONG read(LONG& value){return value;}
 bool restore(Journal&){return false;}
+bool canVerify=false;
+bool verifyRelease(Journal&){return canVerify;}
 struct Link {
     Journal journal{};
     Journal* state=&journal;
@@ -69,6 +73,7 @@ LRESULT CALLBACK receive(HWND,UINT,WPARAM,LPARAM){return 0;}
 int scans=0;
 void scanTray(){++scans;}
 void cancelTrayWork(){}
+namespace health{bool safe=false;}
 void shellTrace(const wchar_t*){}
 vector<string> stages;
 DWORD launchError=0;
@@ -128,7 +133,10 @@ int heldKey=0;
 #define GetCursorPos(p) (*(p)=cursor)
 #define GetDpiForWindow(w) ((w)==dock?UINT(96*scale/100):(::GetDpiForWindow)(w))
 #define GetMessagePos() MAKELONG(cursor.x,cursor.y)
+int warnings=0;
+#define MessageBoxW(...) (++warnings)
 #include "CurrentDesktop.inc"
+#undef MessageBoxW
 #undef CreateProcessW
 #undef RegisterClassW
 #undef CreateWindowExW
@@ -169,6 +177,14 @@ int exercise(){
     startReplacement();
     CHECK(wantTaskbar&&!replaceBar&&!guardProcess&&!trayUpdates::receiver&&scans==1&&!recoveryBlocked);
     CHECK(stages.size()>=3&&stages[1]=="ui.launched"&&stages[2]=="ui.child.early.exit");
+    for(int pct:{100,125,150,200}){
+        int gap=MulDiv(54,pct,100);
+        CHECK(nativeDockBottom(1440,1440,true,false,gap)==1440);
+        CHECK(nativeDockBottom(1440,1380,true,false,gap)==1380);
+        CHECK(nativeDockBottom(1440,1440,false,false,gap)==1440-gap);
+        CHECK(nativeDockBottom(1440,1440,false,true,gap)==1440);
+    }
+    puts("PASS 16 dock clearances, replacement pending, coexistence, low dock, work reservation");
     desktopArea.bottom=1386;resetEdge();
     RECT rect{};CHECK(GetWindowRect(edge,&rect)&&rect.top==1384&&rect.bottom==1440);
     auto region=CreateRectRgn(0,0,0,0);
@@ -312,8 +328,21 @@ int exercise(){
     CHECK(DestroyWindow(menu));
     puts("PASS owned surrogate popup movement, unrelated/custom/stale/late and changed work area rejected");
     puts("PASS tray artwork refresh, ambiguous and stale process, signed click, owned overflow placement and restore");
+    guardLink.journal.secondaryPending=1;
+    manualTaskbarRetry();
+    CHECK(guardLink.journal.secondaryRetry==1&&replaceBar&&trayUpdates::receiver);
     SetEvent(guardProcess);restoreShell();
     CHECK(!replaceBar&&!trayUpdates::receiver&&!guardProcess&&!recoveryBlocked);
+    recoveryBlocked=releasePending=true;
+    guardLink.journal.finished=-1;
+    guardExits=taskbarAttempts=8;
+    manualTaskbarRetry();
+    CHECK(warnings==1&&recoveryBlocked&&releasePending&&wantTaskbar&&!guardProcess&&taskbarAttempts==8);
+    shellGuard::canVerify=true;
+    manualTaskbarRetry();
+    CHECK(!recoveryBlocked&&!releasePending&&wantTaskbar&&taskbarAttempts==1&&!guardExits&&!guardProcess);
+    KillTimer(bar,taskbarRetry);
+    puts("PASS manual Retry refused unverified release and armed one verified attempt without toggling intent");
     for(auto window:{edge,dock,pop,bar})DestroyWindow(window);
     return 0;
 }

@@ -10,16 +10,25 @@ Str encode(const Str& value){
     return out;
 }
 Str field(const JObject& item,PCWSTR key){return Str(item.GetNamedString(key,L""));}
+Str refreshForm(const JObject& data){
+    auto id=field(data,L"client_id"),token=field(data,L"refresh_token"),secret=field(data,L"client_secret");
+    if(id.empty()||token.empty())throw Error{L"Reconnect Google Calendar."};
+    auto body=L"grant_type=refresh_token&client_id="+encode(id)+
+        (secret.empty()?Str{}:L"&client_secret="+encode(secret))+L"&refresh_token="+encode(token);
+    wipe(token);wipe(secret);return body;
+}
 struct Client:Transport{
     Str bearer;
+    Client(unsigned rev,Str token):Transport{rev},bearer(std::move(token)){
+        if(bearer.empty()||bearer.find_first_of(L"\r\n")!=Str::npos)throw Error{L"Google did not return a valid sign-in. Try again."};
+    }
     explicit Client(unsigned rev):Transport{rev}{
         Login login(true);auto& r=*login.record;
         if(!r.CredentialBlob||!r.CredentialBlobSize||r.CredentialBlobSize%2)throw Error{L"Reconnect Google Calendar"};
         auto data=JObject::Parse(Str(reinterpret_cast<wchar_t*>(r.CredentialBlob),r.CredentialBlobSize/2));
-        Str form=L"grant_type=refresh_token&client_id="+encode(field(data,L"client_id"))+
-            L"&client_secret="+encode(field(data,L"client_secret"))+L"&refresh_token="+encode(field(data,L"refresh_token"));
+        Str form=refreshForm(data);
         auto result=request(L"POST",L"oauth2.googleapis.com",L"/token",form,L"",L"application/x-www-form-urlencoded");
-        bearer=field(JObject::Parse(result.data),L"access_token");
+        bearer=field(JObject::Parse(result.data),L"access_token");wipe(form);wipe(result.data);
         if(bearer.empty()||bearer.find_first_of(L"\r\n")!=Str::npos)throw Error{L"Reconnect Google Calendar"};
     }
     ~Client(){if(!bearer.empty())SecureZeroMemory(bearer.data(),bearer.size()*sizeof(wchar_t));}
@@ -41,8 +50,10 @@ template<class Send>vector<Calendar> discover(const Send& send){
     vector<Calendar> list;
     pages(send,L"users/me/calendarList?maxResults=250&minAccessRole=reader",[&](JObject item){
         auto path=field(item,L"id"),role=field(item,L"accessRole");
+        UINT color=0x549DFB;auto bg=field(item,L"backgroundColor");
+        if(bg.size()==7&&bg[0]==L'#'&&bg.find_first_not_of(L"0123456789ABCDEFabcdef",1)==Str::npos)color=wcstoul(bg.c_str()+1,nullptr,16);
         if(!path.empty()&&list.size()<64)list.push_back({true,path,field(item,L"summary").substr(0,96),true,
-            role==L"owner"||role==L"writer",0x549DFB});
+            role==L"owner"||role==L"writer",color});
     });
     if(list.empty())throw Error{L"No Google calendars available"};
     return list;

@@ -1,0 +1,17 @@
+// Native dialog units, Windows keyboard navigation and system colours.
+506 DIALOGEX 0,0,292,200
+STYLE 0x80C808C8
+CAPTION "Connect iCloud Calendar"
+FONT 9, "Segoe UI"
+BEGIN
+ LTEXT "Use an app-specific password for Drift. Never enter your main Apple Account password.",-1,13,10,264,25
+ LTEXT "At Apple, open Sign-In and Security, then App-Specific Passwords. Two-factor authentication is required.",-1,13,36,267,25
+ PUSHBUTTON "Open Apple Account...",509,13,62,110,17
+ LTEXT "Apple Account &email", -1,13,86,258,10
+ EDITTEXT 507,13,98,264,16,0x0080
+ LTEXT "&App-specific password  (xxxx-xxxx-xxxx-xxxx)", -1,13,121,264,10
+ EDITTEXT 508,13,133,264,16,0x00A0
+ LTEXT "Stored by Windows on this PC.",-1,13,164,135,22
+ DEFPUSHBUTTON "Connect",1,154,166,60,20
+ PUSHBUTTON "Cancel",2,218,166,59,20
+END

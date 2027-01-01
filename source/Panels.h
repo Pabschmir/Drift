@@ -326,7 +326,11 @@ void folder(Paint& p){
 #include "WeatherPanel.h"
 #include "AIUsage.h"
 #include "Floating.h"
-namespace agenda {void redraw(){drawPanel();if(floating::dates.win)floating::dates.paint();if(preferencesWindow::visible())preferencesWindow::paint();}}
+void invalidateForecast(){
+    auto& f=floating::forecast;
+    if(f.win&&IsWindowVisible(f.win)&&!f.collapsed)f.paint();
+}
+namespace agenda {void redraw(){drawPanel();if(floating::dates.win)floating::dates.paint();}}
 int panelTarget(int area){return panel==CENTER?10:panel==INBOX?11:area;}
 float panelRadius(){
     switch(panel){
@@ -570,7 +574,12 @@ void toggleTray(){
     if(opt.nativeTray){activateTray({});return;}
     trayExpanded=!trayExpanded;
     trayFirst=0;
-    if(trayExpanded){scanTray(false,true);SetTimer(bar,35,2500,nullptr);}
+    if(trayExpanded){
+        // A paused replacement leaves Explorer in charge of native overflow.
+        // Read existing UIA hosts, but don't invoke its chevron for discovery.
+        scanTray(false,!wantTaskbar||replaceBar);
+        SetTimer(bar,35,2500,nullptr);
+    }
     else{KillTimer(bar,35);cancelTrayDiscovery();}
     drawBar();
 }

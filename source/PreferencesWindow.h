@@ -48,7 +48,7 @@ void history(bool redo){
 void close(){
     settingControl::focus=settingControl::pressed=-1;
     appearancePage::leave();
-    if(window){finish();save();personal::wizard=-1;bindings::editing=-1;ShowWindow(window,SW_HIDE);settingsFrost.sync(window,false);if(!test)SetTimer(window,1,12000,nullptr);}
+    if(window){finish();save();personal::wizard=-1;bindings::editing=-1;ShowWindow(window,SW_HIDE);if(!test&&!closing)PostMessageW(bar,REFRESH,0,0);settingsFrost.sync(window,false);if(!test)SetTimer(window,1,12000,nullptr);}
 }
 LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM key,LPARAM arg){
     int x=int(GET_X_LPARAM(arg)/scale),y=int(GET_Y_LPARAM(arg)/scale);
@@ -185,7 +185,7 @@ void open(){
         }
     }
     KillTimer(window,1);
-    if(!test){if(!visible()||IsIconic(window))ShowWindow(window,SW_RESTORE);SetForegroundWindow(window);settingsFrost.sync(window,false);}
+    if(!test){if(!visible()||IsIconic(window)){ShowWindow(window,SW_RESTORE);PostMessageW(bar,REFRESH,0,0);}SetForegroundWindow(window);settingsFrost.sync(window,false);}
     paint();
 }
 }

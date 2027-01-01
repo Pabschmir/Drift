@@ -1,4 +1,5 @@
 #include "TraySession.h"
+#include "TrayLabels.h"
 using traySession::Ticket;
 struct TrayItem{
     Str path,name,tip,key;Art snapshot;Str liveName;bool eject=false;FILETIME stamp{};Art registryArt;
@@ -9,13 +10,20 @@ struct TrayItem{
     vector<int> runtime;
     shared_ptr<atomic<bool>> retired;
     POINT click{};bool anchored=false;
+    // Only the action verifier needs the original malformed provider name.
+    Str rejectedName;
+    Art fallbackLogo;
+    vector<Str> alternateKeys; // Only retained until discovery finishes.
+    const Str& actionName()const{return rejectedName.empty()?liveName:rejectedName;}
+    bool unidentified()const{return !rejectedName.empty()&&path.starts_with(L"uia:");}
 };
 vector<TrayItem> tray;
 TrayItem ejectItem;
 traySession::Lane trayBusy,trayActionBusy;
 bool sameTrayState(const TrayItem& a,const TrayItem& b){
     if(a.scope!=b.scope||a.process!=b.process||a.callback!=b.callback||a.retired!=b.retired||a.host!=b.host||a.runtime!=b.runtime||
-       a.path!=b.path||a.name!=b.name||a.liveName!=b.liveName||a.tip!=b.tip||a.key!=b.key)return false;
+       a.path!=b.path||a.name!=b.name||a.liveName!=b.liveName||a.rejectedName!=b.rejectedName||
+       a.tip!=b.tip||a.key!=b.key)return false;
     return a.snapshot==b.snapshot||(a.snapshot&&b.snapshot&&a.snapshot->w==b.snapshot->w&&
         a.snapshot->h==b.snapshot->h&&a.snapshot->data==b.snapshot->data);
 }
@@ -31,6 +39,23 @@ void pinTray(Str path){
 }
 void redrawTrayPanel();
 #include "TrayUpdates.h"
+Str trayExecutable(HKEY key,const wchar_t* entry){
+    wchar_t raw[2048]{};DWORD bytes=sizeof(raw);
+    if(RegGetValueW(key,entry,L"ExecutablePath",RRF_RT_REG_SZ,nullptr,raw,&bytes)!=ERROR_SUCCESS)return {};
+    Str path=raw;
+    if(path.size()>38&&path[0]==L'{'&&path[37]==L'}'){
+        GUID folder{};PWSTR resolved=nullptr;
+        if(SUCCEEDED(CLSIDFromString(path.substr(0,38).c_str(),&folder))&&
+            SUCCEEDED(SHGetKnownFolderPath(folder,KF_FLAG_DONT_VERIFY,nullptr,&resolved))){
+            path=Str(resolved)+path.substr(38);CoTaskMemFree(resolved);
+        }
+    }
+    if(path.find(L'%')!=Str::npos){
+        wchar_t expanded[4096]{};auto len=ExpandEnvironmentStringsW(path.c_str(),expanded,4096);
+        if(len&&len<=4096)path=expanded;
+    }
+    return path;
+}
 vector<TrayItem> liveTray(const vector<TrayItem>& prior={}){
     // Registry records are hints for hidden icons. Discard stale owners and shell processes.
     vector<TrayItem> found;
@@ -42,30 +67,21 @@ vector<TrayItem> liveTray(const vector<TrayItem>& prior={}){
     for(DWORD n=0;n<8192;n++){
         DWORD length=size(entry);FILETIME changed{};
         if(RegEnumKeyExW(key,n,entry,&length,nullptr,nullptr,nullptr,&changed)!=ERROR_SUCCESS)break;
-        wchar_t raw[2048]={},tip[512]={};DWORD bytes=sizeof(raw);
-        if(RegGetValueW(key,entry,L"ExecutablePath",RRF_RT_REG_SZ,nullptr,raw,&bytes)!=0)continue;
-        Str path=raw;
-        if(path.size()>38&&path[0]==L'{'&&path[37]==L'}'){
-            GUID folder{};PWSTR resolved=nullptr;
-            if(SUCCEEDED(CLSIDFromString(path.substr(0,38).c_str(),&folder))&&
-                SUCCEEDED(SHGetKnownFolderPath(folder,KF_FLAG_DONT_VERIFY,nullptr,&resolved))){
-                path=Str(resolved)+path.substr(38);CoTaskMemFree(resolved);
-            }
-        }
-        if(path.find(L'%')!=Str::npos){
-            wchar_t expanded[4096]{};auto len=ExpandEnvironmentStringsW(path.c_str(),expanded,4096);
-            if(len&&len<=4096)path=expanded;
-        }
+        auto path=trayExecutable(key,entry);
         if(!ui::trayCandidate(path))continue;
         // Windows can retain many old icon records after updates. Registry
         // enumeration order does not identify the most recent artwork.
         auto [it,fresh]=registrations.try_emplace(dockKey(path),changed,found.size());
         auto& [stamp,index]=it->second;
-        if(!fresh&&CompareFileTime(&changed,&stamp)<=0)continue;
-        stamp=changed;
-        bytes=sizeof(tip);RegGetValueW(key,entry,L"InitialTooltip",RRF_RT_REG_SZ,nullptr,tip,&bytes);
         if(fresh)found.emplace_back();
-        found[index]={path,label(path),tip,entry};found[index].stamp=changed;
+        auto& app=found[index];
+        if(!fresh&&CompareFileTime(&changed,&stamp)<=0){app.alternateKeys.emplace_back(entry);continue;}
+        if(!fresh)app.alternateKeys.push_back(app.key);
+        stamp=changed;
+        wchar_t tip[512]{};DWORD bytes=sizeof(tip);
+        RegGetValueW(key,entry,L"InitialTooltip",RRF_RT_REG_SZ,nullptr,tip,&bytes);
+        app.path=path;app.name=label(path);app.key=entry;app.stamp=changed;
+        app.tip=trayLabel::malformed(tip)?L"":tip;
     }
     map<Str,traySession::Process> live;
     HANDLE processes=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
@@ -90,7 +106,10 @@ vector<TrayItem> liveTray(const vector<TrayItem>& prior={}){
     if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))){
         for(auto& app:found){
             auto cached=find_if(prior.begin(),prior.end(),[&](auto& old){return old.process==app.process&&old.path==app.path&&old.key==app.key&&CompareFileTime(&old.stamp,&app.stamp)==0;});
-            if(cached!=prior.end())app.snapshot=cached->registryArt;
+            if(cached!=prior.end()){
+                app.snapshot=cached->registryArt;
+                if(!cached->rejectedName.empty())app.fallbackLogo=cached->snapshot;
+            }
             if(!app.snapshot)app.snapshot=snapshotArt(factory.Get(),key,app.key.c_str());
             if(!app.snapshot)app.snapshot=fileArt(app.path);
             app.registryArt=app.snapshot;
@@ -148,7 +167,7 @@ Str uiaText(IUIAutomationElement* e,int prop,bool fold=true){
     else if(prop==1)e->get_CurrentClassName(&b);
     else if(prop==2)e->get_CurrentAutomationId(&b);
     else e->get_CurrentHelpText(&b);
-    Str text=b?b:L"";SysFreeString(b);
+    Str text(b?b:L"",b?SysStringLen(b):0);SysFreeString(b);
     text.erase(0,text.find_first_not_of(L" \r\n\t"));
     return fold?lower(text):text;
 }
@@ -232,7 +251,9 @@ struct TrayControls{
                 if(arrow!=chevronOnly||key==L"explorer"||key==L"windows explorer")continue;
                 int pid=0;
                 if(FAILED(el->get_CurrentProcessId(&pid))||DWORD(pid)!=shell.pid)continue;
-                result.push_back({el,name,uiaText(el.Get(),3),host,trayRuntime(el.Get())});
+                auto help=uiaText(el.Get(),3);
+                if(help.size()>512||trayLabel::malformed(help))help.clear();
+                result.push_back({el,name,std::move(help),host,trayRuntime(el.Get())});
             }
             if(!result.empty())break;
         }
@@ -293,6 +314,7 @@ void discoverOverflow(TrayControls& controls){
         }
     }
 }
+#include "TrayRegistration.h"
 void mergeLiveTray(vector<TrayItem>& list,TrayItem& eject,bool discover,Ticket request){
     if(!request)request=make_shared<traySession::Request>(traySession::Scope{appbars::probe(),0});
     TrayControls controls(request);
@@ -303,24 +325,40 @@ void mergeLiveTray(vector<TrayItem>& list,TrayItem& eject,bool discover,Ticket r
     }
     if(discover)discoverOverflow(controls);
     auto main=controls.read(task),more=controls.read(traySession::overflow(scope.shell,true));
+    trayRegistration::Catalog registrations;
     for(const auto* group:{&main,&more})for(const auto& button:*group){
         if(!request->active())break;
         TrayItem* item=nullptr;
-        if(ui::ejectButton(button.name)){
+        bool rejected=trayLabel::malformed(button.name);
+        if(rejected){
+            item=registrations.resolve(list,button,*group,request);
+            if(!item){
+                list.push_back({trayLabel::temporaryKey(button.host,button.runtime),L"Tray app"});
+                item=&list.back();
+            }else{
+                // The cached icon may belong to a different UID or show
+                // stale connection status. Prefer the executable's logo.
+                item->snapshot=item->fallbackLogo?item->fallbackLogo:fileArt(item->path);
+            }
+            item->rejectedName=button.name;
+        }else if(ui::ejectButton(button.name)){
             eject={processPath(scope.shell.pid),L"Eject devices",button.help,L"",{},button.name,true};
             if(eject.path.empty()){eject={};continue;}
             item=&eject;
         }else{
             item=trayArtwork(list,button);
             if(!item){
-                list.push_back({L"uia:"+lower(button.name),compact(button.name,38),button.help});
+                list.push_back({L"uia:"+lower(button.name),trayLabel::clip(button.name,38),button.help});
                 item=&list.back();
             }
             if(auto live=warpArtwork(*item,button.name+L" "+button.help))item->snapshot=live;
         }
-        item->liveName=button.name;item->host=button.host;item->runtime=button.runtime;item->scope=scope;
+        item->liveName=rejected?item->name:button.name;
+        item->host=button.host;item->runtime=button.runtime;item->scope=scope;
     }
     erase_if(list,[&](auto& item){
+        item.fallbackLogo.reset();
+        item.alternateKeys.clear();
         if(!item.liveName.empty())return false;
         auto w=batteryWidget(task,item);
         if(!w)return true;
@@ -377,7 +415,7 @@ bool invokeIcon(const TrayItem& app,bool right,const Ticket& request,bool primar
         auto buttons=controls.read(app.host);
         const TrayButton* match=nullptr;
         for(auto& button:buttons){
-            if(button.name!=app.liveName||button.runtime!=app.runtime||app.eject!=ui::ejectButton(button.name))continue;
+            if(button.name!=app.actionName()||button.runtime!=app.runtime||app.eject!=ui::ejectButton(button.name))continue;
             if(match)return false;
             match=&button;
         }

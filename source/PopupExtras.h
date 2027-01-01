@@ -34,7 +34,7 @@ void hint(Button button){
         powerInfo();text=to_wstring(battery.level)+L"%  ·  "+battery.left;
     }else if(slotId>=0){
         auto& i=slots[slotId];text=compact(i.name,25)+(pinnedTray(i.path)?L"  ·  Drag off to unpin":L"  ·  Drag onto bar to pin");
-        if(!i.liveName.empty())text=compact(i.liveName,47);else if(!i.tip.empty())text=compact(i.tip,47);
+        if(!i.liveName.empty())text=trayLabel::clip(i.liveName,47);else if(!i.tip.empty())text=trayLabel::clip(i.tip,47);
     }else if(button==ARROW){
         text=trayExpanded?(trayTotal?L"Collapse tray":trayBusy?L"Checking tray apps…":L"No more tray apps"):L"Tray  ·  Middle-click for Windows tray";
     }else return;

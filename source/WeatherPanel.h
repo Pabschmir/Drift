@@ -105,13 +105,19 @@ void forecastPanel(Paint& p){
         p.glyph(0xE753,172,225,36,dim);
         p.text(opt.location.empty()?L"Choose a town to see the forecast":conditions==L"Checking…"?L"Updating forecast…":L"Forecast unavailable · Try refreshing",20,265,304,29,13,dim,true);
     }
-    p.box(14,417,81,33,16,white,.116f);p.text(L"Refresh",14,417,81,33,12,white,true,true);
-    p.box(102,417,114,33,16,white,.116f);p.text(L"Change place",102,417,114,33,12,white,true,true);
+    if(opt.location.empty()){
+        p.box(14,417,202,33,16,white,.116f);
+        p.text(L"Choose a town",14,417,202,33,12,white,true,true);
+    }else{
+        p.box(14,417,81,33,16,white,.116f);p.text(L"Refresh",14,417,81,33,12,white,true,true);
+        p.box(102,417,114,33,16,white,.116f);p.text(L"Change place",102,417,114,33,12,white,true,true);
+    }
     p.text(L"Open-Meteo",221,417,103,33,11,dim,false,false,false,true);
 }
 void forecastClick(int x,int y){
+    if(opt.location.empty()&&x>=20&&x<324&&y>=258&&y<303){openPrefs(6);return;}
     if(y<417||y>450)return;
-    if(x>=102&&x<=216)openPrefs(6);
+    if(x>=(opt.location.empty()?14:102)&&x<=216)openPrefs(6);
     else if(x>=14&&x<=95){if(opt.location.empty())openPrefs(6);else{getWeather();drawBar();drawPanel();}}
     else if(x>226){hidePanel();run(L"https://open-meteo.com/");}
 }

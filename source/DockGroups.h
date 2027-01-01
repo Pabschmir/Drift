@@ -75,6 +75,7 @@ Str dockTarget(const Str& path){
 }
 Str dockName(const Str& path){
     if(dockKey(path)==stickyNotesTarget)return L"Sticky Notes";
+    if(path==L"drift:settings")return L"Drift Settings";
     if(path==L"drift:translate")return L"Translate";
     if(path==L"drift:notes")return L"Quick Notes";
     if(int i=widgetIndex(path);i>=0)return widgetPins[i].name;

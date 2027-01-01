@@ -124,7 +124,8 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
                 int pos=glide::slot(second,t.path,pin?exchange(pinY,pinY+29):y+29+29*int(slots.size()));add(Button(int(PIN0)+int(slots.size())),pos,29);
                 slots.push_back(t);
                 if(!paintLogo(p,t.snapshot,7,pos+6,16)){
-                    if(t.path.starts_with(L"uia:"))p.text(t.name.substr(0,1),0,pos,30,29,13,white,true);
+                    if(t.unidentified())p.glyph(0xEA8F,15,pos+14,14);
+                    else if(t.path.starts_with(L"uia:"))p.text(trayLabel::initial(t.name),0,pos,30,29,13,white,true);
                     else icon(p,t.path,7,pos+6,16);
                 }
                 if(badgeCount(t.path,t.name))paintBadge(p,22,pos+7,9);
@@ -439,7 +440,8 @@ void renderBar(Paint& p,bool second){
                 float cx=add(Button(int(PIN0)+int(slots.size())),glide::slot(second,t.path,pin?exchange(pinX,pinX+29):x+29+29*int(slots.size())),29);
                 slots.push_back(t);float s=16*iconSize;
                 if(!paintLogo(p,t.snapshot,cx-s/2,15-s/2,s)){
-                    if(t.path.starts_with(L"uia:"))p.text(t.name.substr(0,1),cx-11,0,22,30,13,white,true,true);
+                    if(t.unidentified())p.glyph(0xEA8F,cx,15,14);
+                    else if(t.path.starts_with(L"uia:"))p.text(trayLabel::initial(t.name),cx-11,0,22,30,13,white,true,true);
                     else icon(p,t.path,cx-s/2,15-s/2,s);
                 }
                 int n=badgeCount(t.path,t.name);

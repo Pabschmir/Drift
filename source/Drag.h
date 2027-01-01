@@ -38,6 +38,7 @@ void endDrop(bool cancel){
     if(GetCapture()==action.owner)ReleaseCapture();
     if(cancel){drawBar();return;}
     if(action.moved){
+        if(action.item.unidentified()){trayHint=L"This tray app can't be identified yet";drawBar();redrawTrayPanel();return;}
         if(!action.item.path.empty()){
             if(!dest)erase(trayPins,action.item.path);
             else if(find(glide::proposed.begin(),glide::proposed.end(),action.item.path)!=glide::proposed.end()){

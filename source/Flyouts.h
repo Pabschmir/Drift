@@ -84,10 +84,11 @@ void trayUI(Paint& p){
         bool pin=pinnedTray(t.path);
         if(pin)p.box(14,y,316,41,10,slate);
         if(!paintLogo(p,t.snapshot,27,y+10,21)){
-            if(t.path.starts_with(L"uia:"))p.text(t.name.substr(0,1),27,y+10,21,21,14,white,true,true);
+            if(t.unidentified())p.glyph(0xEA8F,37,y+20,16);
+            else if(t.path.starts_with(L"uia:"))p.text(trayLabel::initial(t.name),27,y+10,21,21,14,white,true,true);
             else icon(p,t.path,27,y+10,21);
         }
-        p.text(compact(t.name,28),59,y,225,41,14);
+        p.text(trayLabel::clip(t.name,28),59,y,225,41,14);
 
     }
     p.text(trayHint.empty()?L"Drag to bar to pin  ·  Drag off to unpin":trayHint,12,popHeight-32,320,22,12,dim,true);

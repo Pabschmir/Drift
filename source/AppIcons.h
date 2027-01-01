@@ -56,6 +56,10 @@ void load(Str path,bool save=false);
 bool iconBusy=false;
 void icon(Paint& p,const Str& path,float x,float y,float s,HWND hwnd=nullptr){
     if(!packs::images.empty()&&paintLogo(p,packs::lookup(path,L""),x,y,s))return;
+    if(path==L"drift:settings"){
+        p.box(x+s*.07f,y+s*.07f,s*.86f,s*.86f,s*.2f,0x28455E);
+        p.glyph(0xE713,x+s*.5f,y+s*.5f,s*.53f,0x1F1F8FF);return;
+    }
     if(path==L"drift:translate"){
         p.box(x+s*.07f,y+s*.07f,s*.86f,s*.86f,s*.17f,0xA9C7FA,1.f);
         p.glyph(0xE775,x+s*.5f,y+s*.5f,s*.55f,0x203451);
@@ -157,7 +161,7 @@ void scanAppIcons(bool poll,bool folderOpen){
     vector<IconKey> missing;
     auto add=[&](const Str& path,HWND h){
         pair<Str,HWND> key{path,h};
-        if(!path.empty()&&path!=startTarget&&path!=L"drift:notes"&&path!=L"drift:translate"&&widgetIndex(path)<0&&find(missing.begin(),missing.end(),key)==missing.end())missing.push_back(key);
+        if(!path.empty()&&path!=startTarget&&path!=L"drift:notes"&&path!=L"drift:translate"&&path!=L"drift:settings"&&widgetIndex(path)<0&&find(missing.begin(),missing.end(),key)==missing.end())missing.push_back(key);
     };
     vector<Str> links;
     for(auto& pin:pins)if(dockKey(pin).ends_with(L".lnk")&&(files||!shortcutKeys.contains(pin)))links.push_back(pin);

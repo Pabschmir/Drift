@@ -68,6 +68,11 @@ void switchTo(int index){
     refresh();
 }
 }
+// Work area and monitor bounds are desktop pixels, already DPI adjusted.
+// Only the explicit native coexistence mode requests the legacy clearance.
+LONG nativeDockBottom(LONG monitorBottom,LONG workBottom,bool requested,bool lowered,int clearance){
+    return min(workBottom,monitorBottom-((requested||lowered)?0:clearance));
+}
 RECT dockArea(){return dockScreen::secondary?dockScreen::other:desktopArea;}
 int dockSpace(){auto a=dockArea();return dockSide()?a.bottom-a.top:a.right-a.left;}
 RECT dockBounds(int span){

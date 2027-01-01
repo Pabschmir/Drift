@@ -175,6 +175,16 @@ bool foregroundGame(){
     if(fg!=last||lastPid!=pid){last=fg;lastPid=pid;path=processPath(pid);}
     return gameApp(path);
 }
+// raster() publishes a new immutable image whenever any pixel input changes.
+reticle::Bounds inkBounds(const Art& art){
+    static weak_ptr<Pixels> previous;
+    static reticle::Bounds box{};
+    if(previous.lock()!=art){
+        box=reticle::bounds(art->data.data(),art->w,art->h);
+        previous=art;
+    }
+    return box;
+}
 void sync(){
     if(test&&!GetEnvironmentVariableW(L"DRIFT_STABILITY",nullptr,0))return;
     if(!active){
@@ -189,7 +199,7 @@ void sync(){
     }
     auto r=info.rcMonitor;
     auto art=raster();int n=int(art->w);
-    auto box=reticle::bounds(art->data.data(),n,n);
+    auto box=inkBounds(art);
     if(!box.w){destroy();return;}
     POINT dest{(r.right+r.left)/2-n/2+(r.right-r.left-n)*value(4)/200+box.x,
                (r.top+r.bottom)/2-n/2+(r.bottom-r.top-n)*value(5)/200+box.y};

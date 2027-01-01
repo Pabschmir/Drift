@@ -6,6 +6,12 @@ enum Stage : LONG { untouched, hiding, hidden, showing };
 struct Window {
     HWND hwnd{};
     LONG stage{};
+    DWORD thread{};
+    bool deferred=false,retried=false;
+    unsigned writes{};
+    uint64_t burstStart{},postedAt{};
+    DWORD hiddenAt{};
+    bool sawHide=false,sawReturn=false;
 };
 enum Preference : LONG { originalOff, originalOn, forcing, forced, externalOff, externalOn, userOff, userOn };
 struct Journal {
@@ -13,7 +19,7 @@ struct Journal {
     LONG child{};
     appbars::Identity launch{},owner{};
     Window primary{},others[64]{};
-    LONG preference{},started{},finished{};
+    LONG preference{},started{},finished{},secondaryPending{},secondaryRetry{};
 };
 LONG read(LONG& field){return InterlockedCompareExchange(&field,0,0);}
 bool born(HANDLE process,DWORD& low,DWORD& high){
