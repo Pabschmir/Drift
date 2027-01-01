@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drift · Multi-monitor review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111418;color:#f5f7fa;font:16px/1.5 "Segoe UI",sans-serif}
+main{width:min(1390px,94%);margin:32px auto}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #32353a;padding-bottom:18px;margin-bottom:28px}
+header strong{font-size:22px}small,footer{color:#adb7c2;font-size:13px}article{display:grid;grid-template-columns:minmax(274px,340px) minmax(0,1fr);gap:36px}
+h1{font-size:clamp(27px,2.8vw,39px);line-height:1.12;letter-spacing:-1.2px;margin:8px 0 20px}
+p{color:#c0c7cf;margin:10px 0 24px}button,select{color:inherit;font:inherit;cursor:pointer;border:1px solid #38424b;border-radius:12px;background:#20252b}
+button{display:block;text-align:left;padding:13px 17px;margin-bottom:9px;width:100%;font-weight:600}
+button small{display:block;font-weight:400;margin-top:3px}button:hover,select:hover{border-color:#84b5ba}
+button[aria-pressed=true]{background:#20373a;border-color:#74d1bf;color:#aff7e4}button:focus-visible,select:focus-visible{outline:3px solid #93bde4}
+figure{margin:0}img{display:block;width:100%;border-radius:18px}figcaption{margin-top:14px;color:#ccd7e1}a{color:#9de9d5}
+fieldset{border:0;padding:0;margin:27px 0 18px}legend{font-weight:600;padding:0 0 10px}label{display:block;padding:5px 0}
+input{accent-color:#8cdcc8;margin:0 10px 0 0}select{padding:8px 12px;margin-top:8px;width:100%}
+output{display:block;border-left:2px solid #8bdac5;padding:1px 14px;color:#ced9dd;min-height:80px;font-size:15px}
+footer{margin-top:26px;border-top:1px solid #32353a;padding:16px 0}
+@media(max-width:850px){article{display:flex;flex-direction:column;gap:16px}aside{display:contents}figure{order:1}fieldset,output{order:2}fieldset{margin-bottom:0}h1,p{margin:0}}
+</style></head><body><main>
+<header><strong>Drift</strong><small>0.11.3 &nbsp; / &nbsp; Desktop review</small></header>
+<article><aside><h1>One desktop,<br>different docks</h1>
+<p>Choose how the second display handles apps. Each view uses the native Settings and dock renderer with sample windows.</p>
+<nav aria-label="Content mode">
+<button data-mode="mirror" aria-pressed="true">Mirror primary<small>Use one layout on both displays</small></button>
+<button data-mode="local" aria-pressed="false">This display<small>See only windows on this monitor</small></button>
+<button data-mode="independent" aria-pressed="false">Independent<small>Keep a separate set of pins and folders</small></button>
+</nav>
+<fieldset><legend>Try fullscreen behavior</legend>
+<label>Game location<select id="screen"><option value="1">Primary display</option><option value="2">Second display</option><option value="0">No game</option></select></label>
+<label><input type="checkbox" id="hide" checked>Hide during fullscreen</label>
+<label><input type="checkbox" id="reveal" checked>Reveal with Start</label>
+<label><input type="checkbox" id="start">Open Start on the game display</label>
+</fieldset><output id="result" aria-live="polite"></output>
+</aside>
+<figure><a id="full" href="images/dock-mirror.png"><img id="shot" src="images/dock-mirror.png" alt="Drift Settings showing a mirror of the main dock"></a>
+<figcaption id="caption" aria-live="polite"></figcaption></figure></article>
+<footer>Fullscreen behavior is a simulation with both docks enabled and auto-hide off. Select a render to see it at full size. This gallery runs offline and never changes Windows settings.</footer>
+</main>
+<script>
+const get=id=>document.getElementById(id);
+const details={
+ mirror:'Folders, separators, widgets and running apps follow the primary dock. Editing either dock changes the shared layout.',
+ local:'Only the four apps with windows here appear. Windows for the same app on another screen stay out of its preview.',
+ independent:'This example uses pinned apps only. Switch to all running apps or just the windows on this display without losing your layout.'
+};
+const buttons=Array.from(document.querySelectorAll('button'));
+function choose(mode){
+ for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+ get('shot').src=get('full').href='images/dock-'+mode+'.png';
+ get('shot').alt='Dock content example. '+details[mode];get('caption').textContent=details[mode];
+}
+function simulate(){
+ const which=Number(get('screen').value);
+ const show=get('start').checked&&get('reveal').checked;
+ const held=which&&get('hide').checked&&!show;
+ get('result').textContent=held?(which===1?'Primary dock hidden. The second dock stays available.':'Second dock hidden. The primary dock stays available.'):show&&which?'Both docks are visible. Dismissing Start restores fullscreen behavior.':'Both docks are available.';
+}
+for(const b of buttons)b.onclick=()=>choose(b.dataset.mode);
+for(const id of ['screen','hide','reveal','start'])get(id).onchange=simulate;
+choose('mirror');simulate();
+</script></body></html>

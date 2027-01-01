@@ -323,6 +323,7 @@ void position(){
     if(!test){outputs::discover();outputs::alignDock=outputs::mainProfile.alignment;}
     screenW=GetSystemMetrics(SM_CXSCREEN);screenH=GetSystemMetrics(SM_CYSCREEN);
     dpi=GetDpiForSystem()/96.f;
+    if(!test&&!displays::connected.empty())dpi=displays::connected.front().percent*.01f;
 
     const bool line=!test&&style13::minimal&&opt.barEdge==ABE_TOP&&screenW>=bx(550);
     const int thickness=line?max(4,bx(6)):barHeightPx();

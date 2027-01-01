@@ -91,6 +91,7 @@ void measure(int mode){
         <<mode<<","<<ms<<","<<used<<","<<mem.PrivateUsage<<","<<mem.WorkingSetSize<<","
         <<frames[80]<<","<<frames[151]<<","<<projection<<","<<total/500<<"\n";
 }
+#include "DockRegression.h"
 void run(int mode){
     DOCK_CHECK(test&&settings.empty());
     dpi=1;screenW=3440;screenH=1440;desktopArea={0,32,screenW,screenH};
@@ -132,6 +133,7 @@ void run(int mode){
     }
     measure(mode);
     if(mode>=1&&mode<=3)capture(profiles.at(L"Screen2").mode,*surfaces.at(L"Screen2"));
+    if(mode==5)regression(windows);
     closeAll();
     for(auto w:windows)DestroyWindow(w);
 }
