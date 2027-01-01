@@ -21,13 +21,7 @@ void detach(){
 }
 void visibility(){
     if(!display)return;
-    HWND fg=GetForegroundWindow();RECT r{};
-    bool full=fg&&fg!=pop&&fg!=GetDesktopWindow()&&fg!=GetShellWindow()&&!IsZoomed(fg)&&
-        GetWindowRect(fg,&r)&&r.left<=monitor.left&&r.top<=monitor.top&&r.right>=monitor.right&&r.bottom>=monitor.bottom;
-    if(full){
-        wchar_t name[64]{};GetClassNameW(fg,name,64);
-        if(!wcscmp(name,L"Progman")||!wcscmp(name,L"WorkerW"))full=false;
-    }
+    bool full=navigation::hidden(display);
     if(full&&IsWindowVisible(window))ShowWindow(window,SW_HIDE);
     if(!full&&!IsWindowVisible(window))ShowWindow(window,SW_SHOWNOACTIVATE);
 }

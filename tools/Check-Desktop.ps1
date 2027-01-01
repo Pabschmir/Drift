@@ -21,6 +21,7 @@ try {
         Get-DesktopSlice AppBars 'RECT stripRect(' 'struct Reservation'
         '}'
         Get-DesktopSlice Placement 'LONG nativeDockBottom(' 'D2D1::Matrix3x2F dockMatrix'
+        'bool dockFullscreen=false;'
         Get-DesktopSlice Edge 'HHOOK startHook=' 'void dockSides()'
         Get-DesktopSlice Edge 'shellGuard::Link guardLink;' 'void swapShell()'
         Get-DesktopSlice Edge 'void placeEdge()' ''

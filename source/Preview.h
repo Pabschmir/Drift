@@ -189,7 +189,7 @@ void showCards(int page){
 }
 void previewHover(){
     hidePreview();
-    if(!tip||test||fullscreen||tucked||hover<0||hover>=int(items.size())||IsWindowVisible(pop)||!IsWindowVisible(dock))return;
+    if(!tip||test||dockFullscreen||tucked||hover<0||hover>=int(items.size())||IsWindowVisible(pop)||!IsWindowVisible(dock))return;
     const Item& item=items[hover];
     if(item.kind==DIVIDER)return;
     RECT r{};GetWindowRect(dock,&r);

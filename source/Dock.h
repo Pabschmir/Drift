@@ -513,7 +513,7 @@ void poll();
 void progressFrame(){
     bool more=false,dirty=false;
     auto now=GetTickCount64();
-    if(!fullscreen&&IsWindowVisible(dock)&&items.size()==sprites.size())for(size_t i=0;i<items.size();++i){
+    if(!dockFullscreen&&IsWindowVisible(dock)&&items.size()==sprites.size())for(size_t i=0;i<items.size();++i){
         auto& s=sprites[i];auto& it=items[i];
         if(!s.changedAt)continue;
         float t=(now-s.changedAt)/motion::scaledDuration(190);
@@ -533,7 +533,7 @@ void updateActivity(){
         return it.kind==APP&&!it.windows.empty()&&gameApp(it.path);
     });
 
-    if(fullscreen||test||plusui::conserve()||sprites.size()!=items.size())return;
+    if(dockFullscreen||test||plusui::conserve()||sprites.size()!=items.size())return;
     bool changed=false;
     array<int,2> browsers{};
     for(auto& it:items){int f=downloads::family(it);if(f>=0)browsers[f]++;}
@@ -580,7 +580,7 @@ void rebuild(bool force=false){
     }
     set<HWND> known;
     for(auto& item:items)for(auto hwnd:item.windows)known.insert(hwnd);
-    bool animate=motion::enabled&&!items.empty()&&!test&&!fullscreen;
+    bool animate=motion::enabled&&!items.empty()&&!test&&!dockFullscreen;
     hidePreview();active=fg;items=std::move(list);shelfWidth=2*appearance::padding;for(auto& item:items)shelfWidth+=tileSpan(item);
     dockFit=shelfui::fitDock(4.f,shelfWidth,dockSpace(),dpi);
     shelf.visual->RemoveAllVisuals();sprites.clear();sprites.resize(items.size());

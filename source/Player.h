@@ -87,7 +87,7 @@ Str timeLabel(double seconds){
     return (t>=3600?to_wstring(t/3600)+L":"+part(t/60%60):to_wstring(t/60))+L":"+part(t%60);
 }
 bool dockMeter(){
-    return !tucked&&!fullscreen&&IsWindowVisible(dock)&&any_of(items.begin(),items.end(),[](auto& it){return shelfui::mediaTile(it);});
+    return !tucked&&!dockFullscreen&&IsWindowVisible(dock)&&any_of(items.begin(),items.end(),[](auto& it){return shelfui::mediaTile(it);});
 }
 UINT meterInterval=0;
 void scheduleMeter(bool popup){

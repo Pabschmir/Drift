@@ -857,4 +857,4 @@ void character(wchar_t c){
 Str pagePrompt(Str existing);
 #include "StartActions.h"
 }
-void showStart(){showPanel(START_APPS);}
+void showStart();

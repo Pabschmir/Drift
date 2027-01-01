@@ -108,6 +108,7 @@ void hidePanel(bool switching){
         check(comp->Commit());folderClosing=SetTimer(pop,95,UINT(ceil(motion::scaledDuration(105))),nullptr)!=0;
     }
     if(!switching&&!folderClosing)ShowWindow(pop,SW_HIDE);if(collapse)drawBar();
+    if(navigation::startMonitor)navigation::finish();
 }
 void sendKey(WORD key,bool win=false){
     if(test)return;
@@ -467,6 +468,7 @@ void renderPanel(bool commit){
     if(commit)check(comp->Commit());
 }
 void drawPanel(){renderPanel(true);if(preferencesWindow::visible())preferencesWindow::paint();}
+void beginStart(bool second);
 bool fromBarIcon=false;
 void showPanel(PanelType type,int widget,bool navigation){
     if(type==PREFS){openPrefs();return;}
@@ -485,6 +487,7 @@ void showPanel(PanelType type,int widget,bool navigation){
     int direction=panelDirection(panel,type,navigation);
     bool same=panel==type&&companion::opened==second;bool switching=panel!=NONE&&!same;
     hidePanel(switching);if(same)return;
+    if(type==START_APPS&&!test)beginStart(second);
     dockWidget=widget;
     companion::opened=second;
     if(second&&!test)companion::popupScale=companion::basePopupScale;

@@ -18,7 +18,6 @@ void retryTaskbar(){
     if(SetTimer(bar,taskbarRetry,delay,nullptr))shellStage("ui.retry.ms",delay);
     else shellStage("ui.retry.timer.failed");
 }
-bool dockFullscreen=false;
 bool tucked=false;
 HWND edge=nullptr,sideA=nullptr,sideB=nullptr;
 // Empty dock row areas only exist while shown. No global input hook.

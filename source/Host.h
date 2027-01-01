@@ -225,13 +225,49 @@ void revealIsland(bool open){
     }else strip.visual->SetTransform(D2D1::Matrix3x2F::Identity());
     drawBar();
 }
-bool coversDisplay(HWND fg,const RECT& screen){
-    if(!fg||fg==GetDesktopWindow()||fg==GetShellWindow()||IsZoomed(fg))return false;
-    RECT r{};
-    if(!GetWindowRect(fg,&r)||r.left>screen.left||r.top>screen.top||
-       r.bottom<screen.bottom||r.right<screen.right)return false;
-    wchar_t name[128]{};GetClassNameW(fg,name,size(name));
-    return wcscmp(name,L"WorkerW")&&wcscmp(name,L"Progman");
+HMONITOR dockMonitor(){
+    return dockScreen::secondary?MonitorFromRect(&dockScreen::physical,MONITOR_DEFAULTTONEAREST):navigation::primary();
+}
+void applyCoverage(){
+    navigation::sample();
+    bool full=navigation::hidden(navigation::primary());
+    if(full!=fullscreen){
+        fullscreen=full;if(full)closeToast();drawBar();
+    }
+    if(full==bool(IsWindowVisible(bar)))ShowWindow(bar,full?SW_HIDE:SW_SHOWNOACTIVATE);
+    companion::visibility();
+    bool covered=navigation::hidden(dockMonitor());
+    if(covered!=dockFullscreen){dockFullscreen=covered;resetEdge();}
+}
+void beginStart(bool second){
+    navigation::startMonitor=second?companion::display:navigation::primary();
+    navigation::wasTucked=tucked;
+    applyCoverage();
+    navigation::raise(second?companion::window:bar);
+    if(navigation::startMonitor==dockMonitor()){
+        if(tucked)reveal();
+        navigation::raise(dock);
+    }
+}
+void navigation::finish(){
+    bool restore=wasTucked&&startMonitor==dockMonitor()&&autoDock;
+    startMonitor=nullptr;
+    if(test||closing)return;
+    applyCoverage();
+    if(restore&&!dockFullscreen){
+        KillTimer(bar,10);tucked=true;ShowWindow(dock,SW_HIDE);dockSides();syncGlass();
+    }
+    PostMessage(bar,REFRESH,0,0);
+}
+void showStart(){
+    HWND fg=GetForegroundWindow();
+    bool saved=companion::invoking;
+    if(companion::display&&(panel==START_APPS?companion::opened:
+       (fg==dock?dockMonitor():MonitorFromWindow(fg,MONITOR_DEFAULTTOPRIMARY))==companion::display)){
+        companion::invoking=true;companion::anchor=companion::width/2;
+    }
+    showPanel(START_APPS);
+    companion::invoking=saved;
 }
 void position(){
     if(placing||closing||inMenu)return;
@@ -264,7 +300,13 @@ void position(){
         appbars::mainBar.placed=false;
     barMask(height);
     companion::place();dockScreen::refresh(companion::display,companion::bounds);
-    dockFullscreen=dockScreen::secondary?coversDisplay(GetForegroundWindow(),dockScreen::physical):fullscreen;
+    if(!test){
+        navigation::sample();
+        fullscreen=navigation::hidden(navigation::primary());
+        dockFullscreen=navigation::hidden(dockMonitor());
+        ShowWindow(bar,fullscreen?SW_HIDE:SW_SHOWNOACTIVATE);
+        companion::visibility();
+    }
     syncGlass();
     if(!test){
         bool recovering=appbars::attempts||previous!=appbars::generation;
@@ -285,20 +327,8 @@ void position(){
 }
 void refresh(){
     if(test||closing||inMenu)return;
-    companion::visibility();
-    HWND fg=GetForegroundWindow();
-    if(fg==pop||fg==bar||fg==dock)return;
-    bool full=coversDisplay(fg,{0,0,screenW,screenH});
-    if(full!=fullscreen){
-        fullscreen=full;if(full){if(!companion::opened)hidePanel();closeToast();}drawBar();
-        ShowWindow(bar,full?SW_HIDE:SW_SHOWNOACTIVATE);
-    }
-    bool covered=dockScreen::secondary?coversDisplay(fg,dockScreen::physical):full;
-    if(covered!=dockFullscreen){
-        dockFullscreen=covered;resetEdge();
-        if(!covered)SetTimer(bar,4,180,nullptr);
-    }
-    if(!full&&!IsWindowVisible(bar))ShowWindow(bar,SW_SHOWNOACTIVATE);
+    applyCoverage();
+    bool full=fullscreen;
     if(!dockFullscreen){
         if(!tucked&&!IsWindowVisible(dock))ShowWindow(dock,SW_SHOWNOACTIVATE);
         rebuild();
@@ -335,7 +365,10 @@ void CALLBACK windowEvent(HWINEVENTHOOK,DWORD event,HWND w,LONG object,LONG,DWOR
         }
     }
     if(w&&event==EVENT_SYSTEM_FOREGROUND)shelfui::remember(recentWindows,w);
-    if(event==EVENT_OBJECT_DESTROY)erase(recentWindows,w);
+    if(event==EVENT_OBJECT_DESTROY&&object==OBJID_WINDOW){
+        erase(recentWindows,w);
+        if(erase_if(navigation::games,[&](const auto& g){return g.second.window==w;}))PostMessage(bar,REFRESH,0,0);
+    }
     if(event==EVENT_OBJECT_NAMECHANGE&&w&&w==titleWindow&&object==OBJID_WINDOW&&opt.visible(ui::Foreground))SetTimer(bar,52,115,nullptr);
     if(event==EVENT_OBJECT_NAMECHANGE&&w&&w==spotifyWindow&&object==OBJID_WINDOW){PostMessage(bar,SONG,0,0);return;}
     if(w&&object==OBJID_WINDOW&&(event==EVENT_SYSTEM_FOREGROUND||event==EVENT_OBJECT_SHOW||event==EVENT_OBJECT_HIDE||event==EVENT_OBJECT_DESTROY)){
@@ -1215,7 +1248,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             bindStartKey(opt.winStart); // A transient hook failure must not erase the preference.
             if(!health::safe){bindings::init();doubleClick::load();}
             RegisterHotKey(bar,1,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,'D');
-            ShowWindow(bar,SW_SHOWNOACTIVATE);ShowWindow(dock,SW_SHOWNOACTIVATE);
+            applyCoverage();
             shellStage("dock.shown",IsWindowVisible(dock)!=FALSE);
             if(!health::safe&&wantTaskbar&&!taskbarAttempts)retryTaskbar();
             clockTimer();watchBin();refreshBin();syncTrack();scanTray();connectNotices(hasIdentity()&&!askedBefore&&!notifyPaused);

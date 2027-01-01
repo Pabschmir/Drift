@@ -431,6 +431,8 @@ Str label(Str path){
 #include "Mixer.h"
 namespace translation {void open(Str value={});}
 namespace sticky {void open(int id=0,Str query={});void create(Str initial);void load();void tick();void shutdown();}
+#include "Navigation.h"
+bool dockFullscreen=false;
 #include "Dock.h"
 #include "AppBars.h"
 #include "Services.h"
