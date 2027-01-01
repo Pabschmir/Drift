@@ -56,7 +56,6 @@ void registerSurfaces();
 void closeAll();
 void start(bool opening);
 void save(Profile&);
-void savePrimary();
 void changed();
 void persistActive();
 void load(const Str&,Profile&);

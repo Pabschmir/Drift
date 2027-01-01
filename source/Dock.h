@@ -584,6 +584,7 @@ void updateActivity(){
 }
 void rebuild(bool force=false){
     if(movingDock)return;
+    if(force&&!outputs::extra()&&!placing)outputs::changed();
     auto list=windowList();
     if(plusui::openLabels)shelfui::layoutLabels(list,int(dockSpace()/(dpi*dockDpiRatio*opt.dockSize*.01f))-2*appearance::padding-int(list.size())*appearance::gap);
     HWND fg=GetForegroundWindow();

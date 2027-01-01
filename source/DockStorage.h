@@ -75,6 +75,7 @@ void discover(){
     static Str path;
     if(path!=settings){
         path=settings;load(primaryKey,mainProfile);
+        if(health::safe)mainProfile.enabled=true;
     }
     for(auto& d:displays::connected)if(!d.key.empty()&&!profiles.contains(d.key))load(d.key,profiles[d.key]);
 }

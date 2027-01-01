@@ -101,7 +101,10 @@ void dispatch(int id){
         return;
     }
     if(id==25){if(preview){outputs::previewOwner=dock;peek.app=item;mediaForPreview();previewAnchor=dockSpace()/2;showCards(0);SetTimer(bar,49,1800,nullptr);}return;}
-    if(id==18){openPrefs(outputs::extra()?2:0);return;}
+    if(id==18){
+        if(outputs::extra())for(auto& d:displays::connected)if(d.handle==outputs::monitor())dockUI::selection=d.key;
+        openPrefs(outputs::extra()?2:0);return;
+    }
     if(id==19){run(sysFile(L"Taskmgr.exe"));return;}
     if((id>=20&&id<=24)||id==26||id==27){
         if(id==23){newInstance(item);return;}
@@ -154,7 +157,17 @@ void dispatch(int id){
         if(item.pinned){
             for(int i=int(pins.size())-1;i>=0;--i)if(pinKey(pins[i])==item.key){
                 auto path=pins[i];int at=shelfOrder.index(i);
-                plusui::push([path,at]{if(placeDockPin(path,at))completeDockEdit();});
+                // Undo always targets the layout that lost the pin, even
+                // after the user changes modes or disconnects its display.
+                auto layout=outputs::separate()?outputs::current:nullptr;
+                plusui::push([path,at,layout]{
+                    outputs::Scope primary(static_cast<outputs::Surface*>(nullptr));
+                    if(!layout){if(placeDockPin(path,at))completeDockEdit();return;}
+                    auto& saved=layout->layout;
+                    if(saved.shortcuts.size()>=shelfui::maxPins||find(saved.shortcuts.begin(),saved.shortcuts.end(),path)!=saved.shortcuts.end())return;
+                    saved.order.place(int(saved.shortcuts.size()),at);saved.shortcuts.push_back(path);
+                    outputs::save(*layout);outputs::changed();
+                });
                 shelfOrder.remove(i);pins.erase(pins.begin()+i);
             }
         }else if(pins.size()<shelfui::maxPins)pins.push_back(item.path);
@@ -957,8 +970,8 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(panel==MIX&&drag<0){if(wp==1)scanAudio();else if(!audio.empty())audio[0].read();drawPanel();}
         motion::request(true);return 0;
     case WM_APP+287:
-        outputs::dirtyLayout=false;
-        if(!closing){rebuild(true);outputs::refreshAll(true);}return 0;
+        if(!closing){rebuild(true);outputs::refreshAll(true);}
+        outputs::dirtyLayout=false;return 0;
     case REFRESH:SetTimer(bar,3,75,nullptr);return 0;
     case APPBAR:if(wp==ABN_POSCHANGED&&!placing)SetTimer(bar,4,150,nullptr);return 0;
     case WM_DEVICECHANGE:
@@ -1237,7 +1250,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     }
     bool fromLogin=!wcscmp(args,L"--startup");
     if(!test&&(!*args||health::safe||fromLogin)){
-        shellDiagnostics::startup.begin();shellStage("build.0.11.2",0);
+        shellDiagnostics::startup.begin();shellStage("build.0.11.3",0);
         shellStage(fromLogin?"entry.startup":health::safe?"entry.safe":"entry.ordinary");
         shellStage(hasIdentity()?"ui.registered":"ui.loose");
     }
