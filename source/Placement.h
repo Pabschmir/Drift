@@ -78,7 +78,7 @@ int dockSpace(){auto a=dockArea();return dockSide()?a.bottom-a.top:a.right-a.lef
 RECT dockBounds(int span){
     auto a=dockArea();
     int w=dxp(span),h=dxp(78),gap=dxp(6);
-    int u=(dockSide()?a.top:a.left)+(dockSpace()-w)/2;
+    int u=(dockSide()?a.top:a.left)+max(0,dockSpace()-w)*outputs::alignDock/2;
     if(dockSide()){
         int x=opt.dockEdge==ABE_LEFT?a.left+gap:a.right-gap-h;
         return {x,u,x+h,u+w};

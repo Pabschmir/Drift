@@ -243,6 +243,7 @@ void beginStart(bool second){
     navigation::startMonitor=second?companion::display:navigation::primary();
     navigation::wasTucked=tucked;
     applyCoverage();
+    outputs::start(true);
     navigation::raise(second?companion::window:bar);
     if(navigation::startMonitor==dockMonitor()){
         if(tucked)reveal();
@@ -254,8 +255,9 @@ void navigation::finish(){
     startMonitor=nullptr;
     if(test||closing)return;
     applyCoverage();
+    outputs::start(false);
     if(restore&&!dockFullscreen){
-        KillTimer(bar,10);tucked=true;ShowWindow(dock,SW_HIDE);dockSides();syncGlass();
+        KillTimer(dock,10);tucked=true;ShowWindow(dock,SW_HIDE);dockSides();syncGlass();
     }
     PostMessage(bar,REFRESH,0,0);
 }
@@ -323,7 +325,7 @@ void position(){
         SystemParametersInfo(SPI_GETWORKAREA,0,&work,0);
         bottom=desktopArea.bottom=nativeDockBottom(screenH,work.bottom,wantTaskbar,lowDock,px(54));
     }
-    drawBar();rebuild(true);resetEdge();if(keep){popHeight=0;drawPanel();}placing=false;
+    drawBar();rebuild(true);resetEdge();outputs::reconcile();if(keep){popHeight=0;drawPanel();}placing=false;
 }
 void refresh(){
     if(test||closing||inMenu)return;
@@ -333,6 +335,7 @@ void refresh(){
         if(!tucked&&!IsWindowVisible(dock))ShowWindow(dock,SW_SHOWNOACTIVATE);
         rebuild();
     }
+    outputs::refreshAll();
     if(!full)refreshTitle();
     dockSides();
     if(dockFullscreen)ShowWindow(edge,SW_HIDE);else if(IsWindowVisible(dock)&&tucked)ShowWindow(dock,SW_HIDE);
@@ -445,10 +448,12 @@ struct Frost {
 } dockFrost,barFrost,popupFrost,settingsFrost;
 namespace liquid {void reconcile();}
 void syncGlass(){
+    if(outputs::extra()){dockFrost.sync(dock,true);return;}
     liquid::reconcile();
     settingsFrost.sync(preferencesWindow::window,false);dockFrost.sync(dock,true);barFrost.sync(bar,false);if(pop)popupFrost.sync(pop,false);
 }
 #include "materials/Desktop.h"
+#include "DockSurfaces.h"
 #include "PreferencesWindow.h"
 #include "ThemeStudio.h"
 // Pass chords through. Mask only the shell menu for a lone Win release.
@@ -507,6 +512,7 @@ void stop(){
     islandEvents::stop();plusui::wheelSessions.clear();floating::closeAll();
     crosshair::destroy();
     studioPrefs::altTab=0;bindStartKey(false);launcher::resultsView::shutdown();
+    outputs::closeAll();
     settingsFrost.destroy();settingsClip.reset();barClip.reset();popupClip.reset();popupFrost.destroy();glass::rounded.reset();dockFrost.destroy();barFrost.destroy();
     if(closing)return;closing=true;++agenda::epoch;
     cancelTrayWork();unhookDrops();hidePreview();closeToast();if(preview)DestroyWindow(preview);if(toast)DestroyWindow(toast);
@@ -524,6 +530,7 @@ void stop(){
 }
 HRESULT failure=S_OK;
 LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
+    outputs::Scope context(w);
     int x=int(GET_X_LPARAM(lp)/dpi),y=int(GET_Y_LPARAM(lp)/dpi);
     if(closing)return DefWindowProc(w,msg,wp,lp);
     if(w==pop&&panel==PREFS){
@@ -1088,7 +1095,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(wp==4){KillTimer(bar,4);if(placing||inMenu)appbars::schedule();else position();}
         if(wp==10)checkEdge();
-        if(wp==11){KillTimer(bar,11);if(tucked){ShowWindow(dock,SW_HIDE);dockFrost.sync(dock,true);}}
+        if(wp==11){KillTimer(dock,11);if(tucked){ShowWindow(dock,SW_HIDE);dockFrost.sync(dock,true);}}
         if(wp==14){KillTimer(bar,14);syncTrack();}
         if(w==bar&&wp==100){KillTimer(bar,100);if(!notifyPaused)connectNotices(false);return 0;}
         if(wp==15)readAlerts();

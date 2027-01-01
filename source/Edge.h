@@ -268,7 +268,7 @@ void placeEdge(){
 }
 void reveal(){
     if(test||dockFullscreen||!autoDock)return;
-    KillTimer(bar,11);
+    KillTimer(dock,11);
     if(tucked||!IsWindowVisible(dock)){
         auto r=dockBounds(shelfWidth);
         if(!SetWindowPos(dock,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,
@@ -278,26 +278,26 @@ void reveal(){
         tucked=false;dockSlide(dxp(56),true);comp->Commit();syncGlass();
         shellTrace(L"Drift: dock revealed\n");
     }
-    dockSides();SetTimer(bar,10,appearance::hideDelay,nullptr);
+    dockSides();SetTimer(dock,10,appearance::hideDelay,nullptr);
 }
 void checkEdge(){
-    KillTimer(bar,10);
+    KillTimer(dock,10);
     if(!autoDock||dockFullscreen||tucked||test||!IsWindowVisible(edge))return;
     POINT pt;GetCursorPos(&pt);
     RECT edgeRect{};GetWindowRect(edge,&edgeRect);
     bool trigger=PtInRect(&edgeRect,pt)&&WindowFromPoint(pt)==edge;
     ScreenToClient(dock,&pt);pt=logicalDock(pt);
     bool close=pt.y>=0&&pt.y<=dxp(85)&&(sideGesture||(pt.x>=-dxp(15)&&pt.x<=dxp(shelfWidth+15)));
-    if(GetTickCount64()<attention::holdUntil||movingDock||previewOpen()||close||trigger||inMenu||IsWindowVisible(pop)){SetTimer(bar,10,appearance::hideDelay,nullptr);return;}
+    if(GetTickCount64()<attention::holdUntil||movingDock||previewOpen()||close||trigger||inMenu||IsWindowVisible(pop)){SetTimer(dock,10,appearance::hideDelay,nullptr);return;}
     shellTrace(L"Drift: dock tucked\n");
     hidePreview();tucked=true;syncGlass();dockSides();dockSlide(dxp(78),false);
-    magnify(-1);comp->Commit();SetTimer(bar,11,UINT(ceil(motion::scaledDuration(100)))+10,nullptr);
+    magnify(-1);comp->Commit();SetTimer(dock,11,UINT(ceil(motion::scaledDuration(100)))+10,nullptr);
 }
 void resetEdge(){
     if(test)return;
-    KillTimer(bar,11);KillTimer(bar,10);
+    KillTimer(dock,11);KillTimer(dock,10);
     tucked=false;dockSlide(0,false);comp->Commit();
     ShowWindow(dock,dockFullscreen?SW_HIDE:SW_SHOWNOACTIVATE);
     shellTrace(dockFullscreen?L"Drift: dock fullscreen hold\n":L"Drift: dock reset visible\n");
-    syncGlass();dockSides();placeEdge();if(autoDock)SetTimer(bar,10,1300,nullptr);
+    syncGlass();dockSides();placeEdge();if(autoDock)SetTimer(dock,10,1300,nullptr);
 }

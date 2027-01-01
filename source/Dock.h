@@ -79,6 +79,7 @@ float slot(int i){
     for(int j=0;j<i;++j)x+=tileSpan(items[j]);
     return x+(items[i].kind==BIN?32:tileSpan(items[i])*.5f);
 }
+#include "DockOutputs.h"
 bool layoutWriteFailed=false;
 void storeDockValue(PCWSTR key,const Str& value){
     if(!WritePrivateProfileStringW(L"Layout",key,value.c_str(),settings.c_str())){

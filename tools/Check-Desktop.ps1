@@ -20,6 +20,7 @@ try {
         'namespace appbars {'
         Get-DesktopSlice AppBars 'RECT stripRect(' 'struct Reservation'
         '}'
+        'namespace outputs {int alignDock=1;}'
         Get-DesktopSlice Placement 'LONG nativeDockBottom(' 'D2D1::Matrix3x2F dockMatrix'
         'bool dockFullscreen=false;'
         Get-DesktopSlice Edge 'HHOOK startHook=' 'void dockSides()'
