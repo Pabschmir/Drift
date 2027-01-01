@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.11.2">Download 0.11.2</a></strong>
+  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.11.3">Download 0.11.3</a></strong>
   &nbsp; · &nbsp; <a href="INSTALL.md">Installation</a>
   &nbsp; · &nbsp; <a href="docs/Gallery.md">Screenshots</a>
   &nbsp; · &nbsp; <a href="Quick-guide.md">Quick guide</a>
@@ -19,15 +19,17 @@
 
 ![Drift bar layouts, glass Control Center, lyrics, weather, timer and dock with open app labels](docs/images/islands.png)
 
-<p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Stable 0.11.2 &nbsp; · &nbsp; Screenshots use sample data</sub></p>
+<p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Stable 0.11.3 &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
-## What’s new in 0.11.2
+## What’s new in 0.11.3
 
-[Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.11.2) · [Checks and rollback](docs/Release-0.11.2.md)
+[Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.11.3) · [Checks and rollback](docs/Release-0.11.3.md)
 
-Drift now handles a Windows taskbar that reappears on a second display. Damaged tray labels use the verified app name and logo when possible. Settings is easier to scan, and Weather and the crosshair overlay do less repeated work.
+Keep a dock on each screen. Open **Settings → Dock & taskbar**, select another display and turn on **Enable dock on this display**. Mirror the main layout, show windows on that screen or give it its own pins and folders. Extra docks start off.
 
-![Drift search for battery with separate Windows Settings, Control Panel and command results](docs/images/search-beta.png)
+Drift now tracks fullscreen apps per display. Open Start to bring back the bar and dock on that screen. To remove **Tools**, right-click it and choose **Remove folder**. Your apps and files stay on the PC.
+
+[![Independent dock and display settings with sample apps](docs/images/dock-independent.png)](docs/0.11.3-review.md#what-changed-for-users)
 
 ## Install or update the stable version
 
@@ -35,8 +37,8 @@ Choose one installer for Windows 11. Both include x64 and ARM64.
 
 | I want to… | Download | First step |
 | --- | --- | --- |
-| Install Drift for my Windows account | [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.11.2/Drift-Setup.exe) | [Check the file](INSTALL.md#check-a-download), run Setup and open Drift from Start. Notification registration may be limited. |
-| Sync Windows notifications using MSIX | [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.11.2/Drift.msixbundle) | Follow the [certificate and installation guide](INSTALL.md#msix-with-notification-support) first. This self-signed package requires administrator access to establish trust. |
+| Install Drift for my Windows account | [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.11.3/Drift-Setup.exe) | [Check the file](INSTALL.md#check-a-download), run Setup and open Drift from Start. Notification registration may be limited. |
+| Sync Windows notifications using MSIX | [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.11.3/Drift.msixbundle) | Follow the [certificate and installation guide](INSTALL.md#msix-with-notification-support) first. This self-signed package requires administrator access to establish trust. |
 
 **Already installed?** Save your previous installer and data before upgrading. From 0.9.10 onward use **Settings → Updates → Check for updates**. For earlier versions, portable copies or a change of installer, follow the [upgrade steps](INSTALL.md#update-drift).
 
@@ -159,7 +161,7 @@ Drag the Settings header to move the window or any edge to resize it. Under **De
 | **Crosshair** | Toggle with **>xhair**. Open **>xhair setting** to choose a shape or local image and adjust position, color, size and opacity. The overlay starts off each session. |
 | **Screenshots** | Choose Snipping Tool, ShareX region capture or a local app under **Quick tools → Screenshot app**. |
 | **Mini player** | The second monitor has compact playback controls. Click the current track for album art, playback controls and player volume. Seeking, shuffle and repeat depend on the player. |
-| **Clocks & calendar** | Display up to three time zones, read events from a local `.ics` file and highlight Indonesian public holidays and joint leave dates. New Google sign-ins are unavailable in 0.11.2. iCloud is experimental and has only been tested offline. See [calendar limits](docs/Release-0.11.2.md#calendar). |
+| **Clocks & calendar** | Display up to three time zones, read events from a local `.ics` file and highlight Indonesian public holidays and joint leave dates. New Google sign-ins are unavailable in 0.11.3. iCloud is experimental and has only been tested offline. See [calendar limits](docs/Release-0.11.3.md#calendar). |
 | **System widgets** | Track CPU, GPU, RAM, disk usage and network speed. See local weather and wireless device battery levels. |
 | **Screen recording** | Choose desktop audio and microphone independently. Stop an OBS recording from either Drift bar. |
 

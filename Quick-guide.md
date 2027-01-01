@@ -1,10 +1,18 @@
 # Drift quick guide
 
-**0.11.2** improves second-monitor recovery and replaces unreadable tray labels with verified app names when possible. [Calendar availability](docs/Release-0.11.2.md#calendar) varies by provider. [Release notes](docs/Release-0.11.2.md)
+**0.11.3** adds [docks on multiple displays](#docks-on-multiple-displays) and improves access to Start during fullscreen use. [Calendar availability](docs/Release-0.11.3.md#calendar) · [Release notes](docs/Release-0.11.3.md)
 
 ## Desktop controls
 
 [Install or update](INSTALL.md) · [Screenshot gallery](docs/Gallery.md) · [Command list](#commands)
+
+## Docks on multiple displays
+
+1. Open **Settings → Dock & taskbar** and select another display. Turn on **Enable dock on this display** to keep your main dock and add another one.
+2. Choose **Mirror primary** to share edits, **This display** to show open windows on that screen, or **Independent** for separate pins, folders and icons.
+3. Set **Hide during fullscreen** and **Reveal with Start** for that dock. With reveal enabled, opening Start brings the dock back temporarily.
+
+Right-click **Tools** and choose **Remove folder** to remove it, even when it is the last folder. Confirm the change. Removing a folder affects all mirrors of that layout. An independent dock keeps its own folders. Apps and linked files stay on your PC.
 
 ## Health, privacy and recovery
 
@@ -125,7 +133,7 @@ The terminal embeds [xterm.js](https://github.com/xtermjs/xterm.js) 5.5.0 under 
 ## Personalize Drift
 
 - **Appearance** offers Adaptive glass, Light, Dark, Obsidian, Frost, Graphite, Midnight, Sage, Rose, Lavender, Amber, Crystal and Custom. Choose a tint, glass or matte surface, text and icon colors, corner roundness, border and shadow strength. The backdrop slider blends the Windows blur layer on the dock and flyouts. Appearance-only exports use `.drifttheme` files.
-- **Dock & taskbar** lets you choose the display for the dock. A single dock moves between displays and remembers each display’s size, icon spacing, padding, position and auto-hide settings. The page also controls size, spacing, end padding, indicators, icon color, transfer progress and auto-hide. Percentage bars depend on the title reported by the transferring app. Three dots mean a browser download is active with no known total. Paused and failed transfers use amber and red when identified.
+- **Dock & taskbar** lets you move the main dock or [enable extra docks](#docks-on-multiple-displays). Each display remembers its size, icon spacing, padding, position and auto-hide settings. The page also controls size, spacing, end padding, indicators, icon color, transfer progress and auto-hide. Percentage bars depend on the title reported by the transferring app. Three dots mean a browser download is active with no known total. Paused and failed transfers use amber and red when identified.
 - **Desktop bar** controls the main and secondary bar sizes independently. **Start & search** changes launcher size, placement and the optional file preview pane. The pane appears in wide layouts when Quick Look is enabled. Right-click a slider or click its value to reset it.
 - **Layouts & profiles** switches between Work, Gaming, Focus, Minimal and Custom. Try `>profile gaming` and `>profile custom`. The first switch away from Custom saves the current bar layout, sizes, dock auto-hide and quiet setting. Save a different setup as Custom from Settings. You can link an application to a profile or switch automatically when a game opens. The game rule takes priority. Drift returns to the previous profile after the last matching window closes.
 - **Notifications** has separate sounds for Quick Notes reminders, countdown timers, focus sessions and other apps. Keep **Other apps** on **Silent** to avoid duplicating Discord audio. Use **App sound overrides** to choose a sound for an app with a current Windows notification. Select **Use Other apps** to undo an override. The volume slider controls Drift only. Choosing a sound previews it even when the slider is off.

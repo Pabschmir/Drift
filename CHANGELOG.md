@@ -1,5 +1,14 @@
 # Drift changes
 
+## [0.11.3](https://github.com/Pabschmir/Drift/releases/tag/v0.11.3)
+
+- Added optional docks on additional monitors. Mirror the main layout, show windows from one display or keep a separate set of pins and folders.
+- Fixed fullscreen handling when opening and dismissing Start. A game on one screen no longer determines dock visibility on every screen.
+- Added per-display controls for appearance, placement, auto-hide and fullscreen behavior.
+- Allowed removal of the last dock folder, including Tools. Empty layouts stay empty after restarting Drift.
+
+See the [release guide](docs/Release-0.11.3.md) for setup, limitations and rollback.
+
 ## [0.11.2](https://github.com/Pabschmir/Drift/releases/tag/v0.11.2)
 
 - Fixed a secondary taskbar reappearing after a delayed hide. Drift rechecks the current Explorer windows before retrying.
