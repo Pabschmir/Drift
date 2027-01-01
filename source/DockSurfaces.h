@@ -14,7 +14,7 @@ struct Surface {
     int span=0,hot=-1,drop=-1,folder=0,alignment=1,edgeSide=ABE_BOTTOM;
     bool hidden=false,covered=false,automatic=true,external=true;
     bool custom=false,privateLayout=false,restore=false,registered=false;
-    float scale=1,fit=1;
+    float scale=1,fit=1,ratio=1;
     RECT work{},screen{};
     Frost frost;
     glass::Rounded clip;
@@ -31,7 +31,7 @@ struct Surface {
         swap(hidden,tucked);swap(covered,dockFullscreen);swap(automatic,autoDock);
         swap(edgeSide,opt.dockEdge);swap(alignment,alignDock);
         swap(external,dockScreen::secondary);swap(work,dockScreen::other);swap(screen,dockScreen::physical);
-        swap(scale,dpi);swap(fit,dockFit);swap(frost,dockFrost);swap(clip,glass::rounded);
+        swap(ratio,dockDpiRatio);swap(scale,dpi);swap(fit,dockFit);swap(frost,dockFrost);swap(clip,glass::rounded);
         if(custom){look.exchange();swap(style,themeUI::current.layers[personal::Dock]);}
         if(privateLayout)profile->layout.exchange();
     }
@@ -154,8 +154,8 @@ void refreshAll(bool force){
         bool next=covered(*s);
         bool change=next!=dockFullscreen;
         dockFullscreen=next;
-        if(!next)rebuild(force);
-        if(change)resetEdge();
+        if(!next)rebuild(force||change);
+        if(change){if(next&&previewOwner==dock)hidePreview();resetEdge();}
     }catch(...){shellStage("dock.refresh.failed");}
     if(hasExtras())refreshIcons();
 }
@@ -184,6 +184,8 @@ void reconcile(){
     set<Str> desired;
     for(auto& d:displays::connected){
         if(d.handle==mainMonitor||d.key.empty()||health::safe)continue;
+        MONITORINFO m{sizeof m};
+        if(!GetMonitorInfoW(d.handle,&m)||IsRectEmpty(&m.rcWork)||!EqualRect(&m.rcMonitor,&d.rect))continue;
         auto& p=profiles[d.key];
         if(p.enabled)desired.insert(d.key);
     }
@@ -201,7 +203,24 @@ void reconcile(){
                 s->configure(d,info.rcWork);s->create();surfaces.emplace(d.key,std::move(s));
             }
             auto& s=*surfaces.at(d.key);
-            s.configure(d,info.rcWork);
+            auto area=info.rcWork;
+            // Reservations may already be reflected in rcWork. Intersect once.
+            RECT overlap{};
+            if(d.primary&&IntersectRect(&overlap,&area,&desktopArea))area=overlap;
+            if(d.handle==companion::display&&!IsRectEmpty(&companion::bounds)){
+                auto r=companion::bounds;
+                switch(companion::edge){
+                case ABE_TOP:area.top=max(area.top,r.bottom);break;
+                case ABE_BOTTOM:area.bottom=min(area.bottom,r.top);break;
+                case ABE_LEFT:area.left=max(area.left,r.right);break;
+                case ABE_RIGHT:area.right=min(area.right,r.left);break;
+                }
+            }
+            if(IsRectEmpty(&area))throw E_FAIL;
+            if(s.privateLayout!=(s.profile->mode==Independent)||s.monitor!=d.handle||s.dragging){
+                detach(s);s.press={};s.dragging=false;s.folder=0;
+            }
+            s.configure(d,area);
             Scope scope(&s);
             dockFullscreen=covered(s);
             rebuild(true);resetEdge();

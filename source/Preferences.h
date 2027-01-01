@@ -135,8 +135,8 @@ struct Options {
 } opt;
 #include "DisplayProfiles.h"
 float barFactor(){return opt.barSize*.01f;}
-float dockFit=1.f;
-float dockFactor(){return min(opt.dockSize*.01f,dockFit);}
+float dockFit=1.f,dockDpiRatio=1.f;
+float dockFactor(){return min(opt.dockSize*.01f*dockDpiRatio,dockFit);}
 int bx(float n){return px(n*barFactor());}
 int dxp(float n){return px(n*dockFactor());}
 float tint(){return opt.opacity*.01f;}

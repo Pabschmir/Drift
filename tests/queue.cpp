@@ -63,6 +63,10 @@ LRESULT dispatch(MSG* m){
 #undef DispatchMessage
 #define DispatchMessage dispatch
 #include "Active.inc"
+bool coversDisplay(HWND w,RECT screen){
+    RECT r{};
+    return GetWindowRect(w,&r)&&covers(r,screen,IsZoomed(w),(GetWindowLongPtrW(w,GWL_STYLE)&WS_CAPTION)==WS_CAPTION);
+}
 #include "../source/GuardLink.h"
 #include "../source/ShellGuard.h"
 #undef SetWindowPos

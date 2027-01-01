@@ -8,7 +8,12 @@ RECT desktopArea{};
 namespace dockScreen {
 struct Monitor {Str id;RECT work;bool primary;};
 vector<Monitor> displays;
-Str selected;
+Str selected,preferredKey;
+bool loaded=false;
+Str deviceKey(HMONITOR h){
+    for(auto& d : ::displays::connected)if(d.handle==h)return d.key;
+    return {};
+}
 RECT other{},physical{};
 bool secondary=false;
 BOOL CALLBACK list(HMONITOR monitor,HDC,LPRECT,LPARAM){
@@ -23,9 +28,23 @@ void refresh(HMONITOR reserved=nullptr,RECT bounds={}){
     if(test)return;
     displays.clear();secondary=false;
     EnumDisplayMonitors(nullptr,nullptr,list,0);
-    if(selected.empty()){
+    if(!loaded){
+        loaded=true;
+        wchar_t key[128]{};
+        GetPrivateProfileStringW(L"DockV1",L"MainOutput",L"",key,128,settings.c_str());
+        preferredKey=key;
         wchar_t value[64]{};GetPrivateProfileStringW(L"Layout",L"DockDisplay",L"",value,64,settings.c_str());
         selected=value;
+        // Upgrade the old GDI name only when it resolves uniquely. An
+        // absent preferred device remains absent across temporary fallback.
+        if(preferredKey.empty()&&!selected.empty())for(auto& d:displays)if(d.id==selected){
+            preferredKey=deviceKey(MonitorFromRect(&d.work,MONITOR_DEFAULTTONULL));
+            if(!preferredKey.empty())WritePrivateProfileStringW(L"DockV1",L"MainOutput",preferredKey.c_str(),settings.c_str());
+        }
+    }
+    if(!preferredKey.empty()){
+        selected.clear();
+        for(auto& d:displays)if(deviceKey(MonitorFromRect(&d.work,MONITOR_DEFAULTTONULL))==preferredKey)selected=d.id;
     }
     for(auto& d:displays)if(d.id==selected&&!d.primary){
         secondary=true;other=d.work;
@@ -62,6 +81,10 @@ void switchTo(int index){
         appearance::hideDelay=value(L"Delay",appearance::hideDelay,80,1600);
         appearance::sensitivity=value(L"Reveal",appearance::sensitivity,1,12);
     };
+    auto id=deviceKey(MonitorFromRect(&displays[index].work,MONITOR_DEFAULTTONULL));
+    if(id.empty()&&!displays[index].primary)return;
+    preferredKey=id;
+    WritePrivateProfileStringW(L"DockV1",L"MainOutput",id.c_str(),settings.c_str());
     store(secondary?selected:displays.front().id,true);
     selected=displays[index].id;store(selected,false);
     WritePrivateProfileStringW(L"Layout",L"DockDisplay",selected.c_str(),settings.c_str());

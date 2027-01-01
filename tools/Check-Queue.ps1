@@ -5,8 +5,8 @@ Push-Location (Split-Path $PSScriptRoot)
 try {
     $out=(New-Item -ItemType Directory -Force build/queue).FullName
     $bars=[IO.File]::ReadAllText("$PWD/source/AppBars.h")
-    $hostCode=[IO.File]::ReadAllText("$PWD/source/Host.h")
-    $slice=$bars.Substring(0,$bars.IndexOf('RECT stripRect('))+"}`n"+$hostCode.Substring($hostCode.IndexOf('bool coversDisplay('),$hostCode.IndexOf('void position(){')-$hostCode.IndexOf('bool coversDisplay('))
+    $hostCode=[IO.File]::ReadAllText("$PWD/source/Navigation.h")
+    $slice=$bars.Substring(0,$bars.IndexOf('RECT stripRect('))+"}`n"+$hostCode.Substring($hostCode.IndexOf('bool covers('),$hostCode.IndexOf('bool eligible(')-$hostCode.IndexOf('bool covers('))
     [IO.File]::WriteAllText("$out/Active.inc",$slice)
     & "$bin/x86_64-w64-mingw32-clang++.exe" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -static -municode -DUNICODE -I $out tests/queue.cpp -o "$out/queue.exe" -luser32 -lpsapi
     if($LASTEXITCODE){throw 'Queue compile failed'}

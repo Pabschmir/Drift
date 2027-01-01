@@ -249,7 +249,10 @@ void applyCoverage(){
     companion::visibility();
     auto& profile=outputs::mainProfile;
     bool covered=!profile.enabled||navigation::hidden(dockMonitor(),profile.hide,profile.reveal);
-    if(covered!=dockFullscreen){dockFullscreen=covered;resetEdge();}
+    if(covered!=dockFullscreen){
+        if(covered&&outputs::previewOwner==dock)hidePreview();
+        dockFullscreen=covered;resetEdge();
+    }
 }
 void beginStart(bool second){
     navigation::startMonitor=second?companion::display:navigation::requested?navigation::requested:navigation::primary();
@@ -293,6 +296,13 @@ void position(){
     placing=true;bool keep=panel==TOOLS||panel==BT_LIST||panel==WIFI_LIST||panel==CENTER||panel==MIX||panel==PREFS;
     if(!keep)hidePanel();
     if(displays::refresh()){
+        if(dockPress.down)dockDrag(true,true);
+        if(outputs::panelOwner)hidePanel();
+        hidePreview();outputs::previewOwner=nullptr;
+        if(activeSlider>=dockUI::Size&&activeSlider<dockUI::End){
+            activeSlider=0;
+            if(GetCapture()==preferencesWindow::window)ReleaseCapture();
+        }
         if(press.owner)endDrop(true);
         displayUI::changed();
         if(companion::opened)hidePanel();
@@ -320,6 +330,8 @@ void position(){
         appbars::mainBar.placed=false;
     barMask(height);
     companion::place();dockScreen::refresh(companion::display,companion::bounds);
+    dockDpiRatio=1;
+    if(dockScreen::secondary)for(auto& d:displays::connected)if(d.handle==dockMonitor())dockDpiRatio=d.percent*.01f/dpi;
     if(!test){
         navigation::sample();
         fullscreen=navigation::hidden(navigation::primary());
@@ -560,6 +572,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
     outputs::Scope context(w==bar&&msg==WM_TIMER&&(wp==43||wp==49||wp==55)?outputs::previewOwner:w);
     int x=int(GET_X_LPARAM(lp)/dpi),y=int(GET_Y_LPARAM(lp)/dpi);
     if(closing)return DefWindowProc(w,msg,wp,lp);
+    if(outputs::extra()&&msg==WM_DPICHANGED&&!placing){
+        displays::dirty=true;SetTimer(bar,4,180,nullptr);return 0;
+    }
     if(w==pop&&panel==PREFS){
         float s=prefsFrame::scale();
         if(msg==WM_NCCALCSIZE)return 0;
@@ -1177,7 +1192,13 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         return 0;
     }
     return DefWindowProc(w,msg,wp,lp);
-}catch(HRESULT e){failure=e;PostQuitMessage(1);return 0;}
+}catch(HRESULT e){
+    if(auto s=outputs::owner(w)){
+        shellStage("dock.window.failed",DWORD(e));s->profile->enabled=false;
+        SetTimer(bar,4,180,nullptr);return 0;
+    }
+    failure=e;PostQuitMessage(1);return 0;
+}
 // Optional Claude Code status line. Do not persist session IDs, paths or transcript metadata.
 int statusLine()try{
     auto input=GetStdHandle(STD_INPUT_HANDLE);if(GetFileType(input)!=FILE_TYPE_PIPE)return 2;

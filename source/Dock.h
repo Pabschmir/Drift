@@ -583,7 +583,7 @@ void updateActivity(){
 void rebuild(bool force=false){
     if(movingDock)return;
     auto list=windowList();
-    if(plusui::openLabels)shelfui::layoutLabels(list,int(dockSpace()/(dpi*opt.dockSize*.01f))-2*appearance::padding-int(list.size())*appearance::gap);
+    if(plusui::openLabels)shelfui::layoutLabels(list,int(dockSpace()/(dpi*dockDpiRatio*opt.dockSize*.01f))-2*appearance::padding-int(list.size())*appearance::gap);
     HWND fg=GetForegroundWindow();
     if(!force&&list==items){
         if(active!=fg){

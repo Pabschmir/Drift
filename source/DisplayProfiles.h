@@ -206,7 +206,9 @@ bool bind(Screens list){
 }
 bool refresh(){
     if(!dirty||test)return false;
-    dirty=false;return bind(scan());
+    auto next=scan();
+    if(next.empty())return false;
+    dirty=false;return bind(std::move(next));
 }
 void copyPrimary(){
     auto p=capture(false);p.follow=false;p.enabled=opt.secondBar;apply(true,p);
