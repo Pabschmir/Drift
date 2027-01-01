@@ -86,7 +86,7 @@ bool inputName(NameDialog& data){
     return result==IDOK;
 }
 void nameFolder(bool rename){
-    if(test||(!rename&&folders.size()>=8)||!validGroup(activeFolder))return;
+    if(test||(rename?!validGroup(activeFolder):folders.size()>=8))return;
     NameDialog data{rename?folders[activeFolder].name:L"",rename};
     if(!inputName(data))return;
     if(rename)folders[activeFolder].name=data.text;

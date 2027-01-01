@@ -7,7 +7,10 @@ void pickTarget(int target){
     if(file.empty())return;
     // Reacquire by index after the dialog's nested message loop. Do not retain
     // vector references or destroy sprites in the initiating mouse callback.
-    post(bar,[target,file]{
+    auto owner=dock;
+    post(bar,[target,file,owner]{
+        outputs::Scope scope(owner);
+        if(owner!=dock||outputs::local())return;
         if(target>=0&&!validGroup(target))return;
         if(ui::putShortcut(target<0?pins:folders[target].apps,dockTarget(file),target<0?shelfui::maxPins:12)){
             persist();rebuild(true);dockSides();
@@ -130,17 +133,22 @@ void dispatch(int id){
             MessageBoxW(bar,L"The bin may be empty or Windows could not complete the operation.",L"Drift",MB_OK|MB_ICONINFORMATION);
         refreshBin();return;
     }
-    auto& tools=folderApps();
     if(id==15||id==16){nameFolder(id==16);return;}
-    if(id==17&&folders.size()>1){
-        if(MessageBoxW(bar,L"Remove this folder from Drift? The apps will stay installed.",L"Remove folder",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
-        shelfOrder.remove(shelfui::Order::folder+activeFolder);
-        folders.erase(folders.begin()+activeFolder);activeFolder=0;
+    if(id==17){
+        if(item.kind!=FOLDER||!validGroup(item.group)||folders[item.group].name!=item.name)return;
+        Str prompt=L"Remove “"+item.name+L"” from the dock? Apps and files will stay on your PC.";
+        inMenu=true;
+        int answer=MessageBoxW(dock,prompt.c_str(),L"Remove folder",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION);
+        inMenu=false;
+        if(answer==IDYES&&validGroup(item.group)&&folders[item.group].name==item.name&&removeDockFolder(item.group))
+            completeDockEdit();
+        return;
     }
     if(id==5){PostMessage(bar,WM_CLOSE,0,0);return;}
     if(id==1||id==2){pickTarget(id==1?-1:activeFolder);return;}
     if(id==3)centerClock=!centerClock;
-    if((id==10||id==34)&&tool>=0&&tool<(int)tools.size()){
+    if((id==10||id==34)&&validGroup(activeFolder)&&tool>=0&&tool<int(folderApps().size())){
+        auto& tools=folders[activeFolder].apps;
         auto path=tools[tool];
         if(id==34){
             NameDialog data{shortcutName(tool),true,L"Rename shortcut"};
@@ -183,7 +191,7 @@ void dispatch(int id){
         if(commands.empty()){MessageBoxW(bar,L"All folders are full or already contain this app.",L"Drift",MB_OK);return;}
         finishCommands();showPanel(COMMANDS);return;
     }
-    if(id>=40&&id<40+(int)folders.size()){activeFolder=id-40;ui::putShortcut(folderApps(),item.path);}
+    if(id>=40&&id<40+(int)folders.size()){activeFolder=id-40;ui::putShortcut(folders[activeFolder].apps,item.path);}
     if(id>=100)zoom=id;
     if(id){persist();position();}
     PostMessage(bar,REFRESH,0,0);

@@ -489,6 +489,27 @@ void checkFolderSave(){
     }
     pins.resize(2);reconcileDock();
     bool ok=folders.size()==2&&folders[1].name==L"Studio"&&folders[0].name==L"Tools"&&folders[1].apps.size()==4&&folders[1].apps[1]==pins[1];
+    // Removing the last dock folder is a valid saved layout. A reload
+    // or preset import must not create Tools again or change the pin order.
+    {
+        auto before=folders;
+        auto order=shelfOrder;
+        auto keep=pins;
+        if(!removeDockFolder(0)||folders.size()!=1||folders.front().name!=L"Studio")throw E_FAIL;
+        if(!removeDockFolder(0)||removeDockFolder(0)||!folders.empty()||!folderApps().empty())throw E_FAIL;
+        saveLayout();loadLayout(scratch);
+        if(savedFolderCount(scratch,-1)!=0||!folders.empty()||pins!=keep||!stacks::paths().empty())throw E_FAIL;
+        if(shelfOrder.ids!=vector<int>{0,200,1})throw E_FAIL;
+        rebuild(true);
+        if(any_of(items.begin(),items.end(),[](auto& it){return it.kind==FOLDER;}))throw E_FAIL;
+        wchar_t preset[MAX_PATH]{};
+        if(!GetTempFileNameW(temp,L"drf",0,preset))throw E_FAIL;
+        bool copied=plusui::copyPreset(scratch,preset,false)&&savedFolderCount(preset,-1)==0;
+        DeleteFileW(preset);if(!copied)throw E_FAIL;
+        folders.push_back({L"New folder",{}});saveLayout();loadLayout(scratch);
+        if(folders.size()!=1||folders.front().name!=L"New folder"||!folderApps().empty())throw E_FAIL;
+        folders=before;shelfOrder=order;
+    }
     settings.clear();DeleteFileW(scratch);
     if(opt.center.order.front()!=tiles::Cpu||opt.center.span[tiles::Cpu]!=1||opt.center.span[tiles::Record]!=4||
        opt.center.has(tiles::Picker)||opt.widgets.zone[ui::Desktops]!=1)throw E_FAIL;

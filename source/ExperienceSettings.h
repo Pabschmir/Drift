@@ -52,7 +52,7 @@ void profiles(bool importing){
     if(importing){
         file=chooseFile(L"Import a Drift layout",L"Drift layout\0*.drift\0\0");
         if(file.empty())return;
-        if(GetPrivateProfileIntW(L"Drift",L"Preset",0,file.c_str())!=1||!GetPrivateProfileIntW(L"Layout",L"Groups",0,file.c_str())){
+        if(GetPrivateProfileIntW(L"Drift",L"Preset",0,file.c_str())!=1||savedFolderCount(file,-1)<0){
             utility::tell(L"This file isn’t a Drift layout.");return;
         }
         if(MessageBoxW(pop,L"Replace your layout and app shortcuts? Only import trusted files. Your previous settings will be backed up.",L"Import layout",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;

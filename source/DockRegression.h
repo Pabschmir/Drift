@@ -89,6 +89,22 @@ void regression(const vector<HWND>& windows){
     DOCK_CHECK(restored.layout.order.ids==p.layout.order.ids);
     DOCK_CHECK(GetPrivateProfileIntW(L"Future",L"Sentinel",0,settings.c_str())==42);
     DOCK_CHECK(GetPrivateProfileIntW(L"Layout",L"Zoom",0,settings.c_str())==146);
+    // Delete the sole independent folder, then reload its profile. The
+    // shared layout must still have its own Tools folder and pins.
+    s.configure(displays::connected[1],displays::connected[1].rect);
+    {
+        Scope scoped(s.host);
+        DOCK_CHECK(removeDockFolder(0)&&folders.empty()&&!validGroup(0));
+        rebuild(true);
+        DOCK_CHECK(none_of(items.begin(),items.end(),[](auto& item){return item.kind==FOLDER;}));
+    }
+    save(p);DOCK_CHECK(!writeError);
+    Profile empty;load(s.key,empty);
+    DOCK_CHECK(empty.layout.groups.empty()&&empty.layout.shortcuts==restored.layout.shortcuts);
+    DOCK_CHECK(empty.layout.order.ids==p.layout.order.ids&&empty.icons==p.icons);
+    DOCK_CHECK(folders.size()==1&&folders.front().name==L"Tools"&&pins==shared);
+    wchar_t title[32]{};
+    DOCK_CHECK(!GetPrivateProfileStringW(section(s.key).c_str(),L"Group0.Title",L"",title,32,settings.c_str()));
     DOCK_CHECK(DeleteFileW(settings.c_str()));settings=before;
     auto display=displays::connected[1];
     s.configure(display,display.rect);
@@ -99,5 +115,5 @@ void regression(const vector<HWND>& windows){
     navigation::games.clear();
     auto retired=s.host;closeAll();
     DOCK_CHECK(surfaces.empty()&&!IsWindow(retired)&&profiles.at(display.key).layout.shortcuts==restored.layout.shortcuts);
-    ofstream("dock-regression.txt")<<"PASS mirror pin, independent edits, folder alias and icon round trip, local window membership and close/reopen, 90 mode switches, 48 geometry combinations, fullscreen override, profile retention and resource release\n";
+    ofstream("dock-regression.txt")<<"PASS independent last-folder removal and reload, mirror pin, independent edits, folder alias and icon round trip, local window membership and close/reopen, 90 mode switches, 48 geometry combinations, fullscreen override, profile retention and resource release\n";
 }

@@ -37,7 +37,19 @@ void transfer(const Str& key,Profile& p,bool writing){
             if(!writing)erase(v,Str{});
         };
         paths(L"Pin",l.shortcuts,shelfui::maxPins);
-        int count=int(l.groups.size());number(L"Groups",count,1,8);
+        int count=int(l.groups.size());
+        int previous=writing?min(8u,GetPrivateProfileIntW(name.c_str(),L"Groups",0,settings.c_str())):0;
+        number(L"Groups",count,0,8);
+        // Drop the retired slot's shortcut paths too. Linked directories and
+        // their contents are never touched.
+        for(int k=count;k<previous;++k){
+            auto prefix=L"Group"+to_wstring(k)+L".";
+            auto clear=[&](Str field){
+                if(!WritePrivateProfileStringW(name.c_str(),(prefix+field).c_str(),nullptr,settings.c_str()))writeError=true;
+            };
+            for(auto key:{L"Title",L"Link",L"View",L"Count"})clear(key);
+            for(int j=0;j<12;++j){clear(to_wstring(j));clear(L"Name"+to_wstring(j));}
+        }
         if(!writing)l.groups.resize(count);
         for(int i=0;i<count;++i){
             auto& group=l.groups[i];auto id=L"Group"+to_wstring(i)+L".";

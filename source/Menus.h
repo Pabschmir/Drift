@@ -150,13 +150,15 @@ void menu(int index,int tool,MenuOrigin origin){
         option(18,L"Settings");option(19,L"Task Manager");
         separator();option(5,L"Exit Drift      Ctrl+Alt+Shift+D");
     }else if(tool>=0){
+        if(!validGroup(activeFolder))return;
         option(34,L"Rename shortcut…");
         option(10,L"Remove from "+folders[activeFolder].name);
     }else{
         if(index>=0&&menuItem.kind==FOLDER){
+            if(!validGroup(menuItem.group))return;
             activeFolder=menuItem.group;
             option(32,L"Add separator after");
-            option(16,L"Rename folder");if(folders.size()>1)option(17,L"Remove folder");
+            option(16,L"Rename folder");option(17,L"Remove folder");
             if(folderApps().size()<12)option(2,L"Add app to "+folders[activeFolder].name);
             separator();
         }
@@ -164,7 +166,7 @@ void menu(int index,int tool,MenuOrigin origin){
         if(index<0)option(32,L"Add separator");
 
         if(pins.size()<shelfui::maxPins)option(1,L"Pin an app…");
-        if(index<0&&folderApps().size()<12)option(2,L"Add app to "+folders[activeFolder].name);
+        if(index<0&&validGroup(activeFolder)&&folderApps().size()<12)option(2,L"Add app to "+folders[activeFolder].name);
         if(commands.empty())return;
     }
     finishCommands();showPanel(COMMANDS);

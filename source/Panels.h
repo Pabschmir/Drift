@@ -485,6 +485,7 @@ void drawPanel(){
 void beginStart(bool second);
 bool fromBarIcon=false;
 void showPanel(PanelType type,int widget,bool navigation){
+    if(type==TOOLS&&!validGroup(activeFolder))return;
     if(type==PREFS){openPrefs();return;}
     static POINT origin{};
     bool opening=panel==CENTER&&navigation,returning=type==CENTER&&navigation;
@@ -669,7 +670,8 @@ void panelClick(int x,int y){
                         persist();
                     }
                 }else{
-                    folders[folder].aliases.erase(path);folderApps().erase(folderApps().begin()+i);persist();rebuild(true);
+                    auto& apps=folders[folder].apps;
+                    folders[folder].aliases.erase(path);apps.erase(apps.begin()+i);persist();rebuild(true);
                 }
             }
             toolHover=-1;drawPanel();return;

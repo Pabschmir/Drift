@@ -62,9 +62,9 @@ struct Group {Str name;vector<Str> apps;map<Str,Str> aliases;int view=0;Str link
 vector<Group> folders{{L"Tools",{}}};
 int activeFolder=0;
 bool validGroup(int i){return i>=0&&i<(int)folders.size();}
-vector<Str>& folderApps(){
-    if(!validGroup(activeFolder))activeFolder=0;
-    return folders.at(activeFolder).apps;
+const vector<Str>& folderApps(){
+    static const vector<Str> empty;
+    return validGroup(activeFolder)?folders[activeFolder].apps:empty;
 }
 bool notifyPaused=false,askedBefore=false,sideGesture=true;
 Str groupKey(int k){return k==0?L"Tools":L"Folder"+to_wstring(k);}
@@ -76,6 +76,20 @@ HWND active=nullptr;
 shelfui::Order shelfOrder;
 bool movingDock=false;
 void reconcileDock(){shelfOrder.reconcile(int(pins.size()),int(folders.size()));}
+bool removeDockFolder(int index){
+    if(!validGroup(index))return false;
+    shelfOrder.remove(shelfui::Order::folder+index);
+    folders.erase(folders.begin()+index);
+    activeFolder=0;
+    return true;
+}
+// Missing counts belong to fresh or legacy layouts. An explicit zero
+// means the user removed the last folder and must survive a reload.
+int savedFolderCount(const Str& path,int fallback){
+    wchar_t text[16]{};
+    auto n=GetPrivateProfileStringW(L"Layout",L"Groups",L"",text,16,path.c_str());
+    return n==1&&text[0]>=L'0'&&text[0]<=L'8'?int(text[0]-L'0'):fallback;
+}
 int tileSpan(const Item& item){return shelfui::span(item,appearance::gap);}
 float slot(int i){
     float x=float(appearance::padding);
@@ -143,6 +157,7 @@ void loadLayout(Str fileOverride={}){
     wchar_t win[MAX_PATH],sys[MAX_PATH];GetWindowsDirectory(win,MAX_PATH);GetSystemDirectory(sys,MAX_PATH);
     pins={Str(win)+L"\\explorer.exe",Str(sys)+L"\\notepad.exe"};
     if(!test)pins.insert(pins.begin(),startTarget);
+    activeFolder=0;folders={{L"Tools",{}}};
     folders[0].apps={Str(sys)+L"\\calc.exe",Str(sys)+L"\\control.exe",Str(sys)+L"\\Taskmgr.exe",Str(sys)+L"\\cmd.exe"};
     shelfOrder.ids.clear();
     if(test&&fileOverride.empty())return;
@@ -175,7 +190,7 @@ void loadLayout(Str fileOverride={}){
     wchar_t sequence[1024]{};
     GetPrivateProfileStringW(L"Layout",L"DockOrder",L"",sequence,1024,settings.c_str());
     shelfOrder.ids=ui::decode(sequence,shelfui::Order::limit);
-    folders.resize(clamp((int)opt(L"Groups",1),1,8));
+    folders.resize(savedFolderCount(settings,1));
     for(int k=-2;k<(int)folders.size();k++){
         Str key=k==-2?L"Pins":k==-1?L"Tray":groupKey(k);
         auto section=key.c_str();
