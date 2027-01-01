@@ -100,8 +100,8 @@ void dispatch(int id){
         }
         return;
     }
-    if(id==25){if(preview){peek.app=item;mediaForPreview();previewAnchor=dockSpace()/2;showCards(0);SetTimer(bar,49,1800,nullptr);}return;}
-    if(id==18){openPrefs(0);return;}
+    if(id==25){if(preview){outputs::previewOwner=dock;peek.app=item;mediaForPreview();previewAnchor=dockSpace()/2;showCards(0);SetTimer(bar,49,1800,nullptr);}return;}
+    if(id==18){openPrefs(outputs::extra()?2:0);return;}
     if(id==19){run(sysFile(L"Taskmgr.exe"));return;}
     if((id>=20&&id<=24)||id==26||id==27){
         if(id==23){newInstance(item);return;}
@@ -252,11 +252,11 @@ void applyCoverage(){
     if(covered!=dockFullscreen){dockFullscreen=covered;resetEdge();}
 }
 void beginStart(bool second){
-    navigation::startMonitor=second?companion::display:navigation::primary();
+    navigation::startMonitor=second?companion::display:navigation::requested?navigation::requested:navigation::primary();
     navigation::wasTucked=tucked;
     applyCoverage();
     outputs::start(true);
-    navigation::raise(second?companion::window:bar);
+    if(second||navigation::startMonitor==navigation::primary())navigation::raise(second?companion::window:bar);
     if(navigation::startMonitor==dockMonitor()&&outputs::mainProfile.enabled&&outputs::mainProfile.reveal){
         if(tucked)reveal();
         navigation::raise(dock);
@@ -264,7 +264,8 @@ void beginStart(bool second){
 }
 void navigation::finish(){
     bool restore=wasTucked&&startMonitor==dockMonitor()&&autoDock;
-    startMonitor=nullptr;
+    outputs::Scope primaryContext(static_cast<outputs::Surface*>(nullptr));
+    startMonitor=nullptr;startScale=0;
     if(test||closing)return;
     applyCoverage();
     outputs::start(false);
@@ -274,16 +275,20 @@ void navigation::finish(){
     PostMessage(bar,REFRESH,0,0);
 }
 void showStart(){
-    HWND fg=GetForegroundWindow();
+    HMONITOR target=outputs::extra()?outputs::monitor():MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY);
+    outputs::Scope primary(static_cast<outputs::Surface*>(nullptr));
     bool saved=companion::invoking;
-    if(companion::display&&(panel==START_APPS?companion::opened:
-       (fg==dock?dockMonitor():MonitorFromWindow(fg,MONITOR_DEFAULTTOPRIMARY))==companion::display)){
+    if(panel==START_APPS)target=navigation::startMonitor;
+    navigation::requested=target;
+    if(companion::display&&target==companion::display){
         companion::invoking=true;companion::anchor=companion::width/2;
     }
     showPanel(START_APPS);
+    navigation::requested=nullptr;
     companion::invoking=saved;
 }
 void position(){
+    if(outputs::leases){if(!closing)SetTimer(bar,4,180,nullptr);return;}
     if(placing||closing||inMenu)return;
     placing=true;bool keep=panel==TOOLS||panel==BT_LIST||panel==WIFI_LIST||panel==CENTER||panel==MIX||panel==PREFS;
     if(!keep)hidePanel();
@@ -420,7 +425,7 @@ RECT dockRect(RECT bounds){
     }
     return bounds;
 }
-float popupScale(){return aimPanel::scale(companion::opened?companion::popupScale:dpi);}
+float popupScale(){return aimPanel::scale(companion::opened?companion::popupScale:navigation::startScale?navigation::startScale:dpi);}
 }
 struct Frost {
     HWND window=nullptr;
@@ -552,7 +557,7 @@ void stop(){
 }
 HRESULT failure=S_OK;
 LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
-    outputs::Scope context(w);
+    outputs::Scope context(w==bar&&msg==WM_TIMER&&(wp==43||wp==49||wp==55)?outputs::previewOwner:w);
     int x=int(GET_X_LPARAM(lp)/dpi),y=int(GET_Y_LPARAM(lp)/dpi);
     if(closing)return DefWindowProc(w,msg,wp,lp);
     if(w==pop&&panel==PREFS){
@@ -601,7 +606,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(msg==WM_SETCURSOR){SetCursor(LoadCursor(nullptr,IDC_CROSS));return TRUE;}
     }
-    if(w==pop&&(companion::opened||panel==RETICLE)){
+    if(w==pop&&(companion::opened||navigation::startScale||panel==RETICLE)){
         x=int(GET_X_LPARAM(lp)/glass::popupScale());y=int(GET_Y_LPARAM(lp)/glass::popupScale());
         if(panel==RETICLE&&aimPanel::handle(msg,wp,x,y))return 0;
     }
@@ -738,7 +743,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
     case NEWS:if(wp)connectNotices(false);else if(notifyEnabled)readAlerts();return 0;
     case WM_HOTKEY:
         if(wp==1)stop();else bindings::runAction(int(wp)-bindings::first);return 0;
-    case WM_CLOSE:stop();return 0;
+    case WM_CLOSE:
+        if(w!=bar){PostMessage(bar,WM_CLOSE,0,0);return 0;}
+        if(outputs::leases){SetTimer(bar,288,100,nullptr);return 0;}
+        stop();return 0;
     case WM_ENDSESSION:if(wp)stop();return 0;
     case WM_ERASEBKGND:return 1;
     case WM_MOUSEACTIVATE:if(w!=pop)return MA_NOACTIVATE;break;
@@ -962,6 +970,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
     case liquid::frameMessage:liquid::framePending=false;if(liquid::quality&&!liquid::feeds.empty())liquid::tick();return 0;
     case WM_APP+195:wp=60;[[fallthrough]];
     case WM_TIMER:
+        if(w==bar&&wp==288){KillTimer(bar,288);PostMessage(bar,WM_CLOSE,0,0);return 0;}
         if(w==bar&&wp==trayClickDelay){dispatchSingleTray();return 0;}
         if(w==bar&&wp==178){liquid::tick();return 0;}
         if(w==bar&&wp==101){plusui::previewZone(!IsWindow(plusui::moving)||!(GetAsyncKeyState(VK_LBUTTON)&0x8000));return 0;}

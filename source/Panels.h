@@ -108,6 +108,7 @@ void hidePanel(bool switching){
         check(comp->Commit());folderClosing=SetTimer(pop,95,UINT(ceil(motion::scaledDuration(105))),nullptr)!=0;
     }
     if(!switching&&!folderClosing)ShowWindow(pop,SW_HIDE);if(collapse)drawBar();
+    outputs::panelOwner=nullptr;
     if(navigation::startMonitor)navigation::finish();
 }
 void sendKey(WORD key,bool win=false){
@@ -148,6 +149,7 @@ Button hitBar(int x){for(auto b:buttons)if(x>=b.x&&x<b.x+b.w)return b.id;return 
 void updateNotches();
 void redrawTrayPanel(){if(panel==TRAY||panel==CENTER)drawPanel();}
 void drawBar(){
+    outputs::Scope primary(static_cast<outputs::Surface*>(nullptr));
     if(!test&&islandActive())updateNotches();
     if(!fullscreen||test){
         strip.draw(barSide()?barHeight:barWidth,barSide()?barWidth:barHeight,paintBar,barFactor());songStrip.update(false);
@@ -416,6 +418,7 @@ void position(int x,int y,int width,int height){
 }
 }
 void renderPanel(bool commit){
+    outputs::Scope context(outputs::panelOwner);
     if(panel==NONE)return;
     int width=panel==START_APPS?launcher::width():panel==PREFS?prefsWidth():popWidth;
     int h=panel==AIUSAGE?294:panel==PLAYER?mini::playerHeight(false):panel==PREFS?prefsHeight():extraHeight()?extraHeight():panel==MIX?mixerH():panel==CALENDAR?((opt.calendar.empty()&&agenda::calendars.empty()&&!opt.holidays&&!sticky::hasDates())?360:clamp((int)((screenH-top-barHeightPx())/dpi)-12,400,476)):stacks::height();
@@ -442,7 +445,14 @@ void renderPanel(bool commit){
                 auto anchor=byBar(bx(box.x+box.w/2),px(width),px(h));x=anchor.x;y=anchor.y;
             }
         }
-        if(panel==RETICLE){
+        if(panel==START_APPS&&navigation::startMonitor&&!companion::opened&&navigation::startMonitor!=navigation::primary()){
+            MONITORINFO mi{sizeof mi};GetMonitorInfoW(navigation::startMonitor,&mi);
+            auto a=mi.rcWork;
+            float scale=min({dpi,(a.right-a.left-8.f)/width,(a.bottom-a.top-8.f)/h});
+            int pw=lround(width*scale),ph=lround(h*scale);
+            navigation::startScale=scale;
+            SetWindowPos(pop,HWND_TOPMOST,(a.left+a.right-pw)/2,(a.top+a.bottom-ph)/2,pw,ph,SWP_NOACTIVATE);
+        }else if(panel==RETICLE){
             POINT anchor{x,y};
             if(companion::opened){auto r=companion::popupBounds(width,h);anchor={r.left,r.top};}
             aimPanel::place(anchor);
@@ -459,7 +469,7 @@ void renderPanel(bool commit){
             SetWindowPos(pop,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
         }else SetWindowPos(pop,HWND_TOPMOST,clamp(x,0,max(0,screenW-px(width))),y,px(width),px(h),SWP_NOACTIVATE);
     }
-    float units=aimPanel::scale(companion::opened?companion::popupScale:dpi);
+    float units=aimPanel::scale(companion::opened?companion::popupScale:navigation::startScale?navigation::startScale:dpi);
     fly.draw(width,h,[=](Paint& p){
         p.panelFrame(lround(width*units),lround(h*units),units);
         p.area=panel==PREFS?personal::Settings:panel==START_APPS?personal::Launcher:personal::Panels;paintPanel(p);motion::ripple(p);},units/dpi);
@@ -467,7 +477,11 @@ void renderPanel(bool commit){
     playerSong.update(false,fly,companion::opened?companion::popupScale/dpi:1.f,true);
     if(commit)check(comp->Commit());
 }
-void drawPanel(){renderPanel(true);if(preferencesWindow::visible())preferencesWindow::paint();}
+void drawPanel(){
+    renderPanel(true);
+    outputs::Scope primary(static_cast<outputs::Surface*>(nullptr));
+    if(preferencesWindow::visible())preferencesWindow::paint();
+}
 void beginStart(bool second);
 bool fromBarIcon=false;
 void showPanel(PanelType type,int widget,bool navigation){
@@ -487,6 +501,7 @@ void showPanel(PanelType type,int widget,bool navigation){
     int direction=panelDirection(panel,type,navigation);
     bool same=panel==type&&companion::opened==second;bool switching=panel!=NONE&&!same;
     hidePanel(switching);if(same)return;
+    outputs::panelOwner=outputs::extra()?dock:nullptr;
     if(type==START_APPS&&!test)beginStart(second);
     dockWidget=widget;
     companion::opened=second;

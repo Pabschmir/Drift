@@ -100,15 +100,15 @@ void menu(int index,int tool,MenuOrigin origin){
     }
     if(index>=0&&menuItem.path==L"drift:translate"){
         option(13,L"Open Translate");
-        if(menuItem.pinned||pins.size()<shelfui::maxPins)option(11,menuItem.pinned?L"Unpin from Drift":L"Pin to Drift");
+        if(!outputs::local()&&(menuItem.pinned||pins.size()<shelfui::maxPins))option(11,menuItem.pinned?L"Unpin from Drift":L"Pin to Drift");
         finishCommands();showPanel(COMMANDS);return;
     }
     if(index>=0&&menuItem.path==L"drift:notes"){
         option(13,L"Quick Notes library");option(98,L"New note");
-        if(menuItem.pinned||pins.size()<shelfui::maxPins)option(11,menuItem.pinned?L"Unpin from Drift":L"Pin to Drift");
+        if(!outputs::local()&&(menuItem.pinned||pins.size()<shelfui::maxPins))option(11,menuItem.pinned?L"Unpin from Drift":L"Pin to Drift");
         finishCommands();showPanel(COMMANDS);return;
     }
-    if(origin==MenuOrigin::Dock&&index!=-2&&tool<0)offerStart();
+    if(!outputs::local()&&origin==MenuOrigin::Dock&&index!=-2&&tool<0)offerStart();
     if(index<0&&tool<0){
         if(!plusui::undo.empty())option(71,L"Undo removal");
         option(72,L"File stash");option(73,L"Pin a screenshot");
@@ -133,6 +133,7 @@ void menu(int index,int tool,MenuOrigin origin){
             try{list=jumps::collect(item);}catch(...){}
             post(to,[generation,origin,list=std::move(list)]{
                 if(generation!=menuSerial||panel!=COMMANDS||closing)return;
+                outputs::Scope context(outputs::panelOwner);
                 jumpTasks=list;appCommands(false,origin);popHeight=0;drawPanel();
             });
         });

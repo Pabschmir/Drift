@@ -226,28 +226,31 @@ struct DockTarget final: IDropTarget {
         return host==bar&&ScreenToClient(bar,&local)&&hitBar(int((barSide()?local.y:local.x)/(dpi*barFactor())))==SHELFBUTTON;
     }
     HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data,DWORD keys,POINTL pt,DWORD* effect) override{
+        outputs::Scope scope(host);
         hidePreview();if(host!=bar)reveal();paths=host==dock||host==bar?shortcutDrop(data):vector<Str>{};
         if(host==bar&&!paths.empty())islandEvents::show(0xE896,L"Smart Drop",paths.size()==1&&!onShelf(pt)?L"Release to choose a file action":L"Release to add files to the shelf",-1,true);
         return DragOver(keys,pt,effect);
     }
     HRESULT STDMETHODCALLTYPE DragOver(DWORD keys,POINTL pt,DWORD* effect) override{
+        outputs::Scope scope(host);
         if(host==bar&&!closing){*effect=paths.empty()?0:(*effect&DROPEFFECT_COPY);return S_OK;}
         if(host!=dock||closing){*effect=DROPEFFECT_NONE;return S_OK;}
         int n=slotAt(pt);
         if(n!=over){
-            over=n;KillTimer(bar,51);raiseTarget=nullptr;
+            over=n;KillTimer(dock,51);raiseTarget=nullptr;
             if(paths.empty()&&n>=0&&items[n].kind==APP){
-                raiseTarget=preferredWindow(items[n]);if(raiseTarget)SetTimer(bar,51,470,nullptr);
+                raiseTarget=preferredWindow(items[n]);if(raiseTarget)SetTimer(dock,51,470,nullptr);
             }
             markDrop(paths.empty()?-1:n);
         }
-        if(paths.empty()||(n>=0&&items[n].kind==BIN)||(!(keys&MK_SHIFT)&&!canOpen(n)&&!all_of(paths.begin(),paths.end(),shelfui::dropFile)))*effect=DROPEFFECT_NONE;
+        if((outputs::local()&&!(keys&MK_SHIFT)&&!canOpen(n))||paths.empty()||(n>=0&&items[n].kind==BIN)||(!(keys&MK_SHIFT)&&!canOpen(n)&&!all_of(paths.begin(),paths.end(),shelfui::dropFile)))*effect=DROPEFFECT_NONE;
         else *effect=(*effect&DROPEFFECT_LINK)?DROPEFFECT_LINK:(*effect&DROPEFFECT_COPY);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE DragLeave() override{
+        outputs::Scope scope(host);
         if(host==bar&&islandEvents::dropping)islandEvents::hide();
-        KillTimer(bar,51);raiseTarget=nullptr;markDrop(-1);paths.clear();over=-2;return S_OK;
+        KillTimer(dock,51);raiseTarget=nullptr;markDrop(-1);paths.clear();over=-2;return S_OK;
     }
     bool canOpen(int n){
         return n>=0&&n<int(items.size())&&items[n].kind==APP&&
@@ -255,6 +258,7 @@ struct DockTarget final: IDropTarget {
             (lower(items[n].path).ends_with(L".exe")||lower(items[n].path).ends_with(L".lnk"));
     }
     HRESULT STDMETHODCALLTYPE Drop(IDataObject*,DWORD keys,POINTL pt,DWORD* effect) override{
+        outputs::Scope scope(host);
         if(host==bar){
             bool direct=onShelf(pt);auto batch=std::move(paths);DragLeave();
             *effect=(batch.empty()||closing)?0:(*effect&DROPEFFECT_COPY);
@@ -289,14 +293,14 @@ struct DockTarget final: IDropTarget {
             }
         }
         *effect=changed?operation:DROPEFFECT_NONE;
-        if(changed)post(bar,[]{if(!closing)completeDockEdit();});
+        if(changed&&!closing)completeDockEdit();
         return S_OK;
     }
 };
 bool shellDropReady=false;
 void registerDrops(){
     if(FAILED(OleInitialize(nullptr)))return;
-    shellDropReady=true;
+    shellDropReady=true;outputs::registerSurfaces();
     for(auto w:{dock,edge,bar}){
         auto target=new DockTarget(w);RegisterDragDrop(w,target);target->Release();
     }
@@ -306,7 +310,7 @@ void unhookDrops(){
     RevokeDragDrop(dock);RevokeDragDrop(edge);RevokeDragDrop(bar);shellDropReady=false;OleUninitialize();
 }
 void hoverRaise(){
-    KillTimer(bar,51);
+    KillTimer(dock,51);
     if(!raiseTarget)return;
     for(auto& app:items)if(matchesDockWindow(app,raiseTarget)){
         focusDockWindow(raiseTarget);break;

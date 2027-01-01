@@ -120,6 +120,17 @@ Surface* owner(HWND w){
     for(auto& [key,s]:surfaces)if(s&&(w==s->host||w==s->trigger))return s.get();
     return nullptr;
 }
+void registerSurfaces(){
+    if(!shellDropReady)return;
+    for(auto& [key,s]:surfaces)if(!s->registered){
+        for(HWND w:{s->host,s->trigger}){
+            auto target=new DockTarget(w);
+            if(FAILED(RegisterDragDrop(w,target)))shellStage("dock.drop.failed");
+            target->Release();
+        }
+        s->registered=true;
+    }
+}
 void detach(Surface& s){
     Scope scope(&s);
     if(panelOwner==dock){hidePanel();panelOwner=nullptr;}
@@ -201,6 +212,7 @@ void reconcile(){
             }
         }
     }
+    registerSurfaces();
     if(hasExtras())refreshIcons();
 }
 }

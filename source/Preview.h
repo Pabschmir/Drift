@@ -23,6 +23,7 @@ void hidePreview(){
     releaseCards();peek={};
 }
 void previewLeave(){
+    if(outputs::previewOwner!=dock)return;
     if(bar)KillTimer(bar,43);
     if(previewOpen())SetTimer(bar,49,280,nullptr);
     else hidePreview();
@@ -33,6 +34,7 @@ void checkPreviewLeave(){
     if(w!=preview&&(w!=dock||hover<0))hidePreview();
 }
 void queuePreview(int i){
+    if(outputs::previewOwner!=dock){hidePreview();outputs::previewOwner=dock;}
     if(i<0&&previewOpen()){previewLeave();return;}
     if(previewOpen()&&i>=0&&i<(int)items.size()&&items[i].key==peek.app.key){
         KillTimer(bar,49);return;
@@ -156,7 +158,7 @@ void sizeCards(bool force){
     vector<double> ratios;
     for(auto size:peek.sources)ratios.push_back(size.cy>0?double(size.cx)/size.cy:1.6);
     RECT r{};GetWindowRect(dock,&r);
-    g.fitImages(ratios,int(screenW/dpi)-10,int((bottom-desktopArea.top-dxp(84))/dpi)-9);
+    g.fitImages(ratios,int((dockArea().right-dockArea().left-(dockSide()?dxp(84):0))/dpi)-10,int((dockArea().bottom-dockArea().top-(dockSide()?0:dxp(84)))/dpi)-9);
     auto at=byDock(previewAnchor,px(g.w),px(g.h));
     auto region=CreateRoundRectRgn(0,0,px(g.w)+1,px(g.h)+1,px(28),px(28));
     if(region&&!SetWindowRgn(preview,region,FALSE))DeleteObject(region);
@@ -176,7 +178,7 @@ void sizeCards(bool force){
 void showCards(int page){
     releaseCards();peek.hot=0;
     auto& g=peek.grid;
-    g=shelfui::Grid::layout(int(peek.app.windows.size()),int(screenW/dpi)-10,page,!peek.media.empty());
+    g=shelfui::Grid::layout(int(peek.app.windows.size()),int((dockArea().right-dockArea().left-(dockSide()?dxp(84):0))/dpi)-10,page,!peek.media.empty());
     if(!g.count){hidePreview();return;}
     for(int i=0;i<g.count;++i){
         HWND w=peek.app.windows[g.first()+i];HTHUMBNAIL t=nullptr;

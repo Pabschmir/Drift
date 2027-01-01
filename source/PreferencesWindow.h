@@ -51,6 +51,7 @@ void close(){
     if(window){finish();save();personal::wizard=-1;bindings::editing=-1;ShowWindow(window,SW_HIDE);if(!test&&!closing)PostMessageW(bar,REFRESH,0,0);settingsFrost.sync(window,false);if(!test)SetTimer(window,1,12000,nullptr);}
 }
 LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM key,LPARAM arg){
+    outputs::Scope primaryContext(static_cast<outputs::Surface*>(nullptr));
     int x=int(GET_X_LPARAM(arg)/scale),y=int(GET_Y_LPARAM(arg)/scale);
     switch(msg){
     case WM_ACTIVATE:if(LOWORD(key)!=WA_INACTIVE&&page==0&&!test)signIn::inspect();break;

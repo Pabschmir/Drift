@@ -4,7 +4,8 @@
 namespace navigation {
 struct Owner {HWND window{};DWORD pid{};};
 map<HMONITOR,Owner> games;
-HMONITOR startMonitor{};
+HMONITOR startMonitor{},requested{};
+float startScale=0;
 bool wasTucked=false;
 bool covers(RECT r,RECT screen,bool maximized,bool caption){
     return !(maximized&&caption)&&r.left<=screen.left&&r.top<=screen.top&&

@@ -600,7 +600,8 @@ void rebuild(bool force=false){
     set<HWND> known;
     for(auto& item:items)for(auto hwnd:item.windows)known.insert(hwnd);
     bool animate=motion::enabled&&!items.empty()&&!test&&!dockFullscreen;
-    hidePreview();active=fg;items=std::move(list);shelfWidth=2*appearance::padding;for(auto& item:items)shelfWidth+=tileSpan(item);
+    if(outputs::previewOwner==dock)hidePreview();
+    active=fg;items=std::move(list);shelfWidth=2*appearance::padding;for(auto& item:items)shelfWidth+=tileSpan(item);
     if(items.empty()&&outputs::local())shelfWidth=160;
     dockFit=shelfui::fitDock(4.f,shelfWidth,dockSpace(),dpi);
     shelf.visual->RemoveAllVisuals();sprites.clear();sprites.resize(items.size());

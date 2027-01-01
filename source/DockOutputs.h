@@ -40,15 +40,18 @@ bool local(){return current&&current->mode==Local;}
 bool separate(){return current&&current->mode==Independent;}
 void bind(Surface*);
 Surface* owner(HWND);
+int leases=0;
 struct Scope {
     Surface* previous=bound;
-    explicit Scope(Surface* next){bind(next);}
-    explicit Scope(HWND w){bind(owner(w));}
+    bool lease=false;
+    explicit Scope(Surface* next):lease(next||previous){if(lease)++leases;bind(next);}
+    explicit Scope(HWND w):Scope(owner(w)){}
     Scope(const Scope&)=delete;
-    ~Scope(){bind(previous);}
+    ~Scope(){bind(previous);if(lease)--leases;}
 };
 void reconcile();
 void refreshAll(bool force=false);
+void registerSurfaces();
 void closeAll();
 void start(bool opening);
 void save(Profile&);
