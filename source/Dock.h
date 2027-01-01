@@ -357,6 +357,7 @@ void shelfBackground(Paint& p){
     float scale=dpi*dockFactor();
     p.glass(dxp(1)/scale,dxp(28)/scale,(dxp(shelfWidth)-2*dxp(1))/scale,
             (dxp(78)-dxp(1)-dxp(28))/scale,14,tint());
+    outputs::tintDock(p);
     if(items.empty()&&outputs::local())p.text(L"No windows here",10,28,140,49,13,white,true);
 
 

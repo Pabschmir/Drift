@@ -36,10 +36,11 @@ int editSymbol=0;
 const vector<Str> symbolPacks={L"Adaptive",L"Outline",L"Filled",L"Windows"};
 int navScroll=0,sliderOffset=0;
 bool hidePreviewCard=false;
-bool previewAllowed(){return prefQuery.empty()&&(page==2||page==15||page==13)&&prefsHeight()>=570;}
+#include "DockSelector.h"
+bool previewAllowed(){return prefQuery.empty()&&(page==15||page==13)&&prefsHeight()>=570;}
 bool visualPage(){return previewAllowed()&&!hidePreviewCard;}
 namespace displayUI {bool active();int stripH();}
-int contentTop(){return rowTop+(displayUI::active()?displayUI::stripH():visualPage()?83:0);}
+int contentTop(){return rowTop+(dockUI::active()?dockUI::height():displayUI::active()?displayUI::stripH():visualPage()?83:0);}
 int columns(){return prefsExtra()>=477&&prefQuery.empty()?2:1;}
 int columnStep(){return (445+prefsExtra())/columns();}
 int columnExtra(){return columnStep()-445;}
@@ -277,7 +278,9 @@ void buildRows(){
         row(11,L"Other app updates",L"WinGet");
     }else if(page==2){
         if(layoutWriteFailed||profileWriteFailed)row(4501,L"Settings could not be saved",L"View log");
-        row(a::DockDisplay,L"Dock display",dockScreen::label());
+        dockUI::build(row,toggle);
+        if(dockUI::secondary())return;
+        row(a::DockDisplay,L"Move main dock",dockScreen::label());
         row(60,L"Dock position",edgeLabels[opt.dockEdge]);
         row(0,L"Open a new window",L"Middle-click a dock app");
         toggle(10,!wantTaskbar||replaceBar?L"Replace Windows taskbar":
@@ -608,6 +611,18 @@ struct SliderSpec{
     int at(int x)const{return low+int(lround(clamp((x-405)/151.f,0.f,1.f)*(high-low)));}
 };
 SliderSpec sliderFor(int id){
+    if(id>=dockUI::Size&&id<dockUI::End){
+        auto& a=dockUI::selected().look;
+        switch(id){
+        case dockUI::Size:return {&a.size,80,150};
+        case dockUI::Icon:return {&a.icon,80,115};
+        case dockUI::Mag:return {&a.mag,100,170};
+        case dockUI::Gap:return {&a.gap,0,24};
+        case dockUI::Pad:return {&a.pad,12,64};
+        case dockUI::Radius:return {&a.radius,0,130};
+        case dockUI::Opacity:return {&a.opacity,0,100};
+        }
+    }
     if(id>=liquid::first&&id<liquid::first+liquid::count){
         int i=id-liquid::first;return {&liquid::values[i],0,liquid::maximum[i]};
     }
@@ -644,6 +659,7 @@ SliderSpec sliderFor(int id){
 }
 int activeSlider=0,sliderStart=0;
 int defaultSlider(int id){
+    if(id>=dockUI::Size&&id<dockUI::End)return id==dockUI::Gap?0:id==dockUI::Pad?22:id==dockUI::Mag?150:id==dockUI::Opacity?82:100;
     if(id>=liquid::first&&id<liquid::first+liquid::count)return liquid::initial(id-liquid::first);
     switch(id){
     case 2808:return 460;case 2802:return 600;case 2803:return 0;case 2804:return 100;case 2805:return 70;case 563:return 42;case 565:return 20;
@@ -812,6 +828,7 @@ void settingsUI(Paint& p){
     }else p.text(finding?L"Use ↑ and ↓ to select a setting, then press Enter.":displayUI::active()?displayUI::caption():Str(captions[page]),201,45,(previewAllowed()?400:430)+prefsExtra(),38,design::type::description,description,false,false,false,false,true);
     if(finding&&rows.empty())p.text(L"No matching settings. Try another keyword.",207,99,420,32,14,dim);
     if(displayUI::active())displayUI::paint(p,heading,description,readable(palette.mark,palette.bg,3.f));
+    else if(dockUI::active())dockUI::paint(p,heading,description,readable(palette.mark,palette.bg,3.f));
     else if(visualPage())layoutPreview(p);
     const int capacity=pageRows(), total=int(rows.size());
     settingsSurface::rowsBehind(p,palette,min(capacity,total-pageScroll),contentTop(),rowPitch,rowHeight);
@@ -988,6 +1005,7 @@ int choose(const vector<Str>& values,Str current){return launcher::choose(values
 void removeBar();
 bool bindStartKey(bool);
 void syncGlass();
+#include "DockSettings.h"
 void slidePreference(int x){
     auto s=sliderFor(activeSlider);
     if(!s.field||s.at(x)==*s.field)return;
@@ -999,6 +1017,7 @@ void slidePreference(int x){
 void finishPreference(){
     int id=exchange(activeSlider,0);
     if(GetCapture()==preferencesWindow::window)ReleaseCapture();
+    if(id>=dockUI::Size&&id<dockUI::End){dockUI::commit();return;}
     auto slider=sliderFor(id);
     if(slider.field&&*slider.field!=sliderStart)
         for(const auto& r:rows)if(r.id==id){rememberChange(id,r.title);break;}
@@ -1121,6 +1140,9 @@ bool controlKey(WPARAM key){
 bool prefKey(WPARAM key){
     if(personal::wizard>=0){personal::key(key);return true;}
     bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
+    if(dockUI::active()&&ctrl&&!activeSlider&&(key==VK_PRIOR||key==VK_NEXT)){
+        dockUI::select(dockUI::index()+(key==VK_NEXT?1:-1));return true;
+    }
     if(displayUI::keyboard(key,ctrl))return true;
     if(!ctrl&&controlKey(key))return true;
     if(key=='F'&&ctrl){settingControl::focus=-1;prefFocus=true;prefEdit::selected=!prefQuery.empty();drawPanel();return true;}
@@ -1151,6 +1173,7 @@ void prefCharacter(wchar_t c){
 }
 void settingsClick(int x,int y){
     displays::cardFocus=false;
+    if(dockUI::click(x,y))return;
     if(int card=displayUI::hit(x,y);card>=0){displayUI::select(card,true);return;}
     settingControl::focus=settingControl::pressed=-1;
     if(personal::wizard>=0){personal::click(x,y);return;}
@@ -1199,6 +1222,7 @@ void settingsClick(int x,int y){
 void settingsAction(int index,int x){
     int id=rows.at(index).id;if(!id)return;
     if(page==1&&editingSecond&&displays::follows()&&(isBarWidget(id)||id==65||id==67||id==61||id==15))return;
+    if(id>=dockUI::Display&&id<dockUI::Size){dockUI::apply(id);return;}
     if(searchPrefs::edit(id))return;
     if(id==signature::action){
         if(test||health::safe||themeUI::preview){if(!test)utility::tell(L"Close previews and open Drift normally to restore defaults.");return;}

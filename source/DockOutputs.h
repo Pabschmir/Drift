@@ -21,7 +21,7 @@ struct Layout {
     void exchange(){shortcuts.swap(pins);groups.swap(folders);swap(order,shelfOrder);}
 };
 struct Profile {
-    bool enabled=false,match=true,automatic=true,hide=true,reveal=true;
+    bool enabled=false,match=true,automatic=true,hide=true,reveal=true,customized=false;
     int edge=ABE_BOTTOM,alignment=1,mode=Mirror,running=Everywhere;
     Look look;
     Layout layout;
@@ -29,7 +29,7 @@ struct Profile {
 };
 struct Surface;
 map<Str,Profile> profiles;
-Profile mainProfile;
+Profile mainProfile{true};
 Surface* bound=nullptr;
 Profile* current=nullptr;
 HMONITOR mainMonitor=nullptr;
@@ -60,7 +60,7 @@ HMONITOR monitor();
 map<Str,Str>& overrides(){return separate()?current->icons:mainProfile.icons;}
 void collectArt(vector<pair<Str,HWND>>&,vector<Str>&,bool);
 void redrawArt(const vector<pair<Str,HWND>>&);
-void syncIcons();
+void tintDock(Paint&);
 void refreshContent();
 bool hasExtras();
 }

@@ -23,7 +23,7 @@ void transfer(const Str& key,Profile& p,bool writing){
     number(L"RevealStart",p.reveal,0,1);number(L"Align",p.alignment,0,2);
     if(key!=primaryKey){
         number(L"Edge",p.edge,0,3);number(L"Auto",p.automatic,0,1);
-        number(L"Mode",p.mode,0,2);number(L"Running",p.running,0,2);number(L"Match",p.match,0,1);
+        number(L"Mode",p.mode,0,2);number(L"Running",p.running,0,2);number(L"Match",p.match,0,1);number(L"Custom",p.customized,0,1);
         auto& a=p.look;
         number(L"Size",a.size,80,150);number(L"Icon",a.icon,80,115);number(L"Zoom",a.mag,100,170);
         number(L"Gap",a.gap,0,24);number(L"Pad",a.pad,12,64);number(L"Radius",a.radius,0,150);

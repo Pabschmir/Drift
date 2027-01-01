@@ -247,7 +247,8 @@ void applyCoverage(){
     }
     if(full==bool(IsWindowVisible(bar)))ShowWindow(bar,full?SW_HIDE:SW_SHOWNOACTIVATE);
     companion::visibility();
-    bool covered=navigation::hidden(dockMonitor());
+    auto& profile=outputs::mainProfile;
+    bool covered=!profile.enabled||navigation::hidden(dockMonitor(),profile.hide,profile.reveal);
     if(covered!=dockFullscreen){dockFullscreen=covered;resetEdge();}
 }
 void beginStart(bool second){
@@ -256,7 +257,7 @@ void beginStart(bool second){
     applyCoverage();
     outputs::start(true);
     navigation::raise(second?companion::window:bar);
-    if(navigation::startMonitor==dockMonitor()){
+    if(navigation::startMonitor==dockMonitor()&&outputs::mainProfile.enabled&&outputs::mainProfile.reveal){
         if(tucked)reveal();
         navigation::raise(dock);
     }
@@ -317,7 +318,8 @@ void position(){
     if(!test){
         navigation::sample();
         fullscreen=navigation::hidden(navigation::primary());
-        dockFullscreen=navigation::hidden(dockMonitor());
+        auto& p=outputs::mainProfile;
+        dockFullscreen=!p.enabled||navigation::hidden(dockMonitor(),p.hide,p.reveal);
         ShowWindow(bar,fullscreen?SW_HIDE:SW_SHOWNOACTIVATE);
         companion::visibility();
     }

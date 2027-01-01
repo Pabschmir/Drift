@@ -21,6 +21,8 @@ struct Surface {
     ShelfPress press;
     bool dragging=false;
     Look look;
+    themeUI::Style style;
+    themeUI::Gradient brush;
     void exchange(){
         swap(window,dock);swap(stripWindow,edge);swap(left,sideA);swap(right,sideB);
         swap(canvas,shelf);swap(tiles,sprites);swap(entries,items);
@@ -30,13 +32,14 @@ struct Surface {
         swap(edgeSide,opt.dockEdge);swap(alignment,alignDock);
         swap(external,dockScreen::secondary);swap(work,dockScreen::other);swap(screen,dockScreen::physical);
         swap(scale,dpi);swap(fit,dockFit);swap(frost,dockFrost);swap(clip,glass::rounded);
-        if(custom)look.exchange();
+        if(custom){look.exchange();swap(style,themeUI::current.layers[personal::Dock]);}
         if(privateLayout)profile->layout.exchange();
     }
     void configure(const displays::Screen& d,RECT area){
         monitor=d.handle;screen=d.rect;work=area;scale=d.percent*.01f;
         automatic=profile->automatic;alignment=profile->alignment;edgeSide=profile->edge;
         custom=!profile->match;look=profile->look;
+        style={};brush.clear();
         privateLayout=profile->mode==Independent;
     }
     void create(){
@@ -59,6 +62,17 @@ struct Surface {
     }
 };
 map<Str,unique_ptr<Surface>> surfaces;
+void tintDock(Paint& p){
+    if(!bound||!bound->custom||treatment::opaqueOnly)return;
+    const auto& look=current->look;
+    constexpr UINT end[]={0,0x549bea,0xec8258,0x3db694};
+    themeUI::Style l;
+    l.mode=2;l.n=2;l.intensity=look.opacity*45/100;
+    l.stops[0]={0,D2D1::ColorF(UINT(look.tint))};
+    l.stops[1]={1,D2D1::ColorF(look.gradient?end[look.gradient]:UINT(look.tint))};
+    float radius=appearance::curve(14);
+    bound->brush.draw(p.dc,l,D2D1::RoundedRect({1,28,float(shelfWidth-1),77},radius,radius),false);
+}
 bool hasExtras(){return !surfaces.empty();}
 HMONITOR monitor(){return bound?bound->monitor:mainMonitor;}
 void collectArt(vector<IconKey>& missing,vector<Str>& links,bool files){
