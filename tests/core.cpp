@@ -60,7 +60,7 @@ int main(){
             config.pinned[id]=rng()%2;config.sortPins();
             tiles::Grid g(config,trial%2,true);
             tiles::Grid menu(config,false,false,true);
-            assert(menu.cells.size()+config.order.size()==tiles::Count);
+            assert(!config.has(tiles::Retired19)&&menu.cells.size()+config.order.size()==tiles::Count-1);
             for(auto cell:menu.cells)assert(!config.has(cell.id)&&menu.hit(cell.x+1,cell.y+1)==cell.id);
             for(auto b:g.cells)assert(config.pinned[b.id]?(b.y+b.h<=g.fixed):(b.y>=g.fixed));
             assert(g.cells.size()==config.order.size());
@@ -112,7 +112,8 @@ int main(){
     for(int test=0;test<50000;test++){
         int width=320+rng()%4800;int i=rng()%WidgetCount;
         w.move(i,rng()%4,rng()%(WidgetCount+1)-1);
-        assert(w.order.size()==WidgetCount&&w.order==decode(encode(w.order),WidgetCount,true));
+        auto decoded=decode(encode(w.order),WidgetCount,true);erase(decoded,int(Retired28));
+        assert(w.order.size()==WidgetCount-1&&w.order==decoded&&!w.zone[Retired28]);
         array<int,WidgetCount> sizes{268,116,142,96,106,195,48,116,int(rng()%20+1)*29,34,34,65,136,34,int(rng()%133+36),34,34,110};
         for(int j=ToolCpu;j<WidgetCount;j++)sizes[j]=j>ToolGpu?33:134;
         auto boxes=w.fit(width,sizes);

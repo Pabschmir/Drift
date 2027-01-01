@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.11.3">Download 0.11.3</a></strong>
+  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.11.5">Download 0.11.5</a></strong>
   &nbsp; · &nbsp; <a href="INSTALL.md">Installation</a>
   &nbsp; · &nbsp; <a href="docs/Gallery.md">Screenshots</a>
   &nbsp; · &nbsp; <a href="Quick-guide.md">Quick guide</a>
@@ -19,17 +19,19 @@
 
 ![Drift bar layouts, glass Control Center, lyrics, weather, timer and dock with open app labels](docs/images/islands.png)
 
-<p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Stable 0.11.3 &nbsp; · &nbsp; Screenshots use sample data</sub></p>
+<p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Stable 0.11.5 &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
-## What’s new in 0.11.3
+## What’s new in 0.11.5
 
-[Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.11.3) · [Checks and rollback](docs/Release-0.11.3.md)
+[Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.11.5) · [Checks and rollback](docs/Release-0.11.5.md)
 
-Keep a dock on each screen. Open **Settings → Dock & taskbar**, select another display and turn on **Enable dock on this display**. Mirror the main layout, show windows on that screen or give it its own pins and folders. Extra docks start off.
+**Save the last few seconds** with [Drift Capture](Quick-guide.md#drift-capture). Type `>capture` in Start, turn on Instant Replay and confirm the display. When you see **Ready**, select **Save clip** or press **Ctrl+Alt+F10**. You can also start a manual recording. Capture starts off and microphone access requires separate consent.
 
-Drift now tracks fullscreen apps per display. Open Start to bring back the bar and dock on that screen. To remove **Tools**, right-click it and choose **Remove folder**. Your apps and files stay on the PC.
+**Choose where your widgets live** in Settings → Widgets or type `>library`. Search 58 widgets, preview each one and add it to the desktop bar, Control Center or a specific dock. Mirrored docks share a layout. Independent docks keep their own pins.
 
-[![Independent dock and display settings with sample apps](docs/images/dock-independent.png)](docs/0.11.3-review.md#what-changed-for-users)
+[![The same Capture session on the bar, in Control Center and on a dock](docs/images/capture-surfaces.png)](docs/Gallery.md)
+
+Start now opens on the primary screen by default when invoked from the keyboard. A dock button opens Start on its own screen. Drift also checks for equivalent shortcuts when a saved app target stops working. Explore [Start settings, optional macOSicons matching and Harmonic Glass sounds](Quick-guide.md).
 
 ## Install or update the stable version
 
@@ -37,8 +39,8 @@ Choose one installer for Windows 11. Both include x64 and ARM64.
 
 | I want to… | Download | First step |
 | --- | --- | --- |
-| Install Drift for my Windows account | [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.11.3/Drift-Setup.exe) | [Check the file](INSTALL.md#check-a-download), run Setup and open Drift from Start. Notification registration may be limited. |
-| Sync Windows notifications using MSIX | [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.11.3/Drift.msixbundle) | Follow the [certificate and installation guide](INSTALL.md#msix-with-notification-support) first. This self-signed package requires administrator access to establish trust. |
+| Install Drift for my Windows account | [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.11.5/Drift-Setup.exe) | [Check the file](INSTALL.md#check-a-download), run Setup and open Drift from Start. Notification registration may be limited. |
+| Sync Windows notifications using MSIX | [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.11.5/Drift.msixbundle) | Follow the [certificate and installation guide](INSTALL.md#msix-with-notification-support) first. This self-signed package requires administrator access to establish trust. |
 
 **Already installed?** Save your previous installer and data before upgrading. From 0.9.10 onward use **Settings → Updates → Check for updates**. For earlier versions, portable copies or a change of installer, follow the [upgrade steps](INSTALL.md#update-drift).
 
@@ -161,9 +163,9 @@ Drag the Settings header to move the window or any edge to resize it. Under **De
 | **Crosshair** | Toggle with **>xhair**. Open **>xhair setting** to choose a shape or local image and adjust position, color, size and opacity. The overlay starts off each session. |
 | **Screenshots** | Choose Snipping Tool, ShareX region capture or a local app under **Quick tools → Screenshot app**. |
 | **Mini player** | The second monitor has compact playback controls. Click the current track for album art, playback controls and player volume. Seeking, shuffle and repeat depend on the player. |
-| **Clocks & calendar** | Display up to three time zones, read events from a local `.ics` file and highlight Indonesian public holidays and joint leave dates. New Google sign-ins are unavailable in 0.11.3. iCloud is experimental and has only been tested offline. See [calendar limits](docs/Release-0.11.3.md#calendar). |
+| **Clocks & calendar** | Display up to three time zones, read events from a local `.ics` file and highlight Indonesian public holidays and joint leave dates. New Google sign-ins are unavailable in 0.11.5. iCloud is experimental and has only been tested offline. See [calendar limits](docs/Release-0.11.5.md#calendar). |
 | **System widgets** | Track CPU, GPU, RAM, disk usage and network speed. See local weather and wireless device battery levels. |
-| **Screen recording** | Choose desktop audio and microphone independently. Stop an OBS recording from either Drift bar. |
+| **Screen recording** | Save replays or record a display with Drift Capture. The separate OBS integration remains available. |
 
 </details>
 
@@ -175,6 +177,9 @@ Windows 11 on Intel, AMD or ARM64. Embedded web results use Microsoft Edge WebVi
 <summary><strong>Search, privacy and device support</strong></summary>
 
 You can disable daily GitHub update checks in **Settings → Updates**.
+
+- **Capture** records the entire selected display, including visible alerts. Keep sensitive content off that screen. The microphone requires an additional choice. An optional sign-in prompt asks again before replay starts.
+- **macOSicons** can look up app names with your permission. Review the list before enabling automatic matching. You can also keep Windows icons or select local artwork.
 
 - Start suggestions mix recent and frequently visited Zen sites. Change or disable this in **Settings → Start & search → Start suggestions**.
 - Start with `/` for a local file search. Try `/ invoice *.pdf !draft`, `/ folder:projects`, `/ D: video:` or `/ ext:jpg;png`. Drift caches filenames in memory while searching and releases idle indexes after ten minutes. Press F5 to rebuild. Results are limited to 512. Hidden folders, system entries and network drives are excluded.

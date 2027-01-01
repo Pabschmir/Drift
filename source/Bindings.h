@@ -1,10 +1,11 @@
 #pragma once
 namespace bindings {
 constexpr int first=600;
-const vector<Str> actions={L"Open Start",L"Control Center",L"Quick notes",L"Converter",L"Clipboard history",L"Media player",L"Lyrics",L"Toggle crosshair",L"Screenshot",L"Emoji picker",L"Search local drives",L"Scan QR code",L"Volume mixer",L"Toggle gaming mode",L"Power menu",L"Settings"};
+const vector<Str> actions={L"Open Start",L"Control Center",L"Quick notes",L"Converter",L"Clipboard history",L"Media player",L"Lyrics",L"Toggle crosshair",L"Screenshot",L"Emoji picker",L"Search local drives",L"Scan QR code",L"Volume mixer",L"Toggle gaming mode",L"Power menu",L"Settings",L"Save instant replay",L"Start or stop recording",L"Toggle instant replay",L"Toggle capture microphone",L"Open recordings"};
 struct Binding{UINT chord=0;bool registered=false;};
 vector<Binding> shortcuts(actions.size());
 int editing=-1;
+bool assigned(int i){return shortcuts[i].chord!=0;}
 Str label(int i){
     auto [value,ok]=shortcuts[i];
     if(i==editing)return L"Press keys…";
@@ -18,6 +19,7 @@ Str label(int i){
 }
 bool assign(int i,UINT chord){
     auto& old=shortcuts[i];
+    if(chord)for(auto& other:shortcuts)if(&other!=&old&&other.chord==chord)return false;
     if(chord==old.chord&&old.registered)return true;
     if(chord==(((MOD_CONTROL|MOD_ALT|MOD_SHIFT)<<8)|'D'))return false;
     if(old.registered)UnregisterHotKey(bar,first+i);
@@ -29,9 +31,15 @@ bool assign(int i,UINT chord){
     old={chord,chord!=0};return true;
 }
 void init(){
+    bool assignSave=false;
     for(int i=0;i<int(actions.size());++i){
-        UINT value=GetPrivateProfileIntW(L"Shortcuts",to_wstring(i).c_str(),0,settings.c_str());
+        UINT value=GetPrivateProfileIntW(L"Shortcuts",to_wstring(i).c_str(),i==16?-1:0,settings.c_str());
+        if(i==16&&value==UINT(-1)){assignSave=true;continue;}
         if(value&&!assign(i,value))shortcuts[i]={value,false};
+    }
+    if(assignSave){
+        UINT key=((MOD_CONTROL|MOD_ALT)<<8)|VK_F10;
+        if(!assign(16,key))shortcuts[16]={key,false};
     }
 }
 bool capture(UINT key){
@@ -66,6 +74,7 @@ void runAction(int i){
         case 13:plusui::toggleGame();break;
         case 14:showPanel(POWER_LIST);break;
         case 15:openPrefs();break;
+        case 16:case 17:case 18:case 19:case 20:captureUI::action(i-16);break;
     }
 }
 }

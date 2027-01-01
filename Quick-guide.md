@@ -1,6 +1,6 @@
 # Drift quick guide
 
-**0.11.3** adds [docks on multiple displays](#docks-on-multiple-displays) and improves access to Start during fullscreen use. [Calendar availability](docs/Release-0.11.3.md#calendar) · [Release notes](docs/Release-0.11.3.md)
+**0.11.5** adds [Instant Replay](#drift-capture) and a [searchable widget library](#widgets-and-appearance). [Release notes and rollback](docs/Release-0.11.5.md)
 
 ## Desktop controls
 
@@ -13,6 +13,12 @@
 3. Set **Hide during fullscreen** and **Reveal with Start** for that dock. With reveal enabled, opening Start brings the dock back temporarily.
 
 Right-click **Tools** and choose **Remove folder** to remove it, even when it is the last folder. Confirm the change. Removing a folder affects all mirrors of that layout. An independent dock keeps its own folders. Apps and linked files stay on your PC.
+
+## Where Start opens
+
+Clicking a dock's Start button opens Start on that dock's monitor. The Windows key and the Start shortcut default to the primary monitor, even if another window has focus elsewhere. Keep **Windows key opens Drift** on if you want Drift to handle that key.
+
+In **Settings → Start & search → Keyboard Start monitor**, choose the primary monitor, the monitor with the cursor, the active window's monitor or a specific monitor. For a specific monitor, choose the display from the second list. Drift uses the primary monitor while that display is offline and remembers your choice when it reconnects. **Search position** controls alignment within the selected screen.
 
 ## Health, privacy and recovery
 
@@ -39,6 +45,9 @@ For a bar that hides the desktop behind it, choose **Matte** or **Satin**. Satin
 
 ### Icons, wallpaper and motion
 
+- In **Appearance → Type & icons → macOSicons**, connect a personal key once. Drift reuses your Windows Credential Manager entry. Verifying a new key uses one Safari search. Open **App names** to review the list, then choose **Send names to macOSicons → Review → Allow current and future apps** to include future apps. Only app names are sent. Pinned apps go first. Matching and manual refresh share a budget of 45 searches per rolling 30 days.
+- **Refresh icons** rechecks matches. **Individual icons** lets you choose a local PNG or ICO or return an app to its pack icon. Per-dock choices take priority. **Use system icons** turns off automatic matching and the pack, keeping your custom choices. Drift leaves Windows icons and shortcuts untouched.
+- Downloaded icons work offline for up to 30 days. See **Artwork credits** for the source and creators. Icons from [macOSicons.com](https://macosicons.com/apps) remain the property of their creators. Keep attribution and do not resell them. See the [API terms](https://macosicons.com/developers/terms).
 - **Icon pack** reads up to 256 local PNG or ICO files (4 MB each). Use executable stems such as `explorer.png` or app names such as `Visual Studio Code.png`. You can include both names when a shortcut differs from the running app. Choose Reload after editing files. Missing icons fall back to Windows. System icons restores the original set.
 - **Wallpaper colours** samples a small copy of your main display's wallpaper locally when enabled and when Windows reports a wallpaper change. Use Wallpaper intensity to blend the colour into your accent and surface tints.
 - **Morph from icons** expands panels from the bar or dock. Adjust **Spring bounce** for the opening overshoot or set it to zero for a smooth stop. Reduce motion takes precedence.
@@ -112,7 +121,8 @@ Use the shell’s arrow-key history and Tab completion. **Expand** keeps the run
 - In **Start & search → Commands & workflows**, enter a named sequence and press Ctrl+S. For example, `play = profile Gaming | dnd on | hide Weather | open steam://open/main`. Enter `:play` to run it. The DND step quiets Drift banners. Use `output Speakers` to select the first matching Windows output name. A terminal step must come last. Use `linuxinfo = terminal uname -a` as a Linux alias, then enter `> linuxinfo`. Commands are plain text in Commands.txt beside Drift.ini. Keep secrets out of this file.
 - Press Tab on a file for actions. Choose **Browse in Drift** on a folder to navigate inside the launcher. **Share** falls back to Explorer when the Windows share action is unavailable.
 - Turn on **Searchable Alt + Tab** in **Start & search** to open live window previews outside the launcher. Hold Alt and tap Tab or Shift+Tab, then release Alt to switch. Ctrl+Alt+Tab keeps the window open for typing, arrows, clicking or Enter. With an empty filter use keys 1–9. Escape cancels. Leave this off to keep the Windows switcher.
-- **Appearance** has motion styles and speed. **Notifications** has 12 chimes and Silent. **Quiet Drift banners** silences Drift alerts.
+- **Notifications → Preview sounds** plays a sample without changing your choices. Choose any of 12 **Drift Harmonic Glass** or 12 **Drift Classic** sounds, or **Silent**, for each event. Set **Drift chime volume** to zero to mute all sounds. **Quiet Drift banners** silences automatic alerts.
+- **Harmonic Glass defaults** assigns Glint to app notifications, Refraction to note reminders, Daybreak to countdowns and Stillwater to focus and break endings. Applying it keeps your volume and app overrides. Under **App sound overrides**, choose **Use Other apps** to remove an override.
 
 ## AI usage
 
@@ -147,6 +157,9 @@ Open Start and type **>** for commands. Select an example to edit it, then press
 | Try | What happens |
 | --- | --- |
 | >help | Browse two or three columns of commands. Try >help audio, arrow keys and Page Up or Page Down. |
+| >capture | Open Instant Replay, Save clip and manual recording controls. |
+| >library, >widgets library | Choose widgets for the bar, Control Center and dock. |
+| >widgets | Arrange floating desktop widgets. |
 | >shelf | Drop files, filter by type and drag copies out. The copy button copies the path. Removing a reference leaves the original in place. |
 | >focus, >focus 25m, >break 5m | Start, pause or reset a timer. Focus sessions quiet Drift banners and dock bounces. Closing the widget keeps the timer running. |
 | >gaming | Watch CPU, GPU, memory and drive usage. Toggle fullscreen gaming mode or the crosshair. |
@@ -219,7 +232,24 @@ Open **Volume mixer** and click the device beside an app to route its output. **
 
 Choose **Currency** in Converter or type `100 SEK to EUR` or `100 Swedish kronor to USD` in Start. The picker lists 48 currencies by code and name. Drift uses Frankfurter reference rates and reuses them for up to an hour during the session.
 
+## Drift Capture
+
+1. Type `>capture` in Start or open **Settings → Capture**. Choose **Instant Replay** and confirm the display. Everything visible on it can appear in the file, including notifications. **Game only** limits the audio source. The video still covers the entire display.
+2. Wait for **Ready**. The available time grows as Drift buffers video. Select **Save clip** or press **Ctrl+Alt+F10** if available. Check **Shortcuts** for conflicts or your existing assignment. A saved clip can extend to the preceding keyframe.
+3. Choose **Start recording** to record from now on, with or without replay. Stop the recording or turn off replay separately. **Stop all** ends both. Removing a widget leaves the session running.
+
+Capture and microphone access start off. The optional sign-in prompt requires Drift to start with Windows and asks for confirmation each time. Game detection never starts a recording. Use **Ctrl+Page Up** or **Ctrl+Page Down** to switch Settings sections.
+
+- **Controls** sets replay duration, quality, recording display, audio choices and folder.
+- **Video** sets resolution, frame rate and cursor visibility. Start with 1080p at 30 FPS. Hardware H.264 encoding is required.
+- **Advanced** offers encoder selection, custom bitrate and temporary disk buffering. Replay normally uses memory. Turning it off drops the buffer. A save already in progress can finish.
+- **Audio** controls computer sound and the separate microphone request. Start without microphone keeps it unavailable until the next session. Tab or use arrows in the flyout, then Enter or Space to choose. Escape cancels a pending prompt.
+- **Storage** defaults to Videos\Drift. Use a dedicated local folder. Storage limits stop capture and keep existing files. Recent clips lists the last two saved during this run. Open recordings shows the folder.
+- Stop and wait for saving to finish before quitting. A crash or forced shutdown may leave an incomplete recording. After an interruption, start a new session explicitly.
+
 ## Widgets and appearance
+
+Open **Settings → Widgets** or type `>library`. Search with Ctrl+F, open a widget and choose its bar position, Control Center page or dock display. Use the order controls to move it. Disable a placement to remove just that copy. A mirrored dock follows the main dock. **This display** shows local windows and only the widgets you explicitly pin there. Use the standard bar for arbitrary layouts. The compact island and collapsed edge keep fixed slots.
 
 **Translate** shows two matte text panes and stacks them in narrow windows. Select languages or use automatic detection. Press Ctrl+Enter to translate, Ctrl+Shift+C to copy the result and Ctrl+Shift+S to swap languages. Live mode sends text to MyMemory when you pause typing. It starts off each time you reopen the widget. Only language preferences, pin state and window placement are saved by the widget. If the online endpoint is unavailable, use the Google Translate link.
 

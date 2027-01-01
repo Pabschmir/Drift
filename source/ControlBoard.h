@@ -1,9 +1,10 @@
 // Instance identity survives movement, page transfers and undo.
-enum Extra { VolumeControl=Count, MediaControl, Connections, Outputs, Actions, Kinds };
+enum Extra { VolumeControl=Count, MediaControl, Connections, Outputs, Actions, Shared, Kinds=widgets::count+1 };
 static_assert(VolumeControl==26);
 constexpr int pitch=72,topY=90;
 Str title(int kind){
     constexpr PCWSTR extras[]={L"Volume",L"Now playing",L"Connections",L"Audio devices",L"Quick actions"};
+    if(kind>=Shared)return widgetPins[widgets::indexKind(kind)].name;
     return kind<Count?names[kind]:extras[kind-Count];
 }
 struct Module {
@@ -184,6 +185,19 @@ void capsule(Paint& p,Box b,bool hideValue){
 }
 void module(Paint& p,Box b,int flags=0,motion::Value* glow=nullptr){
     auto [id,x,y,w,h]=b;int cy=y+h/2;
+    if(id>=Shared){
+        int i=widgets::indexKind(id);if(i<0)return;
+        auto& info=widgetPins[i];
+        p.box(x,y,w,h,18,white,.105f);
+        float cx=x+(w<125?w/2:25);
+        if(info.barId==ui::CaptureWidget)widgets::captureMark(p,cx,cy,1.26f);
+        else p.glyph(info.glyph,cx,cy,19,white);
+        if(w>=125){
+            p.text(info.name,x+45,cy-22,w-51,23,13,white,false,true);
+            p.text(widgets::state(i),x+45,cy+1,w-51,21,12,dim);
+        }
+        return;
+    }
     if(id==VolumeControl||id==Brightness){capsule(p,b,flags&2);return;}
     if(id==MediaControl){
         p.box(x,y,w,h,18,white,.105f);
@@ -258,7 +272,7 @@ void paint(Paint& p){
         catalog([&](int k,int x,int y){
             if(y+72<topY||y>=height())return;
             if(k<0){p.text(categories[-k-1],x,y,300,26,13,dim,false,true);return;}
-            if(k==Brightness||k==VolumeControl||k==Connections||k==MediaControl)module(p,{k,x,y,152,64});
+            if(k>=Shared||k==Brightness||k==VolumeControl||k==Connections||k==MediaControl)module(p,{k,x,y,152,64});
             else if(k<Count&&k!=Mode)tile(p,{k,x,y,152,64});
             else {
                 p.box(x,y,152,64,16,white,.1f);

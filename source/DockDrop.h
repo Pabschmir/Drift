@@ -44,6 +44,7 @@ bool dockAdd(const Str& path,int index){
     return placeDockPin(path,index);
 }
 void dockClick(Item item){
+    if(item.path==startTarget){showDockStart();return;}
     if(int i=widgetIndex(item.path);i>=0){openWidget(i);return;}
     if(item.kind==FOLDER){
         if(!validGroup(item.group))return;

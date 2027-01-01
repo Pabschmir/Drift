@@ -8,12 +8,17 @@
 #include <string>
 
 static std::wstring stored;
-static bool writable=true;
+static bool writable=true,locked=false;
 static BOOL fakeRead(LPCWSTR,DWORD,DWORD,PCREDENTIALW* out){
     static CREDENTIALW c{};
+    if(locked){SetLastError(ERROR_ACCESS_DENIED);return FALSE;}
+    static std::wstring blob;
+    if(stored.empty()){SetLastError(ERROR_NOT_FOUND);return FALSE;}
+    blob=stored;c.CredentialBlob=(BYTE*)blob.data();c.CredentialBlobSize=DWORD(blob.size()*2);
     *out=&c;return !stored.empty();
 }
 static BOOL fakeWrite(PCREDENTIALW c,DWORD){
+    assert(!wcscmp(c->TargetName,L"Drift/macOSicons/v1"));
     assert(c->Persist==CRED_PERSIST_LOCAL_MACHINE&&c->Type==CRED_TYPE_GENERIC);
     if(!writable)return FALSE;
     stored.assign(reinterpret_cast<wchar_t*>(c->CredentialBlob),c->CredentialBlobSize/sizeof(wchar_t));
@@ -26,6 +31,7 @@ static BOOL fakeWrite(PCREDENTIALW c,DWORD){
 #define MessageBoxW(...) IDYES
 #define TrySubmitThreadpoolCallback(...) FALSE
 #include "../source/IconAccount.h"
+#include "../source/IconLibrary.h"
 
 int main(){
     using namespace iconAccount;
@@ -52,8 +58,19 @@ int main(){
         d.poll(w);
     };
     complete(Result::valid,L"original");
-    assert(stored==L"original"&&IsWindowEnabled(GetDlgItem(w,7104)));
-    for(auto r:{Result::denied,Result::quota,Result::unavailable})complete(r,L"replacement");
+    assert(stored==L"original"&&state()==Result::valid);
+    locked=true;assert(state()==Result::locked);locked=false;
+    Job restored;assert(restore(restored)==Result::valid&&!wcscmp(restored.key,L"original"));
+    DestroyWindow(w);
+    d.job.reset();d.connected=false;
+    w=CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(7100),nullptr,procedure,reinterpret_cast<LPARAM>(&d));
+    assert(w&&!(GetWindowLongW(GetDlgItem(w,7102),GWL_STYLE)&WS_VISIBLE));
+    assert(IsWindowEnabled(GetDlgItem(w,7104)));
+    SendMessageW(w,WM_COMMAND,7105,0);
+    for(auto r:{Result::denied,Result::quota,Result::unavailable,Result::offline}){
+        complete(r,L"replacement");
+        assert(stored==L"original"&&state()==Result::valid);
+    }
     complete(Result::valid,L"bad\r\nheader");
     complete(Result::valid,L"");
     writable=false;

@@ -349,10 +349,7 @@ bool route(){
         auto order=[](HWND w){return find(::recentWindows.begin(),::recentWindows.end(),w);};
         stable_sort(rows.begin(),rows.end(),[&](auto& a,auto& b){return order(a.window)<order(b.window);});
         if(!key.empty())for(auto& a:apps)if(!a.folder&&a.item&&desk::fuzzy(a.folded,key)){
-            add(a.name,L"Application",[app=a]{hidePanel();SHELLEXECUTEINFOW info{sizeof(info)};
-                info.fMask=SEE_MASK_IDLIST;info.lpIDList=app.item.get();info.nShow=SW_SHOWNORMAL;
-                if(ShellExecuteExW(&info))recordLaunch(app);
-            });rows.back().thumb=a.image;
+            add(a.name,L"Application",[app=a]{openEntry(app);});rows.back().thumb=a.image;
         }
         if(rows.empty())add(L"No matching windows",L"Try an app name or window title");
         return true;
@@ -494,7 +491,7 @@ bool route(){
     else if(cmd==L"uninstall"){
         begin();
         for(auto& a:apps)if(a.folded.find(L"bulk crap uninstaller")!=Str::npos||a.folded==L"bcuninstaller"){
-            add(a.name,L"Review installed programs in BCU",[id=a.item]{if(!id)return;hidePanel();SHELLEXECUTEINFOW s{sizeof(s)};s.fMask=SEE_MASK_IDLIST;s.lpIDList=id.get();s.nShow=SW_SHOWNORMAL;ShellExecuteExW(&s);});break;}
+            add(a.name,L"Review installed programs in BCU",[app=a]{openEntry(app);});break;}
         add(L"Installed apps",L"Windows Settings",[]{run(L"ms-settings:appsfeatures");});
         add(L"Get Bulk Crap Uninstaller",L"bcuninstaller.com",[]{run(L"https://www.bcuninstaller.com/");});
     }else if(cmd==L"kill"&&!arg.empty()){

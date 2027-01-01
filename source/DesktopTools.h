@@ -1,35 +1,5 @@
 #pragma once
-void packs::load(Str path,bool save){
-    auto ticket=++revision;
-    if(test)return;
-    if(path.empty()){
-        images.clear();personal::pack.clear();if(save)personal::io(true);
-        rebuild(true);drawPanel();return;
-    }
-    background([to=bar,ticket,path,save]{
-        map<Str,Art> decoded;
-        WIN32_FIND_DATAW file{};
-        HANDLE h=PathIsUNCW(path.c_str())?INVALID_HANDLE_VALUE:FindFirstFileW((path+L"\\*").c_str(),&file);
-        if(h!=INVALID_HANDLE_VALUE){
-            int scanned=0;
-            do{
-                if(++scanned>8192||decoded.size()>=256)break;
-                if(file.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)||file.nFileSizeHigh||file.nFileSizeLow>4194304)continue;
-                auto ext=PathFindExtensionW(file.cFileName);
-                if(_wcsicmp(ext,L".png")&&_wcsicmp(ext,L".ico"))continue;
-                if(auto art=readStartArt(path+L"\\"+file.cFileName))decoded[key(file.cFileName)]=art;
-            }while(FindNextFileW(h,&file));
-            FindClose(h);
-        }
-        post(to,[ticket,path,save,decoded=std::move(decoded)]()mutable{
-            if(closing||ticket!=revision)return;
-            if(decoded.empty()&&save){utility::tell(L"Choose a local folder with PNG or ICO icons up to 4 MB each.");return;}
-            personal::pack=path;images=std::move(decoded);
-            if(save)personal::io(true);
-            rebuild(true);drawPanel();
-        });
-    });
-}
+#include "IconPacks.h"
 namespace plusui {
 struct Picture{shared_ptr<vector<uint8_t>> data;int w,h;};
 LRESULT CALLBACK pictureProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){

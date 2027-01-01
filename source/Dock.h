@@ -2,6 +2,7 @@
 #include "DockGroups.h"
 extern bool tucked;
 #include "DockUX.h"
+#include "ApplicationLaunch.h"
 #include "Signature.h"
 vector<HWND> recentWindows;
 struct FrameQuery{DWORD frame,child;};
@@ -241,7 +242,12 @@ BOOL CALLBACK collect(HWND w,LPARAM data){
 vector<Item> windowList(){
     vector<Item> list;
     reconcileDock();
-    if(!outputs::local())for(int token:shelfOrder.ids){
+    if(outputs::local()){
+        for(int id:outputs::current->localWidgets)if(int i=widgets::indexBar(id);i>=0){
+            Str path=widgetPins[i].path;
+            addDockApp(list,path,pinKey(path),nullptr);
+        }
+    }else for(int token:shelfOrder.ids){
         size_t before=list.size();
         if(token>=shelfui::Order::divider)list.push_back({L"",L"Separator",nullptr,DIVIDER});
         else if(token>=shelfui::Order::folder){
@@ -658,18 +664,15 @@ void rebuild(bool force=false){
 }
 void openWidget(int index);
 void showStart();
+void showDockStart();
+namespace launcher {bool openApplication(Str path,shared_ptr<ITEMIDLIST> original={});}
 void run(const Str& path){
     if(test)return;
     if(path==L"drift:translate"){translation::open();return;}
     if(path==L"drift:notes"){sticky::open();return;}
     if(int i=widgetIndex(path);i>=0){openWidget(i);return;}
-    if(path==startTarget){showStart();return;}
-    if(auto target=dockKey(path);target==spotifyTarget||target==stickyNotesTarget){
-        Ptr<IApplicationActivationManager> manager;DWORD pid=0;
-        if(SUCCEEDED(CoCreateInstance(CLSID_ApplicationActivationManager,nullptr,CLSCTX_LOCAL_SERVER,IID_PPV_ARGS(&manager)))&&
-            SUCCEEDED(manager->ActivateApplication(wcsrchr(target.c_str(),L'\\')+1,nullptr,AO_NONE,&pid)))return;
-        if((INT_PTR)ShellExecuteW(nullptr,L"open",L"explorer.exe",target.c_str(),nullptr,SW_SHOWNORMAL)>32)return;
-    }
+    if(path==startTarget){showDockStart();return;}
+    if(appLaunch::application(path)){launcher::openApplication(dockTarget(path));return;}
     if((INT_PTR)ShellExecuteW(nullptr,L"open",path.c_str(),nullptr,nullptr,SW_SHOWNORMAL)<=32)
         MessageBoxW(nullptr,L"Windows could not open this item.",L"Drift",MB_OK|MB_ICONINFORMATION);
 }

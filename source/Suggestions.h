@@ -1,6 +1,6 @@
 #pragma once
 // Included inside launcher. No history database or profile is copied.
-struct Suggestion {Str name,path;int kind;Art image;bool folder=false;}; // 0 frequent, 1 last visited, 2 recent Windows item
+struct Suggestion {Str name,path;int kind;Art image;bool folder=false;Str shortcut;}; // 0 frequent, 1 last visited, 2 recent Windows item
 vector<Suggestion> suggestions;
 int tab=0;
 unsigned generation=0;
@@ -85,7 +85,7 @@ void recentWindows(vector<Suggestion>& out){
         if(FAILED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link)))||FAILED(link.As(&file))||
            FAILED(file->Load((Str(root)+L"\\"+links[i].cFileName).c_str(),STGM_READ))||
            link->GetPath(target,4096,&dest,SLGP_RAWPATH)!=S_OK||!*target||PathIsUNCW(target)||PathIsRelativeW(target))continue;
-        out.push_back({PathFindFileNameW(target),target,2,{},bool(dest.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)});
+        out.push_back({PathFindFileNameW(target),target,2,{},bool(dest.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY),Str(root)+L"\\"+links[i].cFileName});
     }
 }
 const vector<Str> sources={L"Frequent",L"Suggested",L"Windows recent",L"Off",L"Last visited"};
@@ -230,6 +230,13 @@ void revealPath(Str path){
 }
 void useSuggestion(Suggestion s){
     if(s.kind==5)desk::openSuggestion(s.path);
-    else if(s.kind==2)revealPath(s.path);
+    else if(s.kind==2&&!s.folder&&appLaunch::application(s.path)){
+        // Recent application links can carry launch arguments. Documents still reveal in Explorer.
+        auto original=s.shortcut.empty()?s.path:s.shortcut;
+        if(!s.shortcut.empty()&&!appLaunch::equal(appLaunch::inspect(original).exe,s.path)){
+            utility::tell(L"This recent shortcut changed. Refresh Start and select it again.");return;
+        }
+        hidePanel();if(openApplication(original))recordFile(s.path);
+    }else if(s.kind==2)revealPath(s.path);
     else if(!test&&!site(s.path).empty()){hidePanel();browserTab(s.path);}
 }

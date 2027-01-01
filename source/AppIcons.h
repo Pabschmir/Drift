@@ -1,4 +1,5 @@
 #include "DockArt.h"
+namespace widgets {void captureMark(Paint&,float,float,float);}
 map<Str,Str> shortcutKeys;
 Str pinKey(const Str& path){
     auto found=shortcutKeys.find(path);
@@ -25,34 +26,8 @@ IconKey folderIconKey(const Str& path){
 }
 
 Art startArt;
-Art readStartArt(const Str& file){
-    if(file.empty())return {};
-    Ptr<IWICImagingFactory> f;Ptr<IWICBitmapDecoder> d;Ptr<IWICBitmapFrameDecode> frame;Ptr<IWICBitmapScaler> scaler;
-    UINT w=0,h=0;
-    if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&f)))||
-       FAILED(f->CreateDecoderFromFilename(file.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnDemand,&d))||
-       FAILED(d->GetFrame(0,&frame))||FAILED(frame->GetSize(&w,&h))||!w||!h||max(w,h)>16384)return {};
-    if(FAILED(f->CreateBitmapScaler(&scaler))||FAILED(scaler->Initialize(frame.Get(),max(1u,w*128/max(w,h)),max(1u,h*128/max(w,h)),WICBitmapInterpolationModeFant)))return {};
-    return fromWic(scaler.Get());
-}
-namespace packs {
-map<Str,Art> images;
-unsigned revision=0;
-Str key(Str name){
-    name=PathFindFileNameW(name.c_str());
-    for(auto& ch:name)ch=towlower(ch);
-    if(name.starts_with(L"drift:"))name.erase(0,6);
-    for(auto ext:{L".png",L".ico",L".lnk",L".exe",L".url"})if(name.ends_with(ext))name.resize(name.size()-wcslen(ext));
-    return name;
-}
-Art lookup(const Str& path,const Str& name,const Art& fallback={}){
-    if(!images.empty())for(auto s:{&path,&name}){
-        auto it=images.find(key(*s));if(it!=images.end())return it->second;
-    }
-    return fallback;
-}
-void load(Str path,bool save=false);
-}
+#include "IconDecode.h"
+#include "IconIndex.h"
 bool iconBusy=false;
 void icon(Paint& p,const Str& path,float x,float y,float s,HWND hwnd=nullptr){
     if(!packs::images.empty()&&paintLogo(p,packs::lookup(path,L""),x,y,s))return;
@@ -76,6 +51,7 @@ void icon(Paint& p,const Str& path,float x,float y,float s,HWND hwnd=nullptr){
         p.box(x,y,s,s,s*.26f,white,.09f);
         p.box(x+1,y+1,s-2,s-2,s*.25f,white,.31f,true);
         if(path==L"drift:crosshair")p.aimMark(x+s*.5f,y+s*.5f,s*.59f);
+        else if(w.barId==ui::CaptureWidget)widgets::captureMark(p,x+s*.5f,y+s*.5f,s*.03375f);
         else p.glyph(w.glyph,x+s*.5f,y+s*.5f,s*.54f,white);
         return;
     }
@@ -91,6 +67,7 @@ void icon(Paint& p,const Str& path,float x,float y,float s,HWND hwnd=nullptr){
     p.glyph(StrStrIW(path.c_str(),L"SystemSettings")?0xE713:0xECAA,x+s/2,y+s/2,s*.7f,accent);
 }
 void paintFolderIcon(Paint& p,const Str& path,float x,float y,float size){
+    if(!packs::images.empty()&&paintLogo(p,packs::lookup(path,L""),x,y,size))return;
     auto key=folderIconKey(path);
     auto it=iconCache.find(key);
     if(it!=iconCache.end()&&paintLogo(p,it->second,x,y,size))return;
@@ -176,11 +153,18 @@ void scanAppIcons(bool poll,bool folderOpen){
     });
     if(missing.empty()&&links.empty())return;
     iconBusy=true;
-    background([to=bar,missing,links]{
+    background([to=bar,missing,links,file=settings]{
+        auto current=[&](const Str& path){
+            if(appLaunch::application(path)&&appLaunch::local(path)&&!appLaunch::exists(path)){
+                auto replacement=appLaunch::binding(file,path);
+                if(!replacement.empty())return replacement;
+            }
+            return path;
+        };
         map<Str,Str> targets;
-        for(auto& link:links)try{targets[link]=readShortcutKey(link);}catch(...){}
+        for(auto& link:links)try{targets[link]=readShortcutKey(current(link));}catch(...){}
         map<pair<Str,HWND>,Art> images;
-        for(auto& key:missing)try{images[key]=fitAppIcon(resolveIcon(key.first,key.second));}catch(...){images[key]={};}
+        for(auto& key:missing)try{images[key]=fitAppIcon(resolveIcon(current(key.first),key.second));}catch(...){images[key]={};}
         post(to,[images,targets]{
             iconBusy=false;
             if(closing)return;

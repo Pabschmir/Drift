@@ -14,19 +14,7 @@ struct Item {
     bool owns(HWND w)const{return w&&(w==hwnd||find(windows.begin(),windows.end(),w)!=windows.end());}
     bool operator==(const Item&)const=default;
 };
-// Store app windows use a versioned executable with generic artwork.
-struct WidgetPin {const wchar_t *path,*name; wchar_t glyph; unsigned color;};
-inline constexpr WidgetPin widgetPins[]={
-    {L"drift:music",L"Media player",0xE8D6,0xD4B9FF},
-    {L"drift:calendar",L"Calendar",0xE787,0xFFBCAC},
-    {L"drift:mixer",L"Volume mixer",0xE767,0xA6E6FF},
-    {L"drift:center",L"Control center",0xE713,0x93EBD9},
-    {L"drift:notifications",L"Notifications",0xEA8F,0xFFDA97},
-    {L"drift:power",L"Battery",0xE850,0xB8F49F},
-    {L"drift:tray",L"System tray",0xE70E,0xB8C9FF},
-    {L"drift:weather",L"Weather",0xE706,0x96D8D9},
-    {L"drift:crosshair",L"Crosshair",0xE707,0x8EFFAF}
-};
+#include "WidgetCatalog.h"
 inline int widgetIndex(const Str& path){
     for(int i=0;i<int(sizeof(widgetPins)/sizeof(*widgetPins));++i)if(path==widgetPins[i].path)return i;
     return -1;

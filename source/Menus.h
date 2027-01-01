@@ -114,10 +114,12 @@ void menu(int index,int tool,MenuOrigin origin){
         option(72,L"File stash");option(73,L"Pin a screenshot");
     }
     if(index>=0&&widgetIndex(menuItem.path)>=0){
-        option(13,L"Open "+menuItem.name);option(32,L"Add separator after");separator();option(11,L"Unpin widget");
+        option(13,L"Open "+menuItem.name);option(490,L"Manage widget…");
+        if(!outputs::local())option(32,L"Add separator after");
+        separator();option(outputs::local()?491:11,L"Unpin widget");
         finishCommands();showPanel(COMMANDS);return;
     }
-    if(outputs::local()&&index<0){option(18,L"Dock settings");finishCommands();showPanel(COMMANDS);return;}
+    if(outputs::local()&&index<0){option(37,L"Pin a widget…");option(18,L"Dock settings");finishCommands();showPanel(COMMANDS);return;}
     if(!outputs::local()&&origin==MenuOrigin::Dock&&pins.size()<shelfui::maxPins&&index!=-2&&tool<0)option(37,L"Pin a widget…");
     if(index>=0&&menuItem.path==startTarget){
         option(36,L"Open Start");option(32,L"Add separator after");separator();option(11,L"Unpin Start");

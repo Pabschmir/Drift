@@ -39,9 +39,12 @@ The native checks exercise the resource guard with simulated load. For the optio
 
 ## Package both architectures
 
-Read the [build and release checks](docs/Release-0.11.3.md#release-checks) first. Use a full build for regression tests. Set DRIFT_DISTRIBUTION=1 and DRIFT_RUST=required for both shipping executables so the test harness is omitted. Use v followed by the exact ProductVersion for the release tag. Use the numeric package version for Windows only.
+Read the [release checks](docs/Release-0.11.5.md#release-checks) and [Capture build instructions](capture/README.md) first. Use a full build for regression tests. Both installers require the matching Capture helper and notices for each CPU. Build these with the Windows Rust targets and linkers before packaging. Use v followed by the exact ProductVersion for the release tag. Use the numeric package version for Windows only.
 
 ```powershell
+.\capture\Build.ps1 -Architectures x64,arm64
+$env:DRIFT_DISTRIBUTION='1'
+$env:DRIFT_RUST='required'
 .\source\build.ps1 -Arch both
 .\installer\Build-Setup.ps1
 ```
@@ -52,7 +55,7 @@ The installer build includes both architectures and checks fresh installs and up
 
 Build both executables and Setup first. Run `./installer/Build-MSIX.ps1 -Thumbprint <signing-certificate-thumbprint>` using the Drift publisher certificate. This signs the bundle, the classic installer and the update manifest with hashes of the final files. Any further changes to the installers require generating the manifest again.
 
-Set `DRIFT_CHECK_FEED=1` and `DRIFT_CHECK_NOTES=1` and run the matching Drift executable with `--test` from the repository root. Check the exit code and the reports in build. These checks exercise the signature, file digests, rejection cases and an isolated WebView2 note migration.
+Set `DRIFT_CHECK_FEED=1` and `DRIFT_CHECK_NOTES=1` and run the matching full test build with `--test` from the repository root. Check the exit code and fresh reports in build. Distribution builds omit the test harness. These checks exercise the signature, file digests, rejection cases and an isolated WebView2 note migration.
 
 Publish the matching tag (for example `v0.11.3`) with **Drift-Setup.exe**, **build/Drift.msixbundle**, **build/Drift-update.p7m** and **build/Drift-Friends.cer** together. Include SHA256SUMS.txt for manual verification. Installed builds pin the signing certificate digest in source/Updater.h. Plan a signed transition before the current certificate expires or changes. The private key remains on the signing machine.
 

@@ -1,5 +1,17 @@
 # Drift screenshot gallery
 
+## Capture and widgets in 0.11.5
+
+These views use generated data. [How to save a clip](../Quick-guide.md#drift-capture) · [Placement controls](../Quick-guide.md#widgets-and-appearance)
+
+![Instant Replay and manual recording controls](images/capture-controls.png)
+
+![Ready and recording states with the Save clip shortcut](images/capture-session.png)
+
+![Widget preview and placement options for the desktop bar, Control Center and a dock](images/widget-placement.png)
+
+![Shared state across the three placements](images/capture-surfaces.png)
+
 ## Search in 0.11.2
 
 These earlier offscreen images use synthetic data. Settings and tray details can differ in 0.11.2. [Release guide](Release-0.11.2.md)

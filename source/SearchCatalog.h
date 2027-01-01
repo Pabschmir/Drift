@@ -144,6 +144,7 @@ void open(Link d){
     if(d.group==Other){hub::set(d.target);return;}
     remember();hidePanel();
     if(d.group==Drift){revealSetting(d.page,d.control);return;}
+    if(d.arguments.empty()&&appLaunch::application(d.target)){openApplication(d.target);return;}
     SHELLEXECUTEINFOW info{sizeof(info)};
     info.fMask=SEE_MASK_FLAG_NO_UI;info.lpFile=d.target.c_str();info.nShow=SW_SHOWNORMAL;
     info.lpParameters=d.arguments.empty()?nullptr:d.arguments.c_str();

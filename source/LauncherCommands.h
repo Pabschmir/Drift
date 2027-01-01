@@ -7,6 +7,8 @@ struct Command {PCWSTR name,example,description;bool info=false;};
 constexpr Command commands[]={
     {L"workspace",L"workspace",L"Save or restore workspace sessions"},
     {L"widgets",L"widgets",L"Arrange desktop widgets"},
+    {L"library",L"library",L"Widget library"},
+    {L"capture",L"capture",L"Instant Replay and manual recording"},
     {L"notifications",L"notifications",L"Notification hub"},
     {L"shelf",L"shelf",L"Smart file shelf"},
     {L"focus",L"focus",L"Focus timer · try >focus 25m"},
@@ -39,7 +41,7 @@ constexpr Command commands[]={
     {L"pdf",L"pdf",L"Merge, extract or compress PDFs"},
     {L"clean",L"clean",L"Review temporary files in Windows"},
     {L"colour",L"colour",L"Pick a colour on screen"},
-    {L"record",L"record",L"Screen recorder controls"},
+    {L"record",L"record",L"OBS Studio recorder controls"},
     {L"updates",L"updates",L"Open Windows Update"},
     {L"documents",L"documents",L"Open Documents"},
     {L"mute",L"mute",L"Toggle system mute"},
@@ -97,7 +99,13 @@ bool extraCommands(Str q){
         else add(L"Workspace sessions",L"Save, restore or remove a layout",[]{workspace::manage();});
         return true;
     }
-    if(cmd==L"widgets"){add(it->description,L"Add, remove or snap widgets to a grid",[]{floating::manage();});return true;}
+    if(cmd==L"widgets"){
+        if(arg==L"library")add(L"Widget library",L"Desktop bars, Control Center and docks",[]{widgets::manage();});
+        else add(it->description,L"Add, remove or snap floating widgets to a grid",[]{floating::manage();});
+        return true;
+    }
+    if(cmd==L"library"){add(it->description,L"Desktop bars, Control Center and docks",[]{widgets::manage();});return true;}
+    if(cmd==L"capture"&&arg.empty()){add(it->description,L"Open Capture controls",[]{showPanel(CAPTURE_VIEW);});return true;}
     if(cmd==L"notifications"){add(it->description,L"Inbox, snoozed and history",[]{showPanel(INBOX);});return true;}
     if(cmd==L"remind"){
         Str original=query.substr(0,query.find_last_not_of(L" ")+1);

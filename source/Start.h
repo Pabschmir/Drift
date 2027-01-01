@@ -3,8 +3,10 @@ namespace launcher {
 // Keep the actual shell item identity so links retain arguments and packaged apps
 // open through Windows. Only visible icons are decoded on a worker thread.
 using Pidl=shared_ptr<ITEMIDLIST>;
-struct Entry {Str name,folded;Pidl item;Art image;bool fetched=false;Str parent;bool folder=false;Str target;};
+struct Entry {Str name,folded;Pidl item;Art image;bool fetched=false;Str parent;bool folder=false;Str target;bool duplicate=false,desktop=false;};
 vector<Entry> apps;
+vector<appLaunch::Route> routes;
+ULONGLONG nextCatalog=0;
 vector<int> results;
 Str query,location,answer;
 bool caret=true,copied=false;
@@ -111,23 +113,12 @@ void replaceSelection(){
     if(querySelected)query.clear();
     querySelected=false;
 }
-int width(){
-    int available=max(347,int((desktopArea.right-desktopArea.left)/dpi)-32-(!dockScreen::secondary&&dockSide()?dxp(58):0));
-    int base=32+clamp((int(screenW/dpi)-48)/105,3,7)*105;
-    return clamp(base*appearance::launcherSize/100,347,available);
-}
+int width(){return startDisplay::layout().width(appearance::launcherSize);}
 int cols(){return min(opt.startColumns,(width()-32)/68);}
 int pitch(){return (width()-32)/cols();}
 constexpr int rowHeight=80;
 
-int bottomLimit(){
-    return int(desktopArea.bottom)-(!dockScreen::secondary&&opt.dockEdge==ABE_BOTTOM?dxp(56):0)-px(14);
-}
-int originalTop(){
-    int available=int((bottomLimit()-desktopArea.top)/dpi);
-    int oldHeight=px(clamp(available-86,356,628)*appearance::launcherSize/100);
-    return clamp((screenH-oldHeight)/2+px(52),0,max(0,bottomLimit()-oldHeight));
-}
+int bottomLimit(){return startDisplay::layout().bottom();}
 bool home();
 extern bool historyOpen;
 namespace hub {extern bool active;}
@@ -138,22 +129,12 @@ int header=39;
 constexpr int footer=52;
 int height(){
     if(bare())return header+81;
-    if(miniHome())return min(header+footer+275,max(1,int((bottomLimit()-originalTop())/dpi)));
-    return max(1,min(828*appearance::launcherSize/100,int(floor((bottomLimit()-originalTop())/dpi))));
+    int available=startDisplay::layout().capacity(appearance::launcherSize);
+    return min(miniHome()?header+footer+275:828*appearance::launcherSize/100,available);
 }
 const vector<Str> placements={L"Default",L"Center",L"Top",L"Bottom",L"Left",L"Right"};
-int originY(int h){
-    if(!opt.startPosition)return originalTop();
-    int end=max(0,bottomLimit()-px(h));
-    int start=clamp(int(desktopArea.top)+px(12)+(opt.dockEdge==ABE_TOP?dxp(56):0),0,end);
-    return opt.startPosition==2?start:opt.startPosition==3?end:(start+end)/2;
-}
-int originX(int w){
-    if(!opt.startPosition)return (screenW-px(w))/2;
-    int end=max(0,int(desktopArea.right)-px(w+12)-(opt.dockEdge==ABE_RIGHT?dxp(56):0));
-    int start=clamp(int(desktopArea.left)+px(12)+(opt.dockEdge==ABE_LEFT?dxp(56):0),0,end);
-    return opt.startPosition==4?start:opt.startPosition==5?end:(start+end)/2;
-}
+int originY(int h){return startDisplay::layout().y(h,opt.startPosition,appearance::launcherSize);}
+int originX(int w){return startDisplay::layout().x(w,opt.startPosition);}
 bool home(){return query.empty()&&!allApps&&!browseFolders&&location.empty()&&pinFolder.empty();}
 
 int bodyHeight(){return height()-header-(bare()?0:footer);}
@@ -259,15 +240,16 @@ int appIndex(int i){
     if(i<firstApps())return i;
     return i<firstApps()+extra()?-1:i-extra();
 }
-void shortcuts(vector<Entry>& out,const Str& root,const Str& parent,int depth){
+void shortcuts(vector<Entry>& out,const Str& root,const Str& parent,int depth,bool desktop=false){
     if(depth>10)return;
     WIN32_FIND_DATAW fd{};
-    HANDLE h=FindFirstFileW((root+L"\\*").c_str(),&fd);
+    HANDLE h=FindFirstFileW((root+(desktop?L"\\*.lnk":L"\\*")).c_str(),&fd);
     if(h==INVALID_HANDLE_VALUE)return;
     do{
         Str name=fd.cFileName,path=root+L"\\"+name;
         if(name==L"."||name==L".."||(fd.dwFileAttributes&(FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_REPARSE_POINT)))continue;
         if(fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY){
+            if(desktop)continue;
             auto count=out.size();
             shortcuts(out,path,parent+name+L"/",depth+1);
             if(out.size()>count&&none_of(out.begin(),out.end(),[&](auto& a){return a.folder&&a.name==name&&a.parent==parent;}))
@@ -275,19 +257,21 @@ void shortcuts(vector<Entry>& out,const Str& root,const Str& parent,int depth){
         }else if(lower(name).ends_with(L".lnk")||lower(name).ends_with(L".url")){
             name.resize(name.size()-4);
             auto id=ILCreateFromPathW(path.c_str());if(!id)continue;
-            out.push_back({name,lower(name),Pidl(id,CoTaskMemFree),{},false,parent});
+            out.push_back({name,lower(name),Pidl(id,CoTaskMemFree),{},false,parent,false,path});
         }
     }while(FindNextFileW(h,&fd));
     FindClose(h);
 }
-vector<Entry> catalog(){
+vector<Entry> catalog(bool installedOnly=false,vector<appLaunch::Route>* index=nullptr){
     constexpr GUID appsFolder{0x1e87508d,0x89c2,0x42f0,{0x8a,0x7e,0x64,0x5a,0x0f,0x50,0xca,0x58}};
     constexpr GUID enumerate{0x94f60519,0x2850,0x4924,{0xaa,0x5a,0xd1,0x5e,0x84,0x86,0x80,0x39}};
     Ptr<IShellItem> folder;Ptr<IEnumShellItems> list;
-    if(FAILED(SHGetKnownFolderItem(appsFolder,KF_FLAG_DEFAULT,nullptr,IID_PPV_ARGS(&folder)))||
-       FAILED(folder->BindToHandler(nullptr,enumerate,IID_PPV_ARGS(&list))))return {};
+    // A broken AppsFolder registration must not disable either Programs tree.
+    if(SUCCEEDED(SHGetKnownFolderItem(appsFolder,KF_FLAG_DEFAULT,nullptr,IID_PPV_ARGS(&folder))))
+        folder->BindToHandler(nullptr,enumerate,IID_PPV_ARGS(&list));
     vector<Entry> out;
-    for(;;){
+    vector<appLaunch::Route> shell;
+    while(list){
         Ptr<IShellItem> child;ULONG n=0;
         if(list->Next(1,&child,&n)!=S_OK||!n)break;
         PWSTR raw=nullptr;
@@ -295,15 +279,58 @@ vector<Entry> catalog(){
         Str title=raw;CoTaskMemFree(raw);
         PIDLIST_ABSOLUTE id=nullptr;
         if(title.empty()||FAILED(SHGetIDListFromObject(child.Get(),&id))||!id)continue;
-        out.push_back({title,lower(title),Pidl(id,CoTaskMemFree)});
+        Str target=appLaunch::shellPath(child.Get());
+        out.push_back({title,lower(title),Pidl(id,CoTaskMemFree),{},false,L"",false,target});
+        if(!installedOnly)shell.push_back(appLaunch::inspect(target,child.Get()));
     }
+    if(installedOnly)return out;
     vector<Entry> links;
     for(int folderId:{CSIDL_PROGRAMS,CSIDL_COMMON_PROGRAMS}){
         wchar_t path[MAX_PATH]{};
         if(SUCCEEDED(SHGetFolderPathW(nullptr,folderId,nullptr,SHGFP_TYPE_CURRENT,path)))shortcuts(links,path,L"",0);
     }
-    erase_if(out,[&](auto& app){return any_of(links.begin(),links.end(),[&](auto& link){return !link.folder&&link.folded==app.folded;});});
-    out.insert(out.end(),links.begin(),links.end());
+    auto desktopStart=links.size();
+    for(int folderId:{CSIDL_DESKTOPDIRECTORY,CSIDL_COMMON_DESKTOPDIRECTORY}){
+        wchar_t path[MAX_PATH]{};
+        if(SUCCEEDED(SHGetFolderPathW(nullptr,folderId,nullptr,SHGFP_TYPE_CURRENT,path))&&appLaunch::local(path))
+            shortcuts(links,path,L"",0,true);
+    }
+    // Index every usable representation, including hidden duplicates. Search
+    // keeps distinct arguments, working directories, identities and folder views.
+    vector<Entry> merged;
+    vector<appLaunch::Route> all;
+    vector<pair<size_t,size_t>> visible;
+    for(size_t i=0;i<links.size();++i){
+        auto& link=links[i];
+        if(link.folder){merged.push_back(std::move(link));continue;}
+        auto candidate=appLaunch::inspect(link.target);
+        bool desktop=i>=desktopStart;
+        candidate.desktop=link.desktop=desktop;
+        if(desktop&&(!candidate.available||!candidate.simple))continue;
+        if(appLaunch::broken(candidate))continue;
+        auto prior=find_if(visible.begin(),visible.end(),[&](auto slot){
+            auto& other=merged[slot.first];
+            return other.folded==link.folded&&appLaunch::compatible(all[slot.second],candidate);
+        });
+        if(prior==visible.end()||(!desktop&&merged[prior->first].parent!=link.parent)){
+            link.duplicate=prior!=visible.end();
+            visible.emplace_back(merged.size(),all.size());
+            merged.push_back(std::move(link));
+        }
+        all.push_back(std::move(candidate));
+    }
+    for(size_t i=0;i<out.size();++i){
+        auto& candidate=shell[i];
+        if(candidate.simple&&!appLaunch::exists(candidate.exe))continue;
+        bool equivalent=any_of(visible.begin(),visible.end(),[&](auto slot){
+            auto& r=all[slot.second];
+            return merged[slot.first].folded==out[i].folded&&r.available&&appLaunch::compatible(r,candidate);
+        });
+        if(!equivalent)merged.push_back(std::move(out[i]));
+        all.push_back(std::move(candidate));
+    }
+    if(index)*index=std::move(all);
+    out=std::move(merged);
     stable_sort(out.begin(),out.end(),[](auto& a,auto& b){return a.folder!=b.folder?a.folder:StrCmpLogicalW(a.name.c_str(),b.name.c_str())<0;});
     return out;
 }
@@ -330,6 +357,7 @@ Art artwork(const Pidl& item){
     DeleteObject(image);return fitAppIcon(result);
 }
 #include "StartPins.h"
+#include "LaunchUI.h"
 #include "StartWeb.h"
 #include "QuickAnswer.h"
 void clearCard(){card={};previewPending=false;if(!test)KillTimer(pop,97);}
@@ -387,6 +415,12 @@ void loadIcons(){
     });
 }
 void recordLaunch(const Entry&);
+void openEntry(Entry app){
+    if(test)return;
+    auto path=pinTarget(app);
+    hidePanel();
+    if(openApplication(path,app.item))recordLaunch(app);
+}
 #include "Hub.h"
 Str launchKey(const Entry& e){
     return to_wstring(hash<Str>{}(e.parent+L"/"+e.folded));
@@ -435,6 +469,7 @@ void filter(){
     }else if(!localIntent()&&!online()&&destination.empty()&&answer.empty())for(int i=0;i<int(apps.size());i++){
         if(key.empty()&&!allApps&&apps[i].parent!=location)continue;
         if(key.empty()&&allApps&&apps[i].folder)continue;
+        if((!key.empty()||allApps)&&apps[i].duplicate)continue;
         auto at=apps[i].folded.find(key);
         if(at==0)results.push_back(i);
         else if(at!=Str::npos||desk::fuzzy(apps[i].folded,key))other.push_back(i);
@@ -458,16 +493,25 @@ void start(){
         ranked=true;
     }
     if(!test)SetTimer(pop,87,clamp(GetCaretBlinkTime(),250u,1200u),nullptr);
-    historyOpen=false;readPins();category=0;pinFolder.clear();refreshSuggestions();location.clear();browseFolders=allApps=false;query.clear();filter();static ULONGLONG nextCatalog=0;
-    if(loading||test||(!apps.empty()&&GetTickCount64()<nextCatalog))return;
+    historyOpen=false;readPins();category=0;pinFolder.clear();refreshSuggestions();location.clear();browseFolders=allApps=false;query.clear();filter();
+    refreshCatalog();
+}
+
+void refreshCatalog(){
+    if(loading||test||closing||inMenu||GetTickCount64()<nextCatalog)return;
     nextCatalog=GetTickCount64()+30000;
     loading=true;
     background([to=bar]{
-        vector<Entry> data;try{data=catalog();}catch(...){}
-        post(to,[data=std::move(data)]()mutable{
+        vector<Entry> data;vector<appLaunch::Route> index;try{data=catalog(false,&index);}catch(...){}
+        post(to,[data=std::move(data),index=std::move(index)]()mutable{
             loading=false;
-            if(!data.empty()&&!hub::previewing){
-                bool same=data.size()==apps.size()&&equal(data.begin(),data.end(),apps.begin(),[](auto& a,auto& b){return a.name==b.name&&a.parent==b.parent&&a.folder==b.folder;});
+            if(!closing&&(!data.empty()||!index.empty())&&!hub::previewing){
+                bool changed=index.size()!=routes.size()||!equal(index.begin(),index.end(),routes.begin(),[](auto& a,auto& b){
+                    return a.path==b.path&&a.id==b.id&&a.exe==b.exe&&a.args==b.args&&a.work==b.work&&a.available==b.available;
+                });
+                routes=std::move(index);
+                indexPins();
+                bool same=!changed&&data.size()==apps.size()&&equal(data.begin(),data.end(),apps.begin(),[](auto& a,auto& b){return a.name==b.name&&a.parent==b.parent&&a.folder==b.folder&&a.target==b.target;});
                 if(same){
                     for(int i=0;i<int(apps.size());i++)apps[i].item=std::move(data[i].item);
                 }else{
@@ -669,10 +713,7 @@ void launch(int i){
     auto& a=listing()[results[i]];
     if(showingPins()&&a.folder){pinFolder=a.parent+a.name+L"/";filter();drawPanel();return;}
     if(a.folder){pinFolder.clear();location=a.parent+a.name+L"/";allApps=false;query.clear();filter();drawPanel();return;}
-    auto id=a.item;if(!id){utility::tell(L"App unavailable. Check the shortcut.");return;}hidePanel();
-    SHELLEXECUTEINFOW info{sizeof(info)};info.fMask=SEE_MASK_IDLIST|SEE_MASK_FLAG_NO_UI;
-    info.lpIDList=id.get();info.nShow=SW_SHOWNORMAL;
-    if(!ShellExecuteExW(&info))utility::tell(L"Windows could not open this Start menu app.");else recordLaunch(a);
+    openEntry(a);
 }
 void back(){
     pinFolder.clear();allApps=false;
@@ -772,7 +813,7 @@ void key(WORD vk,bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0){
             hub::move(vk==VK_LEFT?-1:vk==VK_RIGHT?1:vk==VK_NEXT?hub::limit():-hub::limit());return;
         }
     }
-    if(vk==VK_F5&&searching()){refreshVersion=GetTickCount64()+1;filter();drawPanel();return;}
+    if(vk==VK_F5&&searching()){refreshVersion=GetTickCount64()+1;nextCatalog=0;refreshCatalog();filter();drawPanel();return;}
     if(historyOpen&&vk!=VK_ESCAPE){historyOpen=false;if(vk==VK_RETURN){drawPanel();return;}}
     if(ctrl){
         if(vk==0x4C){querySelected=!query.empty();caret=true;drawPanel();return;}

@@ -1,18 +1,18 @@
 # Install Drift on Windows 11
 
-**Upgrading?** Save a private copy of your data and previous installer first. Read the [rollback instructions](docs/Release-0.11.3.md#roll-back) before removing an existing copy.
+**Upgrading?** Save a private copy of your data and previous installer first. Read the [rollback instructions](docs/Release-0.11.5.md#roll-back) before removing an existing copy.
 
-[Drift 0.11.3](https://github.com/Pabschmir/Drift/releases/tag/v0.11.3) supports x64 and ARM64. Each installer includes both builds. Choose one method per PC. If you already have Drift, jump to [updating](#update-drift).
+[Drift 0.11.5](https://github.com/Pabschmir/Drift/releases/tag/v0.11.5) supports x64 and ARM64. Each installer includes both builds. Choose one method per PC. If you already have Drift, jump to [updating](#update-drift).
 
 ## Classic installer
 
-1. Download [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.11.3/Drift-Setup.exe). [Check the file](#check-a-download) before opening it.
+1. Download [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.11.5/Drift-Setup.exe). [Check the file](#check-a-download) before opening it.
 2. Run the installer under your Windows account. When it finishes, open **Drift** from Windows Start.
 3. [Set up your desktop](#first-launch). Windows may restrict notification registration for classic installs. If syncing other apps’ alerts is important, consider the MSIX option before installing.
 
 ## MSIX with notification support
 
-Download [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.11.3/Drift.msixbundle) and [Drift-Friends.cer](https://github.com/Pabschmir/Drift/releases/download/v0.11.3/Drift-Friends.cer). [Check both downloads](#check-a-download).
+Download [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.11.5/Drift.msixbundle) and [Drift-Friends.cer](https://github.com/Pabschmir/Drift/releases/download/v0.11.5/Drift-Friends.cer). [Check both downloads](#check-a-download).
 
 > [!IMPORTANT]
 > This package is self-signed. Trusting its certificate affects every account on this PC and requires administrator access. Confirm the certificate file’s SHA-256 with the developer through a separate trusted channel. Stop if you cannot verify it. On a managed PC, ask your administrator.
@@ -34,7 +34,7 @@ Get-FileHash .\Drift.msixbundle -Algorithm SHA256
 Get-FileHash .\Drift-Friends.cer -Algorithm SHA256
 ```
 
-Compare the full hash for each filename with [SHA256SUMS.txt](https://github.com/Pabschmir/Drift/releases/download/v0.11.3/SHA256SUMS.txt). Stop if any value differs. Matching the release list checks file integrity. Verify the certificate independently before trusting it.
+Compare the full hash for each filename with [SHA256SUMS.txt](https://github.com/Pabschmir/Drift/releases/download/v0.11.5/SHA256SUMS.txt). Stop if any value differs. Matching the release list checks file integrity. Verify the certificate independently before trusting it.
 
 ## First launch
 
@@ -62,4 +62,4 @@ Keep the Windows taskbar visible while you try Drift. Open Drift Start and type 
 | The Windows taskbar disappeared | Turn off **Replace Windows taskbar** or quit Drift with **Ctrl+Alt+Shift+D**. |
 | The app looks different from the gallery | The [gallery](docs/Gallery.md) includes sample images from earlier versions. Some Settings and tray details have changed. |
 
-Back up your notes and settings, then open **Windows Settings → Apps → Installed apps → Drift → Uninstall**. If you added the certificate and no longer need it, open `certlm.msc` and find **Trusted People → Certificates**. For 0.11.3, remove only the Drift entry with thumbprint `B303BC50DA5401CA44FA2F163B3379FC9E726832`. Future MSIX installs using that certificate will require trust again.
+Back up your notes and settings, then open **Windows Settings → Apps → Installed apps → Drift → Uninstall**. If you added the certificate and no longer need it, open `certlm.msc` and find **Trusted People → Certificates**. For 0.11.5, remove only the Drift entry with thumbprint `B303BC50DA5401CA44FA2F163B3379FC9E726832`. Future MSIX installs using that certificate will require trust again.

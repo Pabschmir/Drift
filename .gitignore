@@ -27,3 +27,6 @@
 /Drift-notes-*.txt
 !/docs/images/*.png
 !/source/ai[0-3].png
+/capture/target/
+/capture/tests/__pycache__/
+!/capture/notices/Rust-library.zip

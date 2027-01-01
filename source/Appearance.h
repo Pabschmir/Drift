@@ -1,4 +1,5 @@
 #pragma once
+namespace plusui {bool quiet();bool gaming();}
 namespace appearance {
 enum Theme {Automatic, Dark, Light,Obsidian,Frost,Graphite,Midnight,Sage,Rose,Lavender,Amber,Crystal,Custom,Liquid};
 struct Palette {int base,highlight,strength,coverage,solid;};
@@ -59,17 +60,44 @@ int current=0,autoProfile=0,target=1;
 Str linkedApp;
 void switchProfile(int,bool automatic=false);
 void restoreClicks();
+// Keep only the current gain-adjusted buffer alive until PlaySound stops.
+// All callers are on the UI thread. No worker, codec or audio engine at idle.
+bool auditChimes=false;
+int playedTone=-1;
+const BYTE* glassWave(int mode,DWORD& bytes){
+    if(mode<studioPrefs::firstGlass||mode>studioPrefs::lastGlass)return nullptr;
+    auto r=FindResourceW(nullptr,MAKEINTRESOURCEW(7600+mode-studioPrefs::firstGlass),RT_RCDATA);
+    if(!r)return nullptr;
+    bytes=SizeofResource(nullptr,r);
+    auto* data=static_cast<const BYTE*>(LockResource(LoadResource(nullptr,r)));
+    DWORD payload=0;
+    if(!data||bytes<48||bytes>2*1024*1024||memcmp(data,"RIFF",4)||memcmp(data+8,"WAVEfmt ",8)||
+       memcmp(data+36,"data",4)||data[20]!=1||data[22]!=2||data[34]!=16)return nullptr;
+    memcpy(&payload,data+40,4);
+    return payload==bytes-44&&payload%4==0?data:nullptr;
+}
 void chime(int mode=studioPrefs::voices[studioPrefs::Reminder],bool preview=false){
-    if(test||mode<0||mode>=studioPrefs::silent||(!preview&&!alertVolume))return;
-    // A short synthesized cue. Gain affects this waveform only.
+    if((test&&!auditChimes)||mode<0||mode>studioPrefs::lastGlass||
+       (!preview&&(mode==studioPrefs::silent||!alertVolume||fullscreen||plusui::quiet()||plusui::gaming())))return;
     static auto library=LoadLibraryExW(L"winmm.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
     using Play=BOOL(WINAPI*)(LPCWSTR,HMODULE,DWORD);
     static auto play=library?reinterpret_cast<Play>(GetProcAddress(library,"PlaySoundW")):nullptr;
     if(!play)return;
     static ULONGLONG last=0;
-    if(!preview&&GetTickCount64()-last<350)return;
+    if(!preview&&last&&GetTickCount64()-last<650)return;
     play(nullptr,nullptr,0);
+    if(!alertVolume||mode==studioPrefs::silent)return;
     last=GetTickCount64();
+    if(mode>=studioPrefs::firstGlass){
+        DWORD bytes=0;auto* data=glassWave(mode,bytes);
+        if(!data)return;
+        static vector<short> buffer;
+        buffer.resize(bytes/2);
+        memcpy(buffer.data(),data,bytes);
+        if(alertVolume<100)for(size_t i=22;i<buffer.size();i++)buffer[i]=short(int(buffer[i])*alertVolume/100);
+        if(play(reinterpret_cast<LPCWSTR>(buffer.data()),nullptr,0x0007))playedTone=mode;
+        return;
+    }
     constexpr int samples=12000;
     alignas(4) static unsigned char sound[44+samples*2]{};
     memcpy(sound,"RIFF    WAVEfmt ",16);memcpy(sound+36,"data",4);
@@ -87,10 +115,10 @@ void chime(int mode=studioPrefs::voices[studioPrefs::Reminder],bool preview=fals
         float wave=sinf(phase)+.32f*expf(-9*t)*sinf(phase*partial[mode]);
         float envelope=min(1.f,i/(mode>=6?230.f:90.f))*expf(-decay[mode]*t)*min(1.f,(samples-i)/600.f);
         if(mode==9)envelope*=.68f+.32f*cosf(46*t);
-        int v=int(160*(alertVolume?alertVolume:25)*envelope*wave);
+        int v=int(160*alertVolume*envelope*wave);
         field(44+i*2,v,2);
     }
-    play(reinterpret_cast<LPCWSTR>(sound),nullptr,0x0007); // ASYNC | NODEFAULT | MEMORY
+    if(play(reinterpret_cast<LPCWSTR>(sound),nullptr,0x0007))playedTone=mode; // ASYNC | NODEFAULT | MEMORY
 }
 void themeFile(bool importing);
 template<class F>void layoutFields(F val){

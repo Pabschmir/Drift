@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Drift 0.11.5 · Capture and widgets</title>
+<style>
+body{margin:auto;max-width:1280px;padding:4vw;background:#10171c;color:#f5f8fa;font:16px/1.55 "Segoe UI",sans-serif}header{max-width:780px}
+h1{font-size:clamp(2rem,4vw,3rem);line-height:1.15;margin:.5em 0}small,a{color:#95e6db}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:24px;margin-bottom:30px}
+figure{margin:0}figcaption{margin:8px 0}img{border-radius:14px;width:100%;display:block}h2{margin-top:44px}
+</style><header><small>DRIFT  /  PERSONAL REVIEW  /  0.11.5</small>
+<h1>Instant Replay and the widget library</h1><p>These native renders use simulated data. Select an image for its original size. The first two pairs compare the previous release with the new controls.</p></header>
+<main></main>
+<script>
+for (const [title,...pairs] of [
+['Capture settings',['before-0','0.11.4 · Enable Capture'],[0,'0.11.5 · Direct replay and recording controls']],
+['Capture flyout',['before-6','0.11.4 · Idle and starting'],[6,'0.11.5 · Off and starting'],[7,'Ready and recording'],[8,'Saving a clip and recovering from an error'],[10,'Consent with separate microphone choice'],[11,'Desktop bar placement and activity']],
+['Widgets',[17,'Searchable library'],[18,'Placement options'],[19,'One session on the bar, in Control Center and on the dock'],[20,'Fresh profile · No recording resources']],
+['Settings and scale',[1,'Video'],[2,'Advanced'],[3,'Audio'],[4,'Storage'],[5,'Shortcuts'],[9,'150% scale'],[12,'Wide settings window']],
+['Other integrations',[13,'Icon library · Consent'],[14,'Icon library · Connected'],[15,'Harmonic Glass'],[16,'Muted volume']]
+]){
+const h=document.createElement('h2');h.textContent=title;document.querySelector('main').append(h);
+const section=document.createElement('section');document.querySelector('main').append(section);
+for(const [file,label] of pairs)section.insertAdjacentHTML('beforeend','<figure><figcaption>'+label+'</figcaption><a href="'+file+'.png"><img loading="lazy" alt="'+label+'" src="'+file+'.png"></a></figure>')
+}
+</script></html>

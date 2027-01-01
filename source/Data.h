@@ -55,7 +55,7 @@ void reloadSchedule(){
 
 string getJsonBytes(PCWSTR host,Str path,size_t limit=262144){
     if(health::blockLookups)throw 1;
-    InternetHandle s{WinHttpOpen(L"Drift/0.11.3 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
+    InternetHandle s{WinHttpOpen(L"Drift/0.11.5 (https://github.com/Pabschmir/Drift)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
     if(!s.h)throw 1;
     WinHttpSetTimeouts(s.h,4500,4500,6000,6000);
     InternetHandle c{WinHttpConnect(s.h,host,INTERNET_DEFAULT_HTTPS_PORT,0)};

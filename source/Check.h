@@ -454,7 +454,8 @@ void checkFolderSave(){
     opt.widgets.move(ui::Desktops,1);
     opt.secondWidgets.move(ui::Volume,1,ui::Bell);opt.secondEdge=3;
     shelfOrder.ids={0,100,200,1,101};
-    for(auto& widget:widgetPins)pins.push_back(widget.path);
+    constexpr int pinSamples=min(int(size(widgetPins)),shelfui::maxPins-2);
+    for(int i=0;i<pinSamples;i++)pins.push_back(widgetPins[i].path);
     opt.aim={14,5,3,64};opt.aimStyle=2;opt.aimColor=5;
     opt.widgets.move(ui::WifiButton,3);opt.secondWidgets.move(ui::BluetoothButton,1);
     saveLayout();folders[1].name=L"Studio";saveLayout();
@@ -473,12 +474,12 @@ void checkFolderSave(){
     }
     opt=Options{};
     folders.resize(1);loadLayout(scratch);
-    if(pins.size()!=2+size(widgetPins)||opt.aim[0]!=14||opt.aim[3]!=64||opt.aimStyle!=2||opt.aimColor!=5||
+    if(pins.size()!=2+pinSamples||opt.aim[0]!=14||opt.aim[3]!=64||opt.aimStyle!=2||opt.aimColor!=5||
         opt.widgets.zone[ui::WifiButton]!=3||opt.secondWidgets.zone[ui::BluetoothButton]!=1)throw E_FAIL;
     for(int id:{1,2,3,4,5,65,79}){
         auto s=sliderFor(id);if(!s.field||s.at(405)!=s.low||s.at(556)!=s.high)throw E_FAIL;
     }
-    for(int i=0;i<int(size(widgetPins));++i)
+    for(int i=0;i<pinSamples;++i)
         if(widgetIndex(pins[i+2])!=i||dockName(pins[i+2])!=widgetPins[i].name)throw E_FAIL;
     rebuild(true);
     for(int i=0;i<int(items.size());++i)if(shelfui::mediaTile(items[i])){
@@ -546,7 +547,81 @@ bool checkOcr(){
 #include "EditorFixture.h"
 #include "StabilityCheck.h"
 #include "../tests/Calendar.inc"
+#include "../tests/LaunchReview.h"
+void checkIconAndSoundPreferences(){
+    using namespace studioPrefs;
+    auto file=(iconLibrary::files::current_path()/(L"media-fixture-"+to_wstring(GetCurrentProcessId())+L".ini")).wstring();
+    signature::Fields fresh;
+    signature::seedChimes(fresh);
+    if(!signature::fresh(file)||!signature::seed(file,fresh))throw E_FAIL;
+    signature::Staged cleanup{file,true};
+    for(int i=0;i<4;i++)if(eventTone(file,i)!=glassDefaults[i])throw E_FAIL;
+    if(GetPrivateProfileIntW(L"Experience",L"ChimeVolume",0,file.c_str())!=30)throw E_FAIL;
+    auto set=[&](PCWSTR section,PCWSTR key,PCWSTR value){
+        if(!WritePrivateProfileStringW(section,key,value,file.c_str()))throw E_FAIL;
+    };
+    set(L"Chimes",L"Timer",L"12");set(L"Chimes",L"Apps",L"7");
+    set(L"Chimes",L"Reminder",nullptr);set(L"Studio",L"Tone",L"4");
+    set(L"Chimes",appKey(L"Fixture").c_str(),L"12");
+    set(L"Chimes",appKey(L"Other").c_str(),L"9");
+    set(L"Experience",L"ChimeVolume",L"0");
+    signature::initialize(file);
+    if(eventTone(file,Timer)!=silent||eventTone(file,Apps)!=7||eventTone(file,Reminder)!=4||
+       GetPrivateProfileIntW(L"Experience",L"ChimeVolume",100,file.c_str())!=0)throw E_FAIL;
+    for(int i=0;i<4;i++)set(L"Chimes",soundKeys[i],to_wstring(glassDefaults[i]).c_str());
+    if(appTone(file,L"Fixture",13)!=silent||appTone(file,L"Other",13)!=9||appTone(file,L"New",13)!=13)throw E_FAIL;
+    iconManager::Inventory sample;
+    sample.add(L"Code",L"app1");sample.add(L"Visual Studio Code",L"app2");
+    sample.add(L"C:\\Private\\Test.exe",L"app3");sample.add(L"notes.txt",L"app4");
+    if(sample.names.size()!=1||sample.names.front()!=L"Code"||iconManager::approved(file,iconManager::choice))throw E_FAIL;
+    set(L"Personalisation",L"MacIconsAutoV1",L"1");
+    if(!iconManager::approved(file,iconManager::choice)||iconManager::approved(file,L"local"))throw E_FAIL;
+    set(L"Personalisation",L"MacIconsAutoV1",L"0");
+    if(iconManager::approved(file,iconManager::choice))throw E_FAIL;
+}
 void selfCheck(){
+    checkIconAndSoundPreferences();
+    if(GetEnvironmentVariableW(L"DRIFT_CHECK_LAUNCH",nullptr,0)){launchReview();return;}
+    if(GetEnvironmentVariableW(L"DRIFT_CHECK_ICON_STATE",nullptr,0)){
+        // Report only the local restore status. No API request, key logging or write.
+        auto result=iconAccount::state();
+        ofstream("icon-state.txt")<<(result==iconAccount::Result::valid?"Readable saved credential":result==iconAccount::Result::missing?"No saved credential":"Credential unavailable");
+        return;
+    }
+    if(GetEnvironmentVariableW(L"DRIFT_CHECK_GLASS_CHIMES",nullptr,0)){
+        using namespace studioPrefs;
+        copy(begin(glassDefaults),end(glassDefaults),voices);
+        appearance::auditChimes=true;
+        appearance::alertVolume=12;
+        opt.quiet=false;opt.banners=true;fullscreen=false;
+        plusui::foregroundGame=false;plusui::focusing=false;
+        banner({0,0,L"Fixture",L"fixture.notification",L"Notification",L""});
+        if(appearance::playedTone!=13)throw E_FAIL;
+        banner({0,0,L"Fixture",L"drift.note.1",L"Spam",L""});
+        if(appearance::playedTone!=13)throw E_FAIL;
+        Sleep(1050);
+        opt.quiet=true;appearance::chime(18);opt.quiet=false;
+        fullscreen=true;appearance::chime(18);fullscreen=false;
+        plusui::autoGame=true;plusui::foregroundGame=true;appearance::chime(18);plusui::foregroundGame=false;
+        appearance::alertVolume=0;appearance::chime(18,true);appearance::alertVolume=12;
+        if(appearance::playedTone!=13)throw E_FAIL;
+        plusui::shutdownDue=false;plusui::due=GetTickCount64();plusui::alarm();
+        if(appearance::playedTone!=15||plusui::due)throw E_FAIL;
+        Sleep(3500);
+        banner({0,0,L"Fixture",L"drift.note.1",L"Reminder",L""});
+        if(appearance::playedTone!=14)throw E_FAIL;
+        Sleep(1600);
+        studio::session.due=GetTickCount64();studio::finishFocus();
+        if(appearance::playedTone!=18||studio::session.due)throw E_FAIL;
+        Sleep(1750);
+        appearance::alertVolume=6;appearance::chime(24,true);
+        if(appearance::playedTone!=24)throw E_FAIL;
+        Sleep(1300);appearance::chime(4,true);
+        if(appearance::playedTone!=4)throw E_FAIL;
+        Sleep(600);
+        recorder::saveFile(L"chimes-check.txt","PASS PlaySoundW accepted Glint via banner, Daybreak via alarm, Refraction via reminder, Stillwater via focus completion, Pendulum and Classic previews at reduced volume. Mute, quiet, fullscreen, gaming and duplicate guards passed.",true);
+        return;
+    }
     agenda::fixtures::verify();
     if(GetEnvironmentVariableW(L"DRIFT_CALENDAR_ONLY",nullptr,0))return;
     motion::Value sixty{},fast{};
@@ -593,7 +668,7 @@ void selfCheck(){
     }
     {
         namespace h=launcher::hub;
-        for(auto q:{L">workspace",L">workspace save",L">workspace restore",L">widgets",L">notifications"}){
+        for(auto q:{L">workspace",L">workspace save",L">workspace restore",L">widgets",L">widgets library",L">library",L">capture",L">notifications"}){
             launcher::query=q;if(!h::route()||h::rows.size()!=1||!h::rows.front().go)throw E_FAIL;
         }
         launcher::query.clear();h::reset();
@@ -631,7 +706,10 @@ void selfCheck(){
     {
         using namespace studioPrefs;
         if(selectSound(L"Discord")!=silent||selectSound(L"drift.timer")!=silent||
-           voices[Focus]!=silent||selectSound(L"drift.note.42")!=6||tones.size()!=silent+1)throw E_FAIL;
+           voices[Focus]!=silent||selectSound(L"drift.note.42")!=6||tones.size()!=lastGlass+1)throw E_FAIL;
+        for(int id=firstGlass;id<=lastGlass;id++){
+            DWORD bytes=0;if(!appearance::glassWave(id,bytes))throw E_FAIL;
+        }
         voices[Timer]=7;
         if(selectSound(L"drift.timer")!=7||selectSound(L"Discord")!=silent)throw E_FAIL;
         voices[Timer]=silent;
@@ -1592,5 +1670,5 @@ void selfCheck(){
     PROCESS_MEMORY_COUNTERS_EX mem{sizeof(mem)};
     GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&mem,sizeof(mem));
     zoom=150;auto discovery=sessionResult;sessionResult=S_OK;contactSheet();contactSheet(true);contactSheet(false,true);contactSheet(false,true,15);contactSheet(false,true,2);contactSheet(false,true,16);contactSheet(false,true,17);contactSheet(false,true,18);contactSheet(false,true,19);contactSheet(false,true,20);contactSheet(false,true,21);contactSheet(false,true,22);contactSheet(false,false,23);contactSheet(false,false,24);contactSheet(false,false,25);contactSheet(false,false,26);sessionResult=discovery;editorFixture();stabilityCheck();
-    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Layout backend %s. ",layoutCore::backend);fprintf(f,"Route round trip %s. Health guard passed. ",roundTrip?"passed":GetEnvironmentVariableW(L"DRIFT_CHECK_ROUTE",nullptr,0)?"unverified":"skipped (opt-in)");fprintf(f,"App routing read 0x%08x. Resize, metadata, seek, power placement and SEK passed. ",unsigned(routeResult));fprintf(f,"Zen meters %d, nonzero peak %s. ",zenSessions,zenPeak?"yes":"no");fprintf(f,"Notes, floating widgets, independent pins, converter, commands, color wheel, crosshair raster, Zen ID, launcher positions and weather dock checks passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.11.3. Theme and profile round trips, prefix routes, widget sizing, power confirmation targets and launcher commands passed. Double-click actions and shortcuts passed. QR round trip, game detection, title progress, LRC timing, emoji search and new windows passed. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, eighteen settings pages, compact navigation, gaming mode toggle, notification-only dock bounce, settings search, bar placement pills and Control Center geometry, folder roundtrip, tray matching, Run folder shortcuts, Settings edit history and wheel deltas, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
+    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Layout backend %s. ",layoutCore::backend);fprintf(f,"Route round trip %s. Health guard passed. ",roundTrip?"passed":GetEnvironmentVariableW(L"DRIFT_CHECK_ROUTE",nullptr,0)?"unverified":"skipped (opt-in)");fprintf(f,"App routing read 0x%08x. Resize, metadata, seek, power placement and SEK passed. ",unsigned(routeResult));fprintf(f,"Zen meters %d, nonzero peak %s. ",zenSessions,zenPeak?"yes":"no");fprintf(f,"Notes, floating widgets, independent pins, converter, commands, color wheel, crosshair raster, Zen ID, launcher positions and weather dock checks passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.11.5. Theme and profile round trips, prefix routes, widget sizing, power confirmation targets and launcher commands passed. Double-click actions and shortcuts passed. QR round trip, game detection, title progress, LRC timing, emoji search and new windows passed. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, settings pages, compact navigation, gaming mode toggle, notification-only dock bounce, settings search, bar placement pills and Control Center geometry, folder roundtrip, tray matching, Run folder shortcuts, Settings edit history and wheel deltas, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
 }

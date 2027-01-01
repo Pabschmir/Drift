@@ -297,8 +297,9 @@ struct Page:enable_shared_from_this<Page>{
         bool pinned=id<0?field(L"Pinned",0)!=0:id&&all.at(id).GetNamedBoolean(L"pinned",false);
         if(embedded){
             RECT client{};GetClientRect(pop,&client);
+            int pad=startDisplay::pixels(8);
             window=CreateWindowExW(0,wc.lpszClassName,L"Drift terminal",WS_CHILD|WS_CLIPCHILDREN,
-                px(8),px(8),max(1L,client.right-px(16)),max(1L,client.bottom-px(16)),pop,nullptr,instance,this);
+                pad,pad,max(1L,client.right-2*pad),max(1L,client.bottom-2*pad),pop,nullptr,instance,this);
         }else window=CreateWindowExW(WS_EX_APPWINDOW|(pinned?WS_EX_TOPMOST:0),wc.lpszClassName,id==-5?L"Drift  ·  Themes & colours":id==-4?L"PDF tools":id==-3?L"Image tools":id==-2?L"Drift terminal":id<0?L"Translate":id?title(all.at(id)).c_str():L"Quick Notes",
             (id>0?WS_POPUP|WS_THICKFRAME|WS_SYSMENU|WS_MINIMIZEBOX:WS_OVERLAPPEDWINDOW)|WS_CLIPCHILDREN,clamp<int>(x,r.left,r.right-w),clamp<int>(y,r.top,r.bottom-h),w,h,nullptr,nullptr,instance,this);
         if(!window){windows.erase(id);return;}

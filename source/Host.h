@@ -24,6 +24,7 @@ void position();
 #include "IslandEvents.h"
 #include "DockDrop.h"
 #include "DesktopTools.h"
+#include "IconManager.h"
 #include "Updater.h"
 #include "ExperienceSettings.h"
 #include "DesktopProfiles.h"
@@ -59,19 +60,14 @@ void dispatch(int id){
         outputs::save(outputs::separate()?*outputs::current:outputs::mainProfile);
         completeDockEdit();return;
     }
-    if(id==37){
-        resetCommands();
-        for(int i=0;i<int(size(widgetPins));i++)
-            if(find(pins.begin(),pins.end(),widgetPins[i].path)==pins.end())option(60+i,widgetPins[i].name);
-        if(commands.empty())option(0,L"All widgets pinned");
-        finishCommands();showPanel(COMMANDS);return;
-    }
-    if(id>=60&&id<60+int(size(widgetPins))){
-        if(placeDockPin(widgetPins[id-60].path,-1))completeDockEdit();
-        return;
+    if(id==37||id==490){widgets::manage(id==37?-1:widgetIndex(item.path),true);return;}
+    if(id==491&&outputs::local()){
+        int i=widgetIndex(item.path);if(i<0)return;
+        erase(outputs::current->localWidgets,widgetPins[i].barId);
+        outputs::save(*outputs::current);rebuild(true);return;
     }
     if(id==35){if(placeDockPin(startTarget,0))completeDockEdit();return;}
-    if(id==36){showStart();return;}
+    if(id==36){showDockStart();return;}
     if(id==32||id==33){
         if(id==32){
             int at=item.token<0?int(shelfOrder.ids.size()):shelfOrder.index(item.token)+1;
@@ -275,21 +271,54 @@ void applyCoverage(){
         dockFullscreen=covered;resetEdge();
     }
 }
-void beginStart(bool second){
-    navigation::startMonitor=second?companion::display:navigation::requested?navigation::requested:navigation::primary();
+bool beginStart(HMONITOR target){
+    // Resolve geometry after closing the old panel. Its focus, DPI and dock
+    // binding must not influence this request, even during a topology change.
+    MONITORINFO mi{sizeof mi};
+    if(!target||!GetMonitorInfoW(target,&mi)||IsRectEmpty(&mi.rcMonitor)){
+        target=navigation::primary();
+        if(!target||!GetMonitorInfoW(target,&mi)||IsRectEmpty(&mi.rcMonitor))return false;
+    }
+    bool primary=(mi.dwFlags&MONITORINFOF_PRIMARY)!=0;
+    bool second=!primary&&target==companion::display&&EqualRect(&mi.rcMonitor,&companion::monitor);
+    RECT work=mi.rcWork,overlap{};
+    if(primary&&mi.rcMonitor.right==screenW&&mi.rcMonitor.bottom==screenH&&
+       IntersectRect(&overlap,&work,&desktopArea))work=overlap;
+    if(second&&!IsRectEmpty(&companion::bounds)){
+        auto b=companion::bounds;
+        if(companion::edge==ABE_LEFT)work.left=max(work.left,b.right);
+        if(companion::edge==ABE_RIGHT)work.right=min(work.right,b.left);
+        if(companion::edge==ABE_TOP)work.top=max(work.top,b.bottom);
+        if(companion::edge==ABE_BOTTOM)work.bottom=min(work.bottom,b.top);
+    }
+    auto units=displays::scaleOf(target,dpi);
+    int edge=-1,inset=0;
+    if(target==dockMonitor()&&outputs::mainProfile.enabled){
+        edge=opt.dockEdge;inset=dxp(56);
+    }else for(auto& d:displays::connected)if(d.handle==target&&!d.key.empty()){
+        auto it=outputs::profiles.find(d.key);
+        if(it!=outputs::profiles.end()&&it->second.enabled){
+            auto& p=it->second;
+            edge=p.edge;inset=lround(56*units*(p.match?opt.dockSize:p.look.size)*.01f);
+        }
+        break;
+    }
+    startDisplay::current=startDisplay::fit(mi.rcMonitor,work,units,edge,inset);
+    navigation::startMonitor=target;
     navigation::wasTucked=tucked;
     applyCoverage();
     outputs::start(true);
-    if(second||navigation::startMonitor==navigation::primary())navigation::raise(second?companion::window:bar);
+    if(second||primary)navigation::raise(second?companion::window:bar);
     if(navigation::startMonitor==dockMonitor()&&outputs::mainProfile.enabled&&outputs::mainProfile.reveal){
         if(tucked)reveal();
         navigation::raise(dock);
     }
+    return true;
 }
 void navigation::finish(){
     bool restore=wasTucked&&startMonitor==dockMonitor()&&autoDock;
     outputs::Scope primaryContext(static_cast<outputs::Surface*>(nullptr));
-    startMonitor=nullptr;startScale=0;
+    startDisplay::clear();
     if(test||closing)return;
     applyCoverage();
     outputs::start(false);
@@ -298,18 +327,21 @@ void navigation::finish(){
     }
     PostMessage(bar,REFRESH,0,0);
 }
-void showStart(){
-    HMONITOR target=outputs::extra()?outputs::monitor():MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY);
+void showStartOn(HMONITOR target){
     outputs::Scope primary(static_cast<outputs::Surface*>(nullptr));
-    bool saved=companion::invoking;
-    if(panel==START_APPS)target=navigation::startMonitor;
-    navigation::requested=target;
-    if(companion::display&&target==companion::display){
-        companion::invoking=true;companion::anchor=companion::width/2;
+    showPanel(START_APPS,-1,false,target);
+}
+void showStart(){
+    if(panel==START_APPS&&opt.startKeyboard==startDisplay::Active&&GetForegroundWindow()==pop){
+        hidePanel();return;
     }
-    showPanel(START_APPS);
-    navigation::requested=nullptr;
-    companion::invoking=saved;
+    showStartOn(startDisplay::keyboard());
+}
+void showDockStart(){
+    // Read the actual clicked HWND before restoring the main output scope.
+    // The main dock can itself be assigned to a non-primary display.
+    auto window=dock?MonitorFromWindow(dock,MONITOR_DEFAULTTONULL):nullptr;
+    showStartOn(startDisplay::dockTarget(window,outputs::monitor(),navigation::primary()));
 }
 void position(){
     if(outputs::leases){if(!closing)SetTimer(bar,4,180,nullptr);return;}
@@ -459,7 +491,7 @@ RECT dockRect(RECT bounds){
     }
     return bounds;
 }
-float popupScale(){return aimPanel::scale(companion::opened?companion::popupScale:navigation::startScale?navigation::startScale:dpi);}
+float popupScale(){return aimPanel::scale(companion::opened?companion::popupScale:startDisplay::scale());}
 }
 struct Frost {
     HWND window=nullptr;
@@ -515,6 +547,7 @@ void syncGlass(){
 }
 #include "materials/Desktop.h"
 #include "DockSurfaces.h"
+#include "WidgetActions.h"
 #include "PreferencesWindow.h"
 #include "ThemeStudio.h"
 // Pass chords through. Mask only the shell menu for a lone Win release.
@@ -575,7 +608,8 @@ void stop(){
     studioPrefs::altTab=0;bindStartKey(false);launcher::resultsView::shutdown();
     outputs::closeAll();
     settingsFrost.destroy();settingsClip.reset();barClip.reset();popupClip.reset();popupFrost.destroy();glass::rounded.reset();dockFrost.destroy();barFrost.destroy();
-    if(closing)return;closing=true;++agenda::epoch;
+    if(closing)return;closing=true;captureUI::stop();++agenda::epoch;
+    iconManager::shutdown();
     cancelTrayWork();unhookDrops();hidePreview();closeToast();if(preview)DestroyWindow(preview);if(toast)DestroyWindow(toast);
     if(!test){utility::pad::save();sticky::shutdown();}
     hidePanel();if(binWatch)SHChangeNotifyDeregister(binWatch);if(tip)DestroyWindow(tip);stopServices();
@@ -643,7 +677,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(msg==WM_SETCURSOR){SetCursor(LoadCursor(nullptr,IDC_CROSS));return TRUE;}
     }
-    if(w==pop&&(companion::opened||navigation::startScale||panel==RETICLE)){
+    if(w==pop&&(companion::opened||panel==START_APPS||panel==RETICLE)){
         x=int(GET_X_LPARAM(lp)/glass::popupScale());y=int(GET_Y_LPARAM(lp)/glass::popupScale());
         if(panel==RETICLE&&aimPanel::handle(msg,wp,x,y))return 0;
     }
@@ -654,6 +688,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             companion::anchor=along;
             for(auto b:companion::boxes)if(along>=b.x&&along<b.x+b.w){widget=b.id;companion::anchor=b.x+b.w/2;}
             if(i>=0&&i<int(companion::icons.size())&&msg==WM_RBUTTONUP){auto item=companion::icons[i];hidePanel();activateTray(item,true);return 0;}
+            if(msg==WM_RBUTTONUP&&widgets::indexBar(widget)>=0){
+                companion::invoking=true;widgets::manage(widgets::indexBar(widget));companion::invoking=false;return 0;
+            }
             if(msg==WM_RBUTTONUP||id==OPTIONS){
                 editingSecond=true;companion::invoking=true;openPrefs(1);companion::invoking=false;return 0;
             }
@@ -814,6 +851,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(w==pop&&panel==PREFS){prefCharacter(wchar_t(wp));return 0;}
         break;
     case WM_KEYDOWN:
+        if(w==pop&&panel==CAPTURE_VIEW&&captureUI::key(wp,lp))return 0;
         if(w==pop&&panel==PREFS&&prefKey(wp))return 0;
         if(wp==VK_ESCAPE&&press.owner){endDrop(true);return 0;}
         if(w==pop&&panel==CENTER&&center::key(wp))return 0;
@@ -836,17 +874,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(w==pop&&panel==CENTER&&!center::editing){
             int tool=center::hit(x,y);
             if(tool<0){center::enter();return 0;}
-            if(tool==tiles::Net||tool==tiles::Blue||tool==tiles::Picker||(tool>=tiles::Cpu&&tool<tiles::Count)){
+            if(int i=widgets::indexKind(tool);i>=0){
                 center::hover(-1);
-                if(companion::opened&&displays::follows()){utility::tell(L"This bar follows the primary display.");return 0;}
-                auto& widgets=companion::opened?opt.secondWidgets:opt.widgets;
-                int choice=choose({L"Pin left",L"Pin center",L"Pin right",L"Remove from bar"},L"");
-                if(choice>=0){
-                    if(tool==tiles::Blue||tool==tiles::Net)radios();
-                    widgets.move(tool==tiles::Net?int(ui::WifiButton):tool==tiles::Blue?int(ui::BluetoothButton):tool==tiles::Picker?int(ui::Picker):ui::ToolCpu+tool-tiles::Cpu,(choice+1)%4,ui::PowerMenu);
-                    opt.profile(true);drawBar();drawPanel();
-                }
-                return 0;
+                widgets::manage(i,dockWidget>=0);return 0;
             }
         }
         if(w==bar&&slotIndex(hitBar(x))>=0){
@@ -865,7 +895,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             if(i<0)stacks::options();
             else if(stacks::linked()){auto path=stacks::paths()[i];plusui::openHub(L">stash");desk::fileMenu(path);}
             else{folderMenu=i;drawPanel();}}
-        else if(w==bar)menu(-2);
+        else if(w==bar){
+            int i=widgets::indexBar(widgetAt(x));
+            if(i>=0)widgets::manage(i);else menu(-2);
+        }
         else if(w==dock||w==sideA||w==sideB)menu(w==dock?dockIndex(x):-1);
         return 0;
     case WM_LBUTTONDBLCLK:
@@ -931,7 +964,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);
         if(w==dock){if(tucked)return 0;int i=dockIndex(x);if(i!=hover){if(i>=0&&items[i].kind==BIN)refreshBin();queuePreview(i);}magnify(i);}
         if(w==pop&&panel==CENTER){if(abs(x-center::start.x)+abs(y-center::start.y)>6)KillTimer(pop,197);center::hover(center::hit(x,y));}
-        if(w==pop&&((panel==TOOLS&&folderMenu>=0)||panel==CENTER||panel==BT_LIST||panel==MIX||panel==POWER_LIST)){
+        if(w==pop&&((panel==TOOLS&&folderMenu>=0)||panel==CENTER||panel==BT_LIST||panel==MIX||panel==CAPTURE_VIEW||panel==POWER_LIST)){
             motion::pointer={x,y};motion::request();
         }
         if(w==pop&&panel==PLAYER){int id=mini::hit(x,y);if(mini::hovered!=id){mini::hovered=id;drawPanel();}}
@@ -954,7 +987,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(w==pop&&panel==COMMANDS&&commandHot!=commandAt(y)){commandHot=commandAt(y);drawPanel();}
         if(w==pop&&(center::draggingVolume||lightDraft>=0))center::slide(x,y);
-        if(w==bar&&hitBar(x)!=hot){hideTip();hot=hitBar(x);drawBar();if((hot>=UTILITY0&&hot<BADGE0)||hot==SHELFBUTTON||hot==NETWORKBUTTON||hot==RADIOBUTTON||hot==CLIMATE||(hot==SONGTEXT&&style13::musicHover)||hot==USAGE_BUTTON||hot==POWER||hot==STOPRECORD||hot==TASKVIEW||hot==EJECTDEV||hot==ARROW||hot>=PIN0)SetTimer(bar,16,320,nullptr);}
+        if(w==bar&&hitBar(x)!=hot){hideTip();hot=hitBar(x);drawBar();if((hot>=UTILITY0&&hot<BADGE0)||hot==CAPTUREBUTTON||hot==SHELFBUTTON||hot==NETWORKBUTTON||hot==RADIOBUTTON||hot==CLIMATE||(hot==SONGTEXT&&style13::musicHover)||hot==USAGE_BUTTON||hot==POWER||hot==STOPRECORD||hot==TASKVIEW||hot==EJECTDEV||hot==ARROW||hot>=PIN0)SetTimer(bar,16,320,nullptr);}
         if(w==pop&&drag>=0&&drag<(int)audio.size()){audio[drag].level((x-57)/252.f);drawPanel();}
         if(w==pop&&panel==TOOLS&&folderMenu<0&&toolHover!=toolIndex(x,y)){hideTip();toolHover=toolIndex(x,y);if(toolHover>=0)SetTimer(pop,58,360,nullptr);drawPanel();}
         return 0;}
@@ -989,6 +1022,12 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(w==bar&&!test){SetTimer(bar,53,800,nullptr);if(wp==0x8000||wp==0x8004)launcher::refreshVersion=GetTickCount64()+1;}
         break;
     case WM_SETTINGCHANGE:case WM_DISPLAYCHANGE:case WM_DPICHANGED:
+        // A third display may have no bar or dock to receive its DPI change.
+        // Ignore the expected notification from moving the popup onto it.
+        if(w==pop&&panel==START_APPS&&msg==WM_DPICHANGED&&!test&&!placing&&
+           LOWORD(wp)!=lround(startDisplay::current.nativeScale*96)){
+            displays::dirty=true;SetTimer(bar,4,180,nullptr);
+        }
         if(w==bar&&!test&&msg!=WM_SETTINGCHANGE){displays::dirty=true;cancelTrayWork();SetTimer(bar,4,180,nullptr);}
         if(w==bar&&msg==WM_DISPLAYCHANGE)crosshair::sync();
         if(w==bar&&msg==WM_SETTINGCHANGE){motion::preferences();
@@ -1007,6 +1046,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
     case liquid::frameMessage:liquid::framePending=false;if(liquid::quality&&!liquid::feeds.empty())liquid::tick();return 0;
     case WM_APP+195:wp=60;[[fallthrough]];
     case WM_TIMER:
+        if(w==bar&&wp==iconManager::timer){iconManager::tick();return 0;}
         if(w==bar&&wp==288){KillTimer(bar,288);PostMessage(bar,WM_CLOSE,0,0);return 0;}
         if(w==bar&&wp==trayClickDelay){dispatchSingleTray();return 0;}
         if(w==bar&&wp==178){liquid::tick();return 0;}
@@ -1062,7 +1102,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             if(panel==START_APPS)drawPanel();return 0;
         }
         if(w==pop&&wp==88&&panel==START_APPS){launcher::findFiles();return 0;}
-        if(w==pop&&wp==87&&panel==START_APPS){launcher::blink();return 0;}
+        if(w==pop&&wp==87&&panel==START_APPS){launcher::refreshCatalog();launcher::blink();return 0;}
         if(w==pop&&wp==62){center::tipText();return 0;}
         if(w==pop&&wp==197){KillTimer(pop,197);if(panel==CENTER&&!center::editing&&(GetKeyState(VK_LBUTTON)&0x8000))center::enter();return 0;}
         if(w==pop&&wp==63){center::tick();return 0;}
@@ -1259,7 +1299,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     }
     bool fromLogin=!wcscmp(args,L"--startup");
     if(!test&&(!*args||health::safe||fromLogin)){
-        shellDiagnostics::startup.begin();shellStage("build.0.11.3",0);
+        shellDiagnostics::startup.begin();shellStage("build.0.11.5",0);
         shellStage(fromLogin?"entry.startup":health::safe?"entry.safe":"entry.ordinary");
         shellStage(hasIdentity()?"ui.registered":"ui.loose");
     }
@@ -1341,7 +1381,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             shellStage(appbars::settled()?"entry.placed":"entry.placement.pending",appbars::generation);
             if(health::safe){opt.winStart=false;notifyEnabled=false;notifyPaused=true;}
             bindStartKey(opt.winStart); // A transient hook failure must not erase the preference.
-            if(!health::safe){bindings::init();doubleClick::load();}
+            if(!health::safe){captureUI::prefs(false);bindings::init();doubleClick::load();}
             RegisterHotKey(bar,1,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,'D');
             applyCoverage();
             shellStage("dock.shown",IsWindowVisible(dock)!=FALSE);
@@ -1349,6 +1389,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             clockTimer();watchBin();refreshBin();syncTrack();scanTray();connectNotices(hasIdentity()&&!askedBefore&&!notifyPaused);
             if(!health::safe){
                 if(!personal::pack.empty())packs::load(personal::pack);
+                iconManager::start();
                 sticky::reopen();floating::restoreDesktop();
             }
             SetTimer(bar,102,2500,nullptr);SetTimer(bar,103,18000,nullptr);SetTimer(bar,105,180,nullptr);
@@ -1364,6 +1405,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             // A daily build never starts acquisition automatically. Preserve saved quality
             // and the OS capability. Only a session-local Settings action can opt in.
             liquid::quality=0;liquid::schedule();if(personal::fresh)SetTimer(bar,125,1200,nullptr);MSG m;
+            if(fromLogin&&!health::safe&&captureUI::atLogin)
+                post(bar,[]{if(!closing&&!captureUI::active()&&!captureUI::state.pending)captureUI::propose(false);});
             shellStage("entry.pump");
             int result;
             while((result=GetMessage(&m,nullptr,0,0))>0){if(utility::padKey(m))continue;TranslateMessage(&m);DispatchMessage(&m);}

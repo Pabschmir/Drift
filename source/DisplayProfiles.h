@@ -47,6 +47,15 @@ map<Str,Target> paths(){
     }
     return result;
 }
+float scaleOf(HMONITOR handle,float fallback){
+    if(auto dll=LoadLibraryExW(L"shcore.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)){
+        using Fn=HRESULT(WINAPI*)(HMONITOR,int,UINT*,UINT*);
+        auto get=reinterpret_cast<Fn>(GetProcAddress(dll,"GetDpiForMonitor"));UINT x=0,y=0;
+        if(get&&SUCCEEDED(get(handle,0,&x,&y))&&x)fallback=x/96.f;
+        FreeLibrary(dll);
+    }
+    return fallback;
+}
 Screens scan(){
     struct Context {map<Str,Target> data;Screens list;};
     Context context{paths()};
@@ -64,13 +73,7 @@ Screens scan(){
         }
         bool main=(m.dwFlags&MONITORINFOF_PRIMARY)!=0;
         if(info.name.empty())info.name=main?L"Primary display":L"External display";
-        int pct=100;
-        if(auto dll=LoadLibraryExW(L"shcore.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)){
-            using Fn=HRESULT(WINAPI*)(HMONITOR,int,UINT*,UINT*);
-            auto get=reinterpret_cast<Fn>(GetProcAddress(dll,"GetDpiForMonitor"));UINT x=0,y=0;
-            if(get&&SUCCEEDED(get(handle,0,&x,&y))&&x)pct=int(lround(x*100./96));
-            FreeLibrary(dll);
-        }
+        int pct=int(lround(scaleOf(handle,1.f)*100));
         ctx.list.push_back({info.key,info.name,m.rcMonitor,main,handle,pct});
         return TRUE;
     },reinterpret_cast<LPARAM>(&context));
@@ -142,6 +145,7 @@ bool decode(const Str& raw,Profile& dest){
     if(!(s>>version>>p.edge>>p.size>>p.seconds>>p.style.date>>p.style.glass>>p.follow>>p.enabled>>n)||
        version!=1||n<1||n>ui::WidgetCount||p.edge<0||p.edge>3||p.size<80||p.size>180||p.style.glass< -1||p.style.glass>3)return false;
     for(int i=0;i<n;i++)if(!(s>>p.items.zone[i]>>p.last[i])||unsigned(p.items.zone[i])>3||unsigned(p.last[i])>3)return false;
+    for(int i=n;i<ui::WidgetCount;i++)p.items.zone[i]=p.last[i]=0;
     Str order;getline(s,order);auto parsed=ui::decode(order,n);
     if(int(parsed.size())!=n-(n>ui::Retired28))return false;
     p.items.order=ui::decode(order,ui::WidgetCount,true);p.items.clean();

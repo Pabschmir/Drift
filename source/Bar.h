@@ -99,13 +99,21 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
     for(int i=0;i<ui::WidgetCount;i++)if(sizes[i]&&i!=ui::Tray&&i!=ui::Badges)sizes[i]=32;
     sizes[ui::Clock]=seconds?63:45;if(sizes[ui::Music])sizes[ui::Music]=116;
     widgetBoxes=glide::arrange(p,layout,barWidth,sizes,second,true,trayExpanded);
+    if(captureUI::active()&&none_of(widgetBoxes.begin(),widgetBoxes.end(),[](auto b){return b.id==ui::CaptureWidget;})){
+        int t=recorder::active?72:38;add(CAPTUREBUTTON,t,34);captureUI::mark(p,15,t+17);
+    }
     for(auto b:widgetBoxes){
         int y=b.x,h=b.w;glide::lifted(p,second,true,b.id,y,h);
         if(b.id==ui::WifiButton||b.id==ui::BluetoothButton){
             bool net=b.id==ui::WifiButton;add(net?NETWORKBUTTON:RADIOBUTTON,y,h);
             p.glyph(net?0xE701:0xE702,15,y+h/2,15,(net?wifi:bluetooth)==0?0x909797:white);continue;
         }
+        if(b.id==ui::CaptureWidget){add(CAPTUREBUTTON,y,h);captureUI::mark(p,15,y+h/2);continue;}
         if(b.id==ui::Shelf){add(SHELFBUTTON,y,h);p.glyph(0xE8B7,15,y+h/2,16);continue;}
+        if(b.id>=ui::NightLight){
+            add(Button(int(REGISTRY0)+b.id-ui::NightLight),y,h);
+            p.glyph(widgetSymbols[b.id],15,y+h/2,16);continue;
+        }
         if(b.id>=ui::ToolCpu){
             int id=b.id-ui::ToolCpu;add(Button(UTILITY0+id),y,h);
             utility::barIcon(p,tiles::Cpu+id,15,y+h/2,0);continue;
@@ -178,10 +186,10 @@ float progress[3]{1,1,1};
 motion::Value reveal[3],musicWidth;
 int span=838;
 bool split(){return plusui::island==3&&barWidth>=610;}
-bool collapsed(int i){return split()&&design::visibility[i]&&!expanded[i];}
-bool absent(int i){return split()&&design::visibility[i]==2;}
+bool collapsed(int i){return !(i==1&&captureUI::active())&&split()&&design::visibility[i]&&!expanded[i];}
+bool absent(int i){return !(i==1&&captureUI::active())&&split()&&design::visibility[i]==2;}
 void update(){
-    int desired=clamp(610+int(min<size_t>(track.title.size(),32))*7+(recorder::active?30:0),610,838);
+    int desired=clamp(610+int(min<size_t>(track.title.size(),32))*7+(recorder::active?30:0)+(captureUI::island()?30:0),610,838);
     span=lround(musicWidth.display(float(min(desired,barWidth-4)),true,210));
     for(int i=0;i<3;i++)progress[i]=reveal[i].display(collapsed(i)?0.f:1.f,true,175);
 }
@@ -257,6 +265,10 @@ void renderBar(Paint& p,bool second){
     if(!second&&minimalBar()&&!style13::expanded){
         widgetBoxes.clear();
         p.box(barWidth/2-57,0,114,4,2,night,.78f);p.box(barWidth/2-55,1,110,2,1,accent,.72f);
+        if(captureUI::active()){
+            p.box(barWidth/2-55,0,110,5,2,captureUI::state.record?0xff625c:0x45dfbb);
+            add(CAPTUREBUTTON,barWidth/2-57,114);
+        }
         return;
     }
     if(!second&&islandActive()){
@@ -278,7 +290,8 @@ void renderBar(Paint& p,bool second){
         if(split)x=parts[1].first+16;
         if(!split||!notch::collapsed(1)){
         if(recorder::active){recorder::indicator(p,add(STOPRECORD,x,30),15);x+=30;}
-        int music=(split?parts[1].second-32-32-35-65-24:span-30-59-32-35-65-146-34-34-24)-(recorder::active?30:0);
+        if(captureUI::island())captureUI::mark(p,slot(ui::CaptureWidget,CAPTUREBUTTON,30),15);
+        int music=(split?parts[1].second-32-32-35-65-24:span-30-59-32-35-65-146-34-34-24)-(recorder::active?30:0)-(captureUI::island()?30:0);
         int start=x;
         slot(ui::Music,SONGTEXT,music);
         if(plusui::barLyrics&&!track.title.empty()){
@@ -344,13 +357,21 @@ void renderBar(Paint& p,bool second){
     if(vertical){sideBar(p,pinned,extra,sizes,second);return;}
     widgetBoxes=glide::arrange(p,layout,barWidth,sizes,second,false,trayExpanded);
     auto iconSize=opt.iconSize*.01f;
+    if(captureUI::active()&&none_of(widgetBoxes.begin(),widgetBoxes.end(),[](auto b){return b.id==ui::CaptureWidget;})){
+        int t=recorder::active?72:38;add(CAPTUREBUTTON,t,34);captureUI::mark(p,t+17,15);
+    }
     for(auto box:widgetBoxes){
         int x=box.x,w=box.w;float c=x+w*.5f;glide::lifted(p,second,false,box.id,x,w);
         if(box.id==ui::WifiButton||box.id==ui::BluetoothButton){
             bool net=box.id==ui::WifiButton;add(net?NETWORKBUTTON:RADIOBUTTON,x,w);
             p.glyph(net?0xE701:0xE702,c,15,15*iconSize,(net?wifi:bluetooth)==0?0x909797:white);continue;
         }
+        if(box.id==ui::CaptureWidget){add(CAPTUREBUTTON,x,w);captureUI::mark(p,c,15,iconSize);continue;}
         if(box.id==ui::Shelf){add(SHELFBUTTON,x,w);p.glyph(0xE8B7,c,15,16*iconSize);continue;}
+        if(box.id>=ui::NightLight){
+            add(Button(int(REGISTRY0)+box.id-ui::NightLight),x,w);
+            p.glyph(widgetSymbols[box.id],c,15,16*iconSize);continue;
+        }
         if(box.id>=ui::ToolCpu){
             int id=box.id-ui::ToolCpu;add(Button(UTILITY0+id),x,w);
             utility::barIcon(p,tiles::Cpu+id,x+16,15,w);continue;

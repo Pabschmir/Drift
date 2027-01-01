@@ -3,7 +3,8 @@
 param(
     [ValidateSet('host','both')][string]$Arch='host',
     [ValidateRange(0,600)][int]$ObserveSeconds=0,
-    [string]$Trace
+    [string]$Trace,
+    [string]$Toolchain='Drift-build'
 )
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$false # Negative controls expect exit code 1.
@@ -13,7 +14,7 @@ try {
     $native=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
     if ($native -notin 'x64','arm64') { throw 'Expected x64 or ARM64' }
     $cpu=@{x64='x86_64';arm64='aarch64'}
-    $bin="Drift-build/llvm-mingw-20261215-ucrt-$($cpu[$native])/bin"
+    $bin="$Toolchain/llvm-mingw-20261215-ucrt-$($cpu[$native])/bin"
     if (!(Test-Path "$bin/llvm-readobj.exe")) { throw "Missing cached LLVM tools in $bin" }
     $out=(New-Item -ItemType Directory -Force build/shell-tests).FullName
 

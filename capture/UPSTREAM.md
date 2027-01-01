@@ -1,0 +1,34 @@
+# Crust source maintenance record
+
+**0.11.5 integration change.** Drift now reports the retained video timestamp span from the replay ring and emits short failure categories from the session controller. The source pin, attribution, hardware backend and notice bundle remain unchanged.
+
+**Reviewed pin** [kleo6647/Crust 1f93981bd9549ad849b73ce1dc112cfdb4325cf8](https://github.com/kleo6647/Crust/tree/1f93981bd9549ad849b73ce1dc112cfdb4325cf8), package 1.0.7. The remote HEAD check on 1 January 2027 matched the previous audit. No upstream source delta was present. The selected files came from a temporary checkout. The Drift helper has its own version 0.1.0 and no network dependency on that checkout.
+
+The [source ledger](notices/input-blobs.txt) records Git blob IDs of all nine Rust inputs. [fork.py](fork.py) extracts the reviewed portions and applies the adaptations. The generated modules are included so the helper can build without an upstream clone. Handwritten code lives in main.rs, config.rs, input.rs, controller.rs and writer.rs. The [MIT grant](notices/Crust-MIT.txt) and copyright of kleo6647 accompany the derived modules and the packaged helper.
+
+| Upstream | Drift use and change |
+| --- | --- |
+| video.rs, screens.rs, main.rs | Reuse D3D11 hardware device creation, video processor BGRA to NV12 conversion and scaling, pooled views, parameter sets, waitable timer, adapter matching and performance counter clock. Extract the adapter and clock as adapter.rs and clock.rs. Replace the broad capture loop with a single consent-bound monitor session in input.rs. Free-threaded WGC pool, cursor preference and OS border. Terminate on source closure or size change. No desktop duplication fallback |
+| encoder.rs | Reuse asynchronous Media Foundation sample allocation, hardware transform, rate control and texture handling. Require hardware H.264. Filter labels for manual vendor choice. Keep the final packets from drain and guard returned pointers and lengths. Exclude the manual NVENC ABI and CPU encoder. Wait for a hardware input request before timing |
+| buffer.rs, pack.rs | Reuse packet references, GOP-aligned rolling history, snapshots and lossless sound packing. Clear audio on format change, add byte counters, bound continuous events and support disarm with no retained replay history |
+| drive.rs | Keep the segmented delete-on-close backing store, use unique files, check zero-progress writes and release unneeded files. Remove the old directory sweep. Disk failures fail the session |
+| audio.rs | Keep WASAPI timing, mixing, process-tree activation, input gain and separate tracks. Explicitly selected endpoint must be active and of the intended kind. Keep activation parameters alive via the completion handler. Remove game-to-desktop fallback, device rediscovery, unused preference UI and upstream live-device tests. Drift supplies endpoint IDs |
+| mp4.rs | Retain compressed H.264 passthrough, local AAC conversion, keyframe alignment, timestamp rebasing, replay and recording muxers. Bound early audio, validate sample copies, require a video base timestamp. Drift's writer uses partial names and a same-directory non-replacing move with numbered collision retries |
+| game.rs, trim/editor | Reuse Drift's current covering-window and PID tracking for detection. No new background scanner, injection, launch interception or anti-cheat interaction. Defer frame-accurate trim, edit, library and share workflows until capture and timestamp validation pass |
+| Remaining app | No Crust settings, artwork, update or startup logic, tray, app termination, hooks, hotkeys, launcher or external encoder binary |
+
+## Unsafe and dependency review
+
+* The [inventory](notices/DEPENDENCIES.md) was generated from the lockfile and local package archives. [notices.py](notices.py) checks each archive checksum, keeps deduplicated MIT text, the Unicode license and the toolchain's standard library notices. The sole direct Cargo dependency is windows 0.101.0. Its generated COM and WinRT types, macro dependencies and support crates are pinned. No new application framework, asynchronous runtime or git dependency. Preserve the supplied upstream [third-party notice](notices/THIRD-PARTY.md) as historical attribution.
+* COM apartment lifetime is per worker. Media Foundation starts once per child. DXGI, D3D11, WGC and MFT interfaces remain inside the helper. Only compressed packet references and packed PCM cross worker queues. The display handle is validated against enumerated adapters. WGC surface handles stay alive through conversion. Native callback state is reference counted. Retained upstream assumptions include correct driver-reported texture sizes, asynchronous event sequencing, hardware color conversion and COM object validity.
+* MFT enumeration releases the allocated array. Returned raw COM pointers are checked before adoption. Locked media buffers have explicit length and null checks before copies. WASAPI accepts a bounded frame count and handles flagged silence without reading null data. The activation PROPVARIANT borrows a buffer retained through the callback. These checks reduce risk. They do not establish driver correctness, fidelity, thread safety on every adapter or full memory safety.
+* Native shell interfaces are limited to normal Win32 process, handle and file operations plus existing Drift controls. No script executes in the installed application. Shell recovery and dock code remain independent. Review signed packaging, device-loss handling, malicious path changes, slow writers, crash handling and codec distribution requirements before shipment.
+
+## Updating
+
+The ARM64 cross-build links LLVM-MinGW's unwind runtime statically. Its [LLVM license with exceptions](notices/LLVM-LICENSE.txt) accompanies the other notices. The x64 MSVC helper imports the installed Visual C++ runtime.
+
+1. Fetch a proposed immutable revision in a disposable review directory. Compare the complete diff, manifests, lockfile, licenses, build scripts, affected tests and upstream security fixes against the pinned commit. Do not run the upstream application or device tests.
+2. Review every changed unsafe block, ABI, allocation, COM lifetime, fallback and privacy boundary. Record approved new blob IDs and the new revision together. Update the surgical transformations in fork.py. Its ledger checks intentionally reject unknown inputs.
+3. From this directory run `python fork.py <reviewed-checkout>` and `cargo fmt`. Inspect the resulting modules, including the removal of upstream-only behavior. Regenerate notices after a reviewed dependency or toolchain change. Verify the lock in offline mode.
+4. Repeat the synthetic matrix, authentication tests, negative scope tests, full decode, lifetime tests, size comparison and gallery. Use the 0.11.4 integration report as a reference. Require a separate authorized hardware and privacy review before distribution.

@@ -2,7 +2,7 @@
 #include "LayoutCore.h"
 namespace tiles {
 enum Id {Net,Blue,Night,Quiet,Brightness,Mode,Picker,Eject,Record,Cpu,Ram,Memory,Disk,Traffic,Gpu,Shot,Ocr,Notes,Translate,Retired19,Awake,Topmost,Clip,Microphone,Convert,Reticle,Count};
-constexpr const wchar_t* names[]={L"Network connection",L"Bluetooth",L"Night light",L"Do not disturb",L"Brightness",L"Power modes",L"Color picker",L"Eject devices",L"Record desktop",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair"};
+constexpr const wchar_t* names[]={L"Network connection",L"Bluetooth",L"Night light",L"Do not disturb",L"Brightness",L"Power modes",L"Color picker",L"Eject devices",L"OBS recorder",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair"};
 static_assert(Retired19==19&&std::size(names)==Count);
 struct Config {
     std::vector<int> order{Net,Blue,Night,Quiet,Brightness,Mode,Picker,Eject,Record};

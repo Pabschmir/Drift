@@ -2,6 +2,8 @@
 namespace rowSymbols {
 enum Shape { Key=1,Resize,Radius,Space,Blur,Opacity,ReticleMark,Ram,Lens,Terminal,Hide,Scale };
 int resolve(int id,const Str& title){
+    if(page==19&&id==widgetLibrary::Preview&&unsigned(widgetLibrary::selected)<widgets::count)return widgetPins[widgetLibrary::selected].glyph;
+    if(widgetLibrary::entry(id)||id>=captureUI::Save&&id<captureUI::Limit)return settingSymbol(id);
     static map<pair<int,Str>,int> cache;
     auto key=make_pair(id+page*100000,title);
     if(auto it=cache.find(key);it!=cache.end())return it->second;

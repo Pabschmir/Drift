@@ -61,8 +61,10 @@ void paint(Paint& p){
             auto& a=apps[results[h.index]];title=a.name;
             art=a.folder?a.image:packs::lookup(a.target,a.name,a.image);
             icon=a.folder?0xe8b7:0xecaa;
-            detail=a.folder?L"Start menu folder":L"Application";
+            detail=a.folder?L"Start menu folder":appLaunch::prefix(a.target,appLaunch::folder)?
+                (a.target.find(L'!')!=Str::npos?L"Packaged app":L"Windows app"):L"Application";
             if(!a.parent.empty())detail+=L"  ·  "+a.parent;
+            else if(appLaunch::extension(a.target,L".lnk"))detail+=a.desktop?L"  ·  Desktop":L"  ·  Shortcut";
             break;}
         case Destination:{
             auto& d=catalog[h.index];title=d.title;icon=d.icon;

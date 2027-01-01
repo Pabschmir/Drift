@@ -36,20 +36,24 @@ int choose(const vector<Str>& options,Str current,bool fileActions=false){
     if(inMenu||test||options.empty())return -1;
     auto values=options;
     POINT pt{};GetCursorPos(&pt);
-    if(fileActions){
+    if(fileActions||navigation::startMonitor){
         RECT bounds{};GetWindowRect(pop,&bounds);
         if(!PtInRect(&bounds,pt))pt={(bounds.left+bounds.right)/2,(bounds.top+bounds.bottom)/2};
     }
     auto monitor=MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(monitor,&mi);
     auto area=mi.rcWork;
-    int count=int(values.size()),shown=min(count,clamp(int((area.bottom-area.top)/dpi-42)/32,1,16));
+    auto units=displays::scaleOf(monitor,dpi);
+    auto pixels=[&](float n){return int(lround(n*units));};
+    int count=int(values.size()),shown=min(count,clamp(int((area.bottom-area.top)/units-42)/32,1,16));
     int w=count>10?328:252,h=shown*32+16;
-    int left=clamp(int(pt.x)-(pt.x>(area.left+area.right)/2?px(w):0),int(area.left),max(int(area.left),int(area.right)-px(w)));
-    int top=clamp(int(pt.y)+(pt.y+px(h)>area.bottom?-px(h):0),int(area.top),max(int(area.top),int(area.bottom)-px(h)));
+    units=min({units,(area.right-area.left)/float(w),(area.bottom-area.top)/float(h)});
+    if(units<=0)return -1;
+    int left=clamp(int(pt.x)-(pt.x>(area.left+area.right)/2?pixels(w):0),int(area.left),int(area.right)-pixels(w));
+    int top=clamp(int(pt.y)+(pt.y+pixels(h)>area.bottom?-pixels(h):0),int(area.top),int(area.bottom)-pixels(h));
     HWND owner=GetForegroundWindow();
     HWND win=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_NOREDIRECTIONBITMAP|WS_EX_NOACTIVATE,
-        L"STATIC",L"Drift choices",WS_POPUP,left,top,px(w),px(h),nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        L"STATIC",L"Drift choices",WS_POPUP,left,top,pixels(w),pixels(h),nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     if(!win)return -1;
     inMenu=true;int answer=-1;
     try{
@@ -60,7 +64,7 @@ int choose(const vector<Str>& options,Str current,bool fileActions=false){
         auto paint=[&]{
             surface.draw(w,h,[&](Paint& p){
                 paintChoices(p,values,current,fileActions,w,h,first,shown,hot,!(mi.dwFlags&MONITORINFOF_PRIMARY));
-            });check(comp->Commit());
+            },units/dpi);check(comp->Commit());
         };
         paint();ShowWindow(win,SW_SHOWNOACTIVATE);SetCapture(win);
         MSG m{};
@@ -79,7 +83,7 @@ int choose(const vector<Str>& options,Str current,bool fileActions=false){
                 first=clamp(first-(GET_WHEEL_DELTA_WPARAM(m.wParam)>0?3:-3),0,count-shown);hot=-1;paint();continue;
             }
             if(m.message==WM_MOUSEMOVE||m.message==WM_LBUTTONDOWN||m.message==WM_RBUTTONDOWN){
-                int x=int((m.pt.x-left)/dpi),y=int((m.pt.y-top)/dpi)-8;
+                int x=int((m.pt.x-left)/units),y=int((m.pt.y-top)/units)-8;
                 int i=x>=6&&x<w-6&&y>=0&&y<32*shown?first+y/32:-1;
                 if(m.message!=WM_MOUSEMOVE){if(m.message==WM_LBUTTONDOWN)answer=i;break;}
                 if(hot!=i){hot=i;paint();}

@@ -1,12 +1,11 @@
-enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE,COUNTDOWN,SPEEDVIEW,QRVIEW,LYRICVIEW,SHELFVIEW,FOCUSVIEW,GAMEVIEW,VISUALVIEW,DEVICEVIEW,AIUSAGE};
+enum PanelType{NONE,MIX,CALENDAR,TOOLS,CENTER,ENERGY,INBOX,TRAY,WIFI_LIST,COMMANDS,PREFS,PLAYER,BT_LIST,POWER_LIST,RECORDING,START_APPS,FORECAST,RETICLE,COUNTDOWN,SPEEDVIEW,QRVIEW,LYRICVIEW,SHELFVIEW,FOCUSVIEW,GAMEVIEW,VISUALVIEW,DEVICEVIEW,AIUSAGE,CAPTURE_VIEW};
+#include "StartDisplay.h"
 PanelType panel=NONE;
 bool centerChild=false;
 namespace studio {void startFocus(int);}
 namespace floating {void manage();void refreshTheme();void open(PanelType);void updatePlayer();bool hasPlayer();bool visiblePlayer();bool visibleLyrics();}
 int dockWidget=-1;
-constexpr PanelType widgetPanels[]={PLAYER,CALENDAR,MIX,CENTER,INBOX,ENERGY,TRAY,FORECAST,RETICLE};
-static_assert(size(widgetPanels)==size(widgetPins));
-enum Button:int{EMPTY,OPTIONS,PREVIOUS,PLAY,NEXT,QUICK,SOUND,POWER,CLOCK,BELL,ARROW,SONGTEXT,CLIMATE,PCSTATUS,DEVICES,USAGE_BUTTON,ZONES,CAPTUREINFO,FRONTAPP,EJECTDEV,PICKCOLOR,SESSIONMENU,TASKVIEW,STOPRECORD,NETWORKBUTTON,RADIOBUTTON,LYRICBUTTON,SHELFBUTTON,UTILITY0,BADGE0=UTILITY0+(tiles::Count-tiles::Cpu),BADGE1,BADGE2,BADGE3,PIN0,PIN1,PIN2,PIN3,PIN4};
+enum Button:int{EMPTY,OPTIONS,PREVIOUS,PLAY,NEXT,QUICK,SOUND,POWER,CLOCK,BELL,ARROW,SONGTEXT,CLIMATE,PCSTATUS,DEVICES,USAGE_BUTTON,ZONES,CAPTUREINFO,FRONTAPP,EJECTDEV,PICKCOLOR,SESSIONMENU,TASKVIEW,STOPRECORD,NETWORKBUTTON,RADIOBUTTON,LYRICBUTTON,SHELFBUTTON,CAPTUREBUTTON,UTILITY0,REGISTRY0=UTILITY0+(tiles::Count-tiles::Cpu),BADGE0=REGISTRY0+int(ui::WidgetCount)-int(ui::NightLight),BADGE1,BADGE2,BADGE3,PIN0,PIN1,PIN2,PIN3,PIN4};
 struct ButtonArea{Button id;float x,w;};
 vector<ButtonArea> buttons;
 Button hot=EMPTY;
@@ -17,7 +16,7 @@ enum class MenuOrigin { Dock, DesktopBar };
 void menu(int index=-1,int tool=-1,MenuOrigin origin=MenuOrigin::Dock);
 void pickTarget(int);
 void hidePanel(bool switching=false);
-void showPanel(PanelType type,int widget,bool navigation=false);
+void showPanel(PanelType type,int widget,bool navigation=false,HMONITOR startOn=nullptr);
 // Only explicit child links and Back buttons share a horizontal transition.
 constexpr int panelDirection(PanelType from,PanelType to,bool navigation){
     if(!navigation)return 0;
@@ -31,10 +30,7 @@ static_assert(panelDirection(CENTER,BT_LIST,true)==1 && panelDirection(RECORDING
 void navigatePanel(PanelType type){showPanel(type,-1,true);}
 void showPanel(PanelType type){showPanel(type,-1);}
 void openPrefs(int);
-void openWidget(int index){
-    if(widgetPanels[index]==FORECAST&&opt.location.empty()){openPrefs(6);return;}
-    showPanel(widgetPanels[index],index);
-}
+void openWidget(int index){widgets::invoke(index,true);}
 #include "Desktops.h"
 namespace utility {Str hint(int);}
 #include "PopupExtras.h"
@@ -72,6 +68,7 @@ Str launcher::folderPrompt(Str existing){
     return inputName(data)?data.text:Str{};
 }
 #include "Settings.h"
+#include "CapturePanel.h"
 #include "AppleCalendarUI.h"
 #include "Player.h"
 namespace companion{bool opened=false;}
@@ -79,6 +76,7 @@ ULONGLONG folderOpened=0;
 motion::Value shortcutHover[12],folderMenuHover[2];
 bool folderClosing=false;
 void hidePanel(bool switching){
+    if(panel==CAPTURE_VIEW){captureUI::state.pending=false;captureUI::keyboardFocus=-1;}
     if(panel==RETICLE)aimPanel::stop();
     if(panel==TRAY)cancelTrayDiscovery();
     if(panel==PREFS){
@@ -339,13 +337,14 @@ float panelRadius(){
     switch(panel){
     case PREFS:return 20;
     case START_APPS:case FORECAST:return 21;
-    case AIUSAGE:case CENTER:case POWER_LIST:return 19;
+    case CAPTURE_VIEW:case AIUSAGE:case CENTER:case POWER_LIST:return 19;
     default:return 17;
     }
 }
 void paintPanel(Paint& p){
     p.component=panelTarget(p.area);
-    p.light=plusui::isLight(companion::opened)&&(panel==START_APPS||panel==PREFS||panel==CENTER||panel==CALENDAR||panel==MIX||panel==RETICLE||panel==FORECAST||panel==AIUSAGE||panel==POWER_LIST);
+    bool secondary=companion::opened||(panel==START_APPS&&companion::display&&navigation::startMonitor==companion::display);
+    p.light=plusui::isLight(secondary)&&(panel==START_APPS||panel==PREFS||panel==CENTER||panel==CALENDAR||panel==MIX||panel==RETICLE||panel==FORECAST||panel==AIUSAGE||panel==CAPTURE_VIEW||panel==POWER_LIST);
     if(panel==RETICLE){
         crosshair::paint(p);
         if(aimPanel::moved){
@@ -364,6 +363,7 @@ void paintPanel(Paint& p){
     if(panel==MIX)mixer(p);else if(panel==CALENDAR)calendar(p);else if(panel==TOOLS)folder(p);
     else if(panel==CENTER)centerUI(p);else if(panel==ENERGY)powerUI(p);
     else if(panel==INBOX)inboxUI(p);else if(panel==TRAY)trayUI(p);
+    else if(panel==CAPTURE_VIEW)captureUI::paint(p);
     else if(panel==RECORDING)recorder::paint(p);else if(panel==POWER_LIST)powerMenu::paint(p);else if(panel==BT_LIST)blue::paint(p);
     else if(panel==WIFI_LIST)wifiUI(p);else if(panel==COMMANDS)commandUI(p);
 }
@@ -436,22 +436,18 @@ void renderPanel(bool commit){
             y=clamp(request,top+barHeightPx()+px(4),max(top+barHeightPx()+px(4),screenH-px(h+8)));
         }else if(dockWidget>=0||panel==TOOLS){
             auto folderIt=find_if(items.begin(),items.end(),[](const Item& i){return dockWidget>=0?i.path==widgetPins[dockWidget].path:panel==START_APPS?i.path==startTarget:i.kind==FOLDER&&i.group==activeFolder;});
-            int slotIndex=folderIt==items.end()?0:int(folderIt-items.begin());
-            auto anchor=byDock(dxp(slot(slotIndex)),px(width),px(h));x=anchor.x;y=anchor.y;
+            // A dock may lose its last item while a widget or folder is open.
+            float along=folderIt==items.end()?shelfWidth*.5f:slot(int(folderIt-items.begin()));
+            auto anchor=byDock(dxp(along),px(width),px(h));x=anchor.x;y=anchor.y;
         }else{
             int id=panel==POWER_LIST?ui::PowerMenu:panel==PLAYER?ui::Music:panel==MIX?ui::Volume:panel==CALENDAR?ui::Clock:panel==ENERGY?ui::Power:
-                panel==WIFI_LIST?ui::WifiButton:panel==BT_LIST?ui::BluetoothButton:panel==RETICLE?ui::ToolReticle:panel==AIUSAGE?ui::Limits:panel==FORECAST?ui::Weather:panel==INBOX?ui::Bell:panel==TRAY?ui::Tray:ui::Controls;
+                panel==WIFI_LIST?ui::WifiButton:panel==BT_LIST?ui::BluetoothButton:panel==RETICLE?ui::ToolReticle:panel==CAPTURE_VIEW?ui::CaptureWidget:panel==AIUSAGE?ui::Limits:panel==FORECAST?ui::Weather:panel==INBOX?ui::Bell:panel==TRAY?ui::Tray:ui::Controls;
             for(auto& box:widgetBoxes)if(box.id==id){
                 auto anchor=byBar(bx(box.x+box.w/2),px(width),px(h));x=anchor.x;y=anchor.y;
             }
         }
-        if(panel==START_APPS&&navigation::startMonitor&&!companion::opened&&navigation::startMonitor!=navigation::primary()){
-            MONITORINFO mi{sizeof mi};GetMonitorInfoW(navigation::startMonitor,&mi);
-            auto a=mi.rcWork;
-            float scale=min({dpi,(a.right-a.left-8.f)/width,(a.bottom-a.top-8.f)/h});
-            int pw=lround(width*scale),ph=lround(h*scale);
-            navigation::startScale=scale;
-            SetWindowPos(pop,HWND_TOPMOST,(a.left+a.right-pw)/2,(a.top+a.bottom-ph)/2,pw,ph,SWP_NOACTIVATE);
+        if(panel==START_APPS){
+            SetWindowPos(pop,HWND_TOPMOST,x,y,startDisplay::pixels(width),startDisplay::pixels(h),SWP_NOACTIVATE);
         }else if(panel==RETICLE){
             POINT anchor{x,y};
             if(companion::opened){auto r=companion::popupBounds(width,h);anchor={r.left,r.top};}
@@ -469,7 +465,7 @@ void renderPanel(bool commit){
             SetWindowPos(pop,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
         }else SetWindowPos(pop,HWND_TOPMOST,clamp(x,0,max(0,screenW-px(width))),y,px(width),px(h),SWP_NOACTIVATE);
     }
-    float units=aimPanel::scale(companion::opened?companion::popupScale:navigation::startScale?navigation::startScale:dpi);
+    float units=aimPanel::scale(companion::opened?companion::popupScale:startDisplay::scale());
     fly.draw(width,h,[=](Paint& p){
         p.panelFrame(lround(width*units),lround(h*units),units);
         p.area=panel==PREFS?personal::Settings:panel==START_APPS?personal::Launcher:personal::Panels;paintPanel(p);motion::ripple(p);},units/dpi);
@@ -482,9 +478,9 @@ void drawPanel(){
     outputs::Scope primary(static_cast<outputs::Surface*>(nullptr));
     if(preferencesWindow::visible())preferencesWindow::paint();
 }
-void beginStart(bool second);
+bool beginStart(HMONITOR target);
 bool fromBarIcon=false;
-void showPanel(PanelType type,int widget,bool navigation){
+void showPanel(PanelType type,int widget,bool navigation,HMONITOR startOn){
     if(type==TOOLS&&!validGroup(activeFolder))return;
     if(type==PREFS){openPrefs();return;}
     static POINT origin{};
@@ -497,13 +493,15 @@ void showPanel(PanelType type,int widget,bool navigation){
     centerChild=opening;
     bool shared=(opening||returning)&&motion::enabled&&design::intensity;
     bool nested=panel!=NONE&&companion::opened&&GetForegroundWindow()==pop&&
-        ((opening&&(type==MIX||type==PLAYER))||type==RECORDING||type==WIFI_LIST||type==BT_LIST||type==PREFS||(type==CENTER&&(returning||panel==WIFI_LIST||panel==BT_LIST||panel==RECORDING)));
-    bool second=nested||companion::invoking;
+        (opening||type==RECORDING||type==WIFI_LIST||type==BT_LIST||type==PREFS||(type==CENTER&&(returning||panel==WIFI_LIST||panel==BT_LIST||panel==RECORDING)));
+    bool second=type!=START_APPS&&(nested||companion::invoking);
     int direction=panelDirection(panel,type,navigation);
-    bool same=panel==type&&companion::opened==second;bool switching=panel!=NONE&&!same;
+    if(opening&&widget<0)widget=dockWidget;
+    bool same=panel==type&&widget==dockWidget&&outputs::panelOwner==(outputs::extra()?dock:nullptr)&&(type==START_APPS?startDisplay::same(startOn):companion::opened==second);
+    bool switching=panel!=NONE&&!same;
     hidePanel(switching);if(same)return;
     outputs::panelOwner=outputs::extra()?dock:nullptr;
-    if(type==START_APPS&&!test)beginStart(second);
+    if(type==START_APPS&&!test&&!beginStart(startOn)){ShowWindow(pop,SW_HIDE);return;}
     dockWidget=widget;
     companion::opened=second;
     if(second&&!test)companion::popupScale=companion::basePopupScale;
@@ -549,7 +547,7 @@ void showPanel(PanelType type,int widget,bool navigation){
         fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(transform.Get());
     }else if(panel==START_APPS&&effect==0){
         fly.visual->SetTransform(static_cast<IDCompositionTransform*>(nullptr));
-        fly.visual->SetOffsetY(tween(float(px(opt.dockEdge==ABE_TOP?-9:9)),0,.135f).Get());
+        fly.visual->SetOffsetY(tween(float(startDisplay::pixels(startDisplay::current.edge==ABE_TOP?-9:9)),0,.135f).Get());
     }else if(dockWidget>=0||panel==TOOLS){
         Ptr<IDCompositionScaleTransform> zoomIn;
         check(comp->CreateScaleTransform(&zoomIn));
@@ -573,8 +571,8 @@ void showPanel(PanelType type,int widget,bool navigation){
         grow->SetScaleX(settle(.18f).Get());grow->SetScaleY(settle(.09f).Get());
         fly.visual->SetOffsetY(0.f);fly.visual->SetTransform(grow.Get());
     }else{
-        float scale=aimPanel::scale(second?companion::popupScale:dpi);
-        int edge=displays::edge(second);
+        float scale=aimPanel::scale(second?companion::popupScale:startDisplay::scale());
+        int edge=panel==START_APPS?startDisplay::current.edge:displays::edge(second);
         float dx=direction?direction*20:edge==ABE_RIGHT?12:edge==ABE_LEFT?-12:0;
         float dy=direction?0:edge==ABE_BOTTOM?12:edge==ABE_TOP?-12:0;
         fly.visual->SetOffsetX(tween(dx*scale,0,.16f).Get());
@@ -586,7 +584,7 @@ void showPanel(PanelType type,int widget,bool navigation){
         zoomIn->SetScaleX(grow.Get());zoomIn->SetScaleY(effect==3?tween(.10f,1.f,.25f).Get():grow.Get());fly.visual->SetTransform(zoomIn.Get());
     }
     check(comp->Commit());
-    ShowWindow(pop,SW_SHOW);SetForegroundWindow(pop);SetFocus(pop);
+    if(!test){ShowWindow(pop,SW_SHOW);SetForegroundWindow(pop);SetFocus(pop);}
 }
 void toggleTray(){
     hidePanel();
@@ -605,8 +603,10 @@ void toggleTray(){
 void click(Button what){
     struct Origin{Origin(){fromBarIcon=true;}~Origin(){fromBarIcon=false;}} origin;
     hideTip();
+    if(what==CAPTUREBUTTON){showPanel(CAPTURE_VIEW);return;}
     if(what==SHELFBUTTON){hidePanel();floating::open(SHELFVIEW);return;}
-    if(what>=UTILITY0&&what<BADGE0){utility::perform(tiles::Cpu+int(what)-UTILITY0);return;}
+    if(what>=REGISTRY0&&what<BADGE0){widgets::invoke(widgets::indexBar(ui::NightLight+int(what)-REGISTRY0));return;}
+    if(what>=UTILITY0&&what<REGISTRY0){utility::perform(tiles::Cpu+int(what)-UTILITY0);return;}
     if(what==NETWORKBUTTON){showPanel(WIFI_LIST);return;}
     if(what==RADIOBUTTON){showPanel(BT_LIST);return;}
     if(what==STOPRECORD){hidePanel();recorder::requestStop();return;}
@@ -650,6 +650,7 @@ void panelClick(int x,int y){
     if(panel==FORECAST){forecastClick(x,y);return;}
     if(panel==START_APPS){launcher::down(x,y-launcher::header);return;}
     if(panel==BT_LIST){blue::click(x,y);return;}
+    if(panel==CAPTURE_VIEW){captureUI::click(x,y);return;}
     if(panel==RECORDING){recorder::click(x,y);return;}
     if(panel==POWER_LIST){powerMenu::click(x,y);return;}
     if(panel==PLAYER){mini::clickAt(x,y);return;}

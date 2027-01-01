@@ -128,7 +128,7 @@ void tile(Paint& p,Box b,motion::Value* hoverState=nullptr){
     }
     if(small&&h>=48){
         iy=cy-9;
-        const wchar_t* label=id==Shot?L"Capture":id==Reticle?L"Crosshair":id==Notes?L"Notes":id==Picker?L"Color":id==Record?L"Record":id==Clip?L"Clipboard":id==Eject?L"Eject":id==Topmost?L"Pin":id==Translate?L"Translate":names[id];
+        const wchar_t* label=id==Shot?L"Screenshot":id==Reticle?L"Crosshair":id==Notes?L"Notes":id==Picker?L"Color":id==Record?L"OBS":id==Clip?L"Clipboard":id==Eject?L"Eject":id==Topmost?L"Pin":id==Translate?L"Translate":names[id];
         p.text(compact(label,11),x+1,cy+9,w-2,16,10,dim,true);
     }
     if(id==Eject){
@@ -160,6 +160,7 @@ void centerClick(int x,int y){
     int i=indexAt(x,y);
     if(i<0){center::start={x,y};SetTimer(pop,197,450,nullptr);return;}
     auto b=bounds(book.current().items[i]);int id=b.id;
+    if(id>=Shared){widgets::invoke(widgets::indexKind(id));return;}
     if(id==Connections)id=x<b.x+b.w/2?Net:Blue;
     switch(id){
         case VolumeControl:case Brightness:

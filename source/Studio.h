@@ -27,7 +27,8 @@ void finishFocus(){
     if(!session.due||session.left())return;
     if(!session.rest)++session.completed;
     prepare(session.rest?1500:session.length>=3000?-600:-300);
-    if(!test){if(!plusui::quiet()&&!plusui::gaming())appearance::chime(studioPrefs::voices[studioPrefs::Focus]);if(!plusui::gaming())floating::open(FOCUSVIEW);}
+    if((!test||appearance::auditChimes)&&!plusui::quiet()&&!plusui::gaming())appearance::chime(studioPrefs::voices[studioPrefs::Focus]);
+    if(!test&&!plusui::gaming())floating::open(FOCUSVIEW);
 }
 
 int category=0;

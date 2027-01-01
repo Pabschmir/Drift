@@ -1,5 +1,14 @@
 # Drift changes
 
+## [0.11.5](https://github.com/Pabschmir/Drift/releases/tag/v0.11.5)
+
+- Added optional Instant Replay, manual recording and a Capture widget with shared controls, a separate microphone choice and visible recording status.
+- Added a searchable library for 58 widgets across the desktop bar, Control Center and multiple docks.
+- Improved Start and dock launches when shortcuts move or expire. Keyboard Start defaults to the primary display. Clicking Start on a dock uses its display.
+- Added opt-in macOSicons matching, individual overrides and twelve Harmonic Glass sounds alongside Drift Classic.
+
+See [system requirements, checks and rollback](docs/Release-0.11.5.md).
+
 ## [0.11.3](https://github.com/Pabschmir/Drift/releases/tag/v0.11.3)
 
 - Added optional docks on additional monitors. Mirror the main layout, show windows from one display or keep a separate set of pins and folders.

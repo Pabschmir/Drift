@@ -25,6 +25,7 @@ struct Profile {
     int edge=ABE_BOTTOM,alignment=1,mode=Mirror,running=Everywhere;
     Look look;
     Layout layout;
+    vector<int> localWidgets;
     map<Str,Str> icons;
 };
 struct Surface;

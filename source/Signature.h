@@ -85,9 +85,11 @@ Str installed(Pin id){
     }
     PCWSTR leaf=id==Pin::Edge?L"msedge.exe":id==Pin::Steam?L"steam.exe":id==Pin::Discord?L"Discord.exe":L"zen.exe";
     Str key=Str(L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\")+leaf;
-    for(auto hive:{HKEY_CURRENT_USER,HKEY_LOCAL_MACHINE}){
+    // Resolve each default on this machine, including 32-bit registrations on
+    // 64-bit Windows. Never synthesize an installation path from a user name.
+    for(auto hive:{HKEY_CURRENT_USER,HKEY_LOCAL_MACHINE})for(DWORD view:{DWORD(RRF_SUBKEY_WOW6464KEY),DWORD(RRF_SUBKEY_WOW6432KEY)}){
         wchar_t buf[1024]{};DWORD n=sizeof buf;
-        if(RegGetValueW(hive,key.c_str(),nullptr,RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ,nullptr,buf,&n))continue;
+        if(RegGetValueW(hive,key.c_str(),nullptr,RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ|view,nullptr,buf,&n))continue;
         Str path=buf;
         if(path.size()>=2&&path.front()==L'"'&&path.back()==L'"')path=path.substr(1,path.size()-2);
         if(!_wcsicmp(PathFindFileNameW(path.c_str()),leaf)&&!local(path).empty())return path;
@@ -133,9 +135,14 @@ bool seed(const Str& path,Fields fields){
     if(!ok||!MoveFileExW(temp.path.c_str(),path.c_str(),MOVEFILE_WRITE_THROUGH))return false;
     temp.owned=false;return true;
 }
+void seedChimes(Fields& f){
+    f[L"Experience"][L"ChimeVolume"]=L"30";
+    for(int i=0;i<4;i++)f[L"Chimes"][studioPrefs::soundKeys[i]]=to_wstring(studioPrefs::glassDefaults[i]);
+}
 void initialize(const Str& path){
     if(!fresh(path)){shellStage("defaults.existing");return;}
     auto f=visuals(false);pinsFor(f,installed);
+    seedChimes(f);
     if(!seed(path,std::move(f)))shellStage("defaults.create.failed",GetLastError());
     else shellStage("defaults.created");
 }

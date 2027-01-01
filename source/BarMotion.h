@@ -7,13 +7,13 @@ motion::Value traySpan[2];
 bool sizing[2]{};
 motion::Value positions[2][ui::WidgetCount];
 map<Str,motion::Value> iconPositions[2];
-motion::Value highlights[2][64];
+motion::Value highlights[2][PIN4+1];
 int before=-1,grab=-1;
 Str heldPin;
 vector<Str> proposed;
 bool preview(bool second){return dropSide&&second==companion::dragging;}
 float glow(bool second,Button id,bool hover){
-    if(unsigned(id)>=64)return hover?1.f:0.f;
+    if(unsigned(id)>PIN4)return hover?1.f:0.f;
     return highlights[second][id].display(hover?1.f:0.f,true,115);
 }
 int slot(bool second,const Str& path,int x){
@@ -37,7 +37,7 @@ void previewPins(bool second,int length,bool vertical,Sizes sizes,vector<TrayIte
         if(sizes[ui::Music])sizes[ui::Music]=116;
     }
     int index=int(pins.size());
-    for(auto b:(displays::layout(second)).fit(length,sizes,false,recorder::active?34:0))
+    for(auto b:(displays::layout(second)).fit(length,sizes,false,(recorder::active?34:0)+(captureUI::extra()?34:0)))
         if(b.id==ui::Tray)index=clamp((dropAt-b.x-29)/29,0,index);
     auto it=index==int(pins.size())?proposed.end():find(proposed.begin(),proposed.end(),pins[index].path);
     proposed.insert(it,heldPin);pins.insert(pins.begin()+index,*item);
@@ -50,7 +50,7 @@ vector<Box> arrange(Paint& p,ui::Layout layout,int length,Sizes sizes,bool secon
     };
     if(moving>=0){
         layout.zone[moving]=0;before=-1;
-        for(auto box:layout.fit(length,sizes,expanded,recorder::active?34:0)){
+        for(auto box:layout.fit(length,sizes,expanded,(recorder::active?34:0)+(captureUI::extra()?34:0))){
             if(layout.zone[box.id]==dropSide&&box.x+box.w/2>dropAt){before=box.id;break;}
         }
         layout.move(moving,dropSide,before);
@@ -59,7 +59,12 @@ vector<Box> arrange(Paint& p,ui::Layout layout,int length,Sizes sizes,bool secon
     }
     // Animate one shared span. Fit the surrounding widgets to each frame,
     // so the chevron, pins and hit targets never travel independently.
-    auto boxes=layout.fit(length,sizes,expanded,recorder::active?34:0);
+    int reserve=recorder::active?34:0;
+    auto boxes=layout.fit(length,sizes,expanded,reserve);
+    if(captureUI::active()&&none_of(boxes.begin(),boxes.end(),[](auto b){return b.id==ui::CaptureWidget;})){
+        reserve+=34;
+        boxes=layout.fit(length,sizes,expanded,reserve);
+    }
     auto tray=find_if(boxes.begin(),boxes.end(),[](auto b){return b.id==ui::Tray;});
     auto& span=traySpan[second];
     bool wasSizing=sizing[second];sizing[second]=false;
@@ -69,7 +74,10 @@ vector<Box> arrange(Paint& p,ui::Layout layout,int length,Sizes sizes,bool secon
         int now=lround(span.display(end,true,205));
         if(now!=end){
             sizing[second]=true;sizes[ui::Tray]=max(29,now);
-            boxes=layout.fit(length,sizes,expanded,recorder::active?34:0);
+            boxes=layout.fit(length,sizes,expanded,reserve);
+            if(captureUI::active()&&reserve==(recorder::active?34:0)&&none_of(boxes.begin(),boxes.end(),[](auto b){return b.id==ui::CaptureWidget;})){
+                reserve+=34;boxes=layout.fit(length,sizes,expanded,reserve);
+            }
         }
     }
     for(auto& b:boxes){
@@ -81,7 +89,7 @@ vector<Box> arrange(Paint& p,ui::Layout layout,int length,Sizes sizes,bool secon
             pos={float(b.x),float(b.x),GetTickCount64()};
         }else if(sizing[second]||wasSizing)pos={float(b.x),float(b.x),GetTickCount64()};
         else b.x=lround(pos.display(b.x,true,185));
-        if(recorder::active&&b.id!=moving)b.x=max(72,b.x);
+        if(reserve&&b.id!=moving)b.x=max(38+reserve,b.x);
     }
     auto held=find_if(boxes.begin(),boxes.end(),[&](auto b){return b.id==moving;});
     if(held!=boxes.end())rotate(held,held+1,boxes.end());

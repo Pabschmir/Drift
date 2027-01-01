@@ -727,12 +727,7 @@ void dismiss(UINT id){
 bool openSource(Str id){
     if(id.empty()||test)return false;
     if(id==L"drift.demo"){dismiss(0);return true;}
-    auto path=L"shell:AppsFolder\\"+id;
-    SHELLEXECUTEINFO si{sizeof(si)};si.fMask=SEE_MASK_FLAG_NO_UI;si.lpFile=path.c_str();si.nShow=SW_SHOWNORMAL;
-    if(ShellExecuteEx(&si))return true;
-    auto name=lower(id);
-    for(auto& item:items)if(item.hwnd&&name.find(lower(item.name))!=Str::npos){launch(item);return true;}
-    return false;
+    return launcher::openApplication(appLaunch::folder+id);
 }
 
 int wifi=-1,bluetooth=-1;

@@ -115,15 +115,16 @@ void providers(const Str& key){
     if(!fixedLinks)fixedLinks=catalog.size();
     if(catalog.size()==fixedLinks)addLocalCommands();
     Matcher m(key);
-    // Resolve duplicates in favour of the shell entry, retaining its original PIDL.
+    // The catalog already merged equivalent launch commands. Titles are only
+    // used to suppress the built-in destination when a real app is present.
     set<wstring_view> titles;
     struct Ranked{int index,score,count;};
     vector<Ranked> matches;
     for(int i=0;i<int(apps.size());i++){
         auto& a=apps[i];int section=a.folder?Folders:Applications;
-        if(!shown(section))continue;
+        if(!shown(section)||a.duplicate)continue;
         int score=m.score(a.folded,aliasFor(a.folded));if(!score)continue;
-        if(!a.folder&&!titles.insert(a.folded).second)continue;
+        if(!a.folder)titles.insert(a.folded);
         int launches=0;
         if(!launchCounts.empty())if(auto it=launchCounts.find(launchKey(a));it!=launchCounts.end())launches=it->second;
         matches.push_back({i,score,launches});
@@ -166,7 +167,7 @@ void ensure(){
 int indexAt(int n,Kind kind){return n>=0&&n<int(list.size())&&list[n].kind==kind?list[n].index:-1;}
 Str identity(const Hit& h){
     switch(h.kind){
-        case App:{auto& a=apps[results[h.index]];return L"a"+a.parent+L"/"+a.folded;}
+        case App:{auto& a=apps[results[h.index]];return L"a"+a.parent+L"/"+a.folded+L"|"+a.target;}
         case Destination:return L"d"+to_wstring(h.index);
         case Local:return L"f"+files[h.index].path;
         case Recent:{auto& s=suggestions[picks[h.index]];return (s.kind==2?L"f":L"r")+s.path;}

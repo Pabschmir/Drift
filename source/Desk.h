@@ -132,12 +132,13 @@ void controls(Str key){
         hidePanel();opt.widgets.move(i,opt.widgets.zone[i]?0:3);apply();
     });
     for(auto& t:tray)if(!t.path.empty()&&!t.unidentified())offer(L"Tray · "+t.name,pinnedTray(t.path)?L"Unpin":L"Pin",[path=t.path]{hidePanel();pinTray(path);drawBar();});
-    auto old=std::move(::rows);int saved=page;
+    auto old=std::move(::rows);int saved=page,selection=exchange(widgetLibrary::selected,-1);
     for(int target:navOrder){
         page=target;buildRows();
         for(int i=0;i<int(::rows.size());i++){
             auto r=::rows[i];if(!r.id||!fuzzy(lower(Str(pages[target])+L" "+r.title),key))continue;
             h::add(r.title,Str(pages[target])+L" · "+(r.toggle?(r.on?L"Turn off":L"Turn on"):r.value),[target,i,r]{
+                if(target==19&&widgetLibrary::entry(r.id)){widgets::manage(r.id-widgetLibrary::Browse);return;}
                 if(r.toggle){
                     page=target;buildRows();prefQuery.clear();pageScroll=i;
                     if(i<int(::rows.size())&&::rows[i].id==r.id){
@@ -148,7 +149,7 @@ void controls(Str key){
             });
         }
     }
-    page=saved;::rows=std::move(old);
+    widgetLibrary::selected=selection;page=saved;::rows=std::move(old);
     if(h::rows.empty())h::emojis(key);
     if(!key.empty())stable_sort(h::rows.begin(),h::rows.end(),[&](auto& a,auto& b){
         auto score=[&](Str s){s=lower(s);return s==key?0:s.starts_with(key)?1:s.find(key)!=Str::npos?2:3;};

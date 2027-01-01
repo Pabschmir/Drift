@@ -4,12 +4,13 @@ STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMEN
 CAPTION "Drift - macOSicons"
 FONT 9, "Segoe UI"
 BEGIN
-    LTEXT "Sign in to macOSicons in your browser, then copy your personal API key from the developer dashboard.", -1, 12, 10, 272, 24
+    LTEXT "Sign in to macOSicons in your browser, then copy your personal API key from the developer dashboard.", 7106, 12, 10, 272, 24
     PUSHBUTTON "&Open dashboard", 7101, 12, 36, 94, 16
-    LTEXT "&API key", -1, 12, 59, 272, 10
+    LTEXT "&API key", 7107, 12, 59, 272, 10
     EDITTEXT 7102, 12, 71, 272, 15, ES_PASSWORD | ES_AUTOHSCROLL
-    LTEXT "Verification uses one Safari search. Drift saves the key in Windows Credential Manager for this Windows user.", -1, 12, 92, 272, 24
+    LTEXT "Verification uses one Safari search. Drift saves the key in Windows Credential Manager for this Windows user.", 7108, 12, 92, 272, 24
     LTEXT "", 7103, 12, 118, 272, 24
+    PUSHBUTTON "&Replace key...", 7105, 12, 36, 94, 16
     PUSHBUTTON "&Disconnect", 7104, 12, 146, 76, 17
     DEFPUSHBUTTON "&Verify and save", IDOK, 126, 146, 88, 17
     PUSHBUTTON "Close", IDCANCEL, 220, 146, 64, 17

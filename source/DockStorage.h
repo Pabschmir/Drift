@@ -22,6 +22,12 @@ void transfer(const Str& key,Profile& p,bool writing){
     number(L"Enabled",p.enabled,0,1);number(L"HideFull",p.hide,0,1);
     number(L"RevealStart",p.reveal,0,1);number(L"Align",p.alignment,0,2);
     if(key!=primaryKey){
+        Str local=ui::encode(p.localWidgets);
+        value(L"LocalWidgets",local);
+        if(!writing){
+            p.localWidgets=ui::decode(local,ui::WidgetCount);
+            erase(p.localWidgets,int(ui::Retired28));
+        }
         number(L"Edge",p.edge,0,3);number(L"Auto",p.automatic,0,1);
         number(L"Mode",p.mode,0,2);number(L"Running",p.running,0,2);number(L"Match",p.match,0,1);number(L"Custom",p.customized,0,1);
         auto& a=p.look;

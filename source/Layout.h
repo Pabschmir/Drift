@@ -10,9 +10,11 @@
 namespace layout {
 using namespace std;
 enum Widget { Music, Weather, Monitor, Wireless, Limits, World, Privacy, Badges, Tray,
-              Controls, Volume, Power, Clock, Bell, Foreground, Picker, PowerMenu, Desktops, ToolCpu, ToolRam, ToolMemory, ToolDisk, ToolTraffic, ToolGpu, ToolShot, ToolOcr, ToolNotes, ToolTranslate, Retired28, ToolAwake, ToolTopmost, ToolClip, ToolMicrophone, ToolConvert, ToolReticle, WifiButton, BluetoothButton, Shelf, WidgetCount };
-constexpr const wchar_t* labels[]={L"Media player",L"Weather",L"PC monitor",L"Wireless battery",L"AI usage",L"World clocks",L"Mic and camera",L"Unread apps",L"App tray",L"Control Center",L"Volume",L"Battery",L"Date and time",L"Notifications",L"Active window",L"Color picker",L"Power menu",L"Virtual desktops",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair",L"Wi-Fi",L"Bluetooth",L"Shelf"};
-static_assert(Retired28==28&&Shelf==37&&std::size(labels)==WidgetCount);
+              Controls, Volume, Power, Clock, Bell, Foreground, Picker, PowerMenu, Desktops, ToolCpu, ToolRam, ToolMemory, ToolDisk, ToolTraffic, ToolGpu, ToolShot, ToolOcr, ToolNotes, ToolTranslate, Retired28, ToolAwake, ToolTopmost, ToolClip, ToolMicrophone, ToolConvert, ToolReticle, WifiButton, BluetoothButton, Shelf, CaptureWidget,
+              NightLight, QuietMode, BrightnessWidget, PowerModes, EjectWidget, DesktopRecorder, ConnectionsWidget, AudioDevices, QuickActions, TimerWidget, SpeedWidget, QRWidget, LyricsWidget, FocusWidget, GamingWidget, VisualizerWidget, DevicesWidget, PinScreenshot, TaskManagerWidget, CommandsWidget, WidgetCount };
+constexpr const wchar_t* labels[]={L"Media player",L"Weather",L"PC monitor",L"Wireless battery",L"AI usage",L"World clocks",L"Mic and camera",L"Unread apps",L"App tray",L"Control Center",L"Volume",L"Battery",L"Date and time",L"Notifications",L"Active window",L"Color picker",L"Power menu",L"Virtual desktops",L"CPU",L"RAM",L"Memory",L"System disk",L"Network speed",L"GPU",L"Screenshot",L"Screen OCR",L"Quick notes",L"Translate",L"",L"Caffeine",L"Always on top",L"Clipboard",L"Mic mute",L"Converter",L"Crosshair",L"Wi-Fi",L"Bluetooth",L"Shelf",L"Capture",
+    L"Night light",L"Do not disturb",L"Brightness",L"Power modes",L"Eject devices",L"OBS recorder",L"Connections",L"Audio devices",L"Quick actions",L"Timer",L"Network monitor",L"QR codes",L"Lyrics",L"Focus",L"Gaming",L"Audio visualizer",L"Device hub",L"Pin screenshot",L"Task Manager",L"Launcher commands"};
+static_assert(Retired28==28&&Shelf==37&&CaptureWidget==38&&std::size(labels)==WidgetCount);
 constexpr const wchar_t* sides[]={L"Off",L"Left",L"Center",L"Right"};
 struct Layout{
     array<int,WidgetCount> zone{3,0,0,0,0,0,3,3,3,3,3,3,3,3,1,0,3};

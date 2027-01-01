@@ -84,9 +84,11 @@ void paintBanner(Paint& p,const Alert& a){
     p.text(a.body,67,56,261,24,design::type::description,dim);
 }
 void banner(const Alert& a,bool demo=false){
-    if(test||!toast||(!demo&&(!opt.banners||plusui::quiet()||noticeOpen||fullscreen)))return;
+    if(((test||!toast)&&!appearance::auditChimes)||(!demo&&(!opt.banners||plusui::quiet()||noticeOpen||fullscreen)))return;
     if(toastMove.captured)return;
-    appearance::chime(a.source==L"drift.demo"?studioPrefs::voices[studioPrefs::Reminder]:studioPrefs::selectSound(a.source));currentToast=a;
+    appearance::chime(a.source==L"drift.demo"?studioPrefs::voices[studioPrefs::Reminder]:studioPrefs::selectSound(a.source));
+    if(test)return;
+    currentToast=a;
     toastSurface.draw(344,96,[&](Paint& p){
         paintBanner(p,a);
     });

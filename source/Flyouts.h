@@ -12,6 +12,7 @@ int extraHeight(){
         case BT_LIST:return blue::height();
         case POWER_LIST:return 247;
         case RECORDING:return 262;
+        case CAPTURE_VIEW:return 405;
         case WIFI_LIST:return wifiHeight();
         case CENTER:return centerHeight();
         case ENERGY:return 285;

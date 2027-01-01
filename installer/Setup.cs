@@ -8,17 +8,17 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
 [assembly: AssemblyTitle("Drift Setup")]
-[assembly: AssemblyInformationalVersion("0.11.3")]
-[assembly: AssemblyVersion("0.11.3.0")]
+[assembly: AssemblyInformationalVersion("0.11.5")]
+[assembly: AssemblyVersion("0.11.5.0")]
 class Setup {
-    const string Version="0.11.3";
-    const string Display="0.11.3";
+    const string Version="0.11.5";
+    const string Display="0.11.5";
     const string AppId=@"shell:AppsFolder\Drift.Desktop_sdwnykv89he3t!Drift";
     const string Uninstall=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DriftDesktop";
     static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Drift");
     static string Link=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"Drift.lnk");
     static string Self=Application.ExecutablePath;
-    static string[] Files={"Drift.exe","WebView2Loader.dll","WebView2-LICENSE.txt","Drift-Setup.exe","AppxManifest.xml","44.png","50.png","150.png"};
+    static string[] Files={"Drift.exe","DriftCapture.exe","Capture-notices.zip","WebView2Loader.dll","WebView2-LICENSE.txt","Drift-Setup.exe","AppxManifest.xml","44.png","50.png","150.png"};
     static string Target(string file){return Path.Combine(Root,file);}
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string cls,string title);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l);
@@ -84,15 +84,7 @@ class Setup {
             if(!DeclaresLogin(manifest))
                 throw new Exception("This preview needs a matching package update for Launch at sign-in. No files were replaced. Keep this preview until the full update is available.");
             Root=folder;
-            string next=Target(Guid.NewGuid().ToString("N")+".exe");
-            try{
-                using(var zip=new ZipArchive(Assembly.GetExecutingAssembly().GetManifestResourceStream("payload")))
-                using(var input=zip.GetEntry(arch+"/Drift.exe").Open())
-                using(var file=File.Create(next))input.CopyTo(file);
-                CloseInstalled();
-                try{File.Replace(next,exe,Target("Drift.previous.exe"));}
-                finally{Process.Start(new ProcessStartInfo("explorer.exe",@"shell:AppsFolder\Drift.DesktopPreview_sdwnykv89he3t!Drift"){UseShellExecute=false});}
-            }finally{if(File.Exists(next))File.Delete(next);}
+            Install(arch,false,true);
         }
     }
     static void Finish(){
@@ -109,7 +101,9 @@ class Setup {
         }
         Process.Start(new ProcessStartInfo(Target("Drift.exe")){WorkingDirectory=Root});
     }
-    static void Install(string arch,bool test){
+    static void Install(string arch,bool test,bool preview=false){
+        var payload=preview?new[]{"DriftCapture.exe","Capture-notices.zip","Drift.exe"}:Files;
+        bool reopen=false;
         Directory.CreateDirectory(Root);
         string stage=Target(Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
@@ -117,21 +111,24 @@ class Setup {
         bool keepStage=false;
         try {
             using(var zip=new ZipArchive(Assembly.GetExecutingAssembly().GetManifestResourceStream("payload"))){
-                foreach(string f in Files){
+                foreach(string f in payload){
                     string output=Path.Combine(stage,f);
                     if(f=="Drift-Setup.exe") File.Copy(Self,output);
                     else using(var input=zip.GetEntry(arch+"/"+f).Open())
                          using(var file=File.Create(output))input.CopyTo(file);
                 }
             }
-            if(!test)CloseInstalled();
-            foreach(string f in Files){
+            if(!test){CloseInstalled();reopen=preview;}
+            foreach(string f in payload){
                 string src=Path.Combine(stage,f);
                 if(File.Exists(Target(f)))File.Replace(src,Target(f),Path.Combine(stage,f+".old"));
                 else File.Move(src,Target(f));
                 done.Add(f);
             }
-            if(!test){
+            if(preview){
+                if(File.Exists(Path.Combine(stage,"Drift.exe.old")))
+                    File.Copy(Path.Combine(stage,"Drift.exe.old"),Target("Drift.previous.exe"),true);
+            }else if(!test){
                 string oldSetup=Path.Combine(stage,"Drift-Setup.exe.old");
                 string previous=Target(@"Previous\Drift-Setup.exe");
                 if(File.Exists(oldSetup)&&!String.Equals(Self,previous,StringComparison.OrdinalIgnoreCase)&&
@@ -161,9 +158,10 @@ class Setup {
             throw;
         }finally{
             if(!keepStage){
-                foreach(string f in Files){File.Delete(Path.Combine(stage,f));File.Delete(Path.Combine(stage,f+".old"));}
+                foreach(string f in payload){File.Delete(Path.Combine(stage,f));File.Delete(Path.Combine(stage,f+".old"));}
                 Directory.Delete(stage);
             }
+            if(reopen)Process.Start(new ProcessStartInfo("explorer.exe",@"shell:AppsFolder\Drift.DesktopPreview_sdwnykv89he3t!Drift"){UseShellExecute=false});
         }
     }
     static void Remove(){
@@ -215,7 +213,10 @@ class Setup {
             task.ParentNode.RemoveChild(task);
             if(DeclaresLogin(xml))throw new Exception("Legacy preview accepted");
             foreach(string png in new[]{"44.png","50.png","150.png"})if(new FileInfo(Target(png)).Length<64)throw new Exception("Missing package art");
-            foreach(string f in new[]{"Drift.exe","WebView2Loader.dll"})
+            using(var notices=new ZipArchive(File.OpenRead(Target("Capture-notices.zip"))))
+                foreach(string name in new[]{"Crust-MIT.txt","THIRD-PARTY.md","DEPENDENCIES.md","Rust-library.zip","windows-license-mit.txt","unicode-ident-LICENSE-UNICODE.txt","proc-macro2-LICENSE-MIT.txt"})
+                    if(notices.GetEntry("notices/"+name)==null)throw new Exception("Missing capture notice");
+            foreach(string f in new[]{"Drift.exe","DriftCapture.exe","WebView2Loader.dll"})
             using(var r=new BinaryReader(File.OpenRead(Target(f)))){
                 r.BaseStream.Position=60;int pos=r.ReadInt32();r.BaseStream.Position=pos+4;
                 if(r.ReadUInt16()!=(arch=="x64"?0x8664:0xaa64))throw new Exception("Architecture mismatch");
@@ -224,7 +225,15 @@ class Setup {
             if(File.ReadAllText(Target(@"Quick Notes\9.json"))!="{\"title\":\"preserve\"}" ||
                File.ReadAllText(Target("Drift-notes.txt"))!="legacy")throw new Exception("Notes changed");
         }
+        File.Delete(Target("DriftCapture.exe"));
+        File.Delete(Target("Capture-notices.zip"));
+        string previewManifest=File.ReadAllText(Target("AppxManifest.xml"));
+        Install("x64",true,true);
+        if(!File.Exists(Target("DriftCapture.exe"))||!File.Exists(Target("Capture-notices.zip"))||
+           File.ReadAllText(Target("AppxManifest.xml"))!=previewManifest)throw new Exception("Preview upgrade failed");
+        File.Delete(Target("Drift.previous.exe"));
         RemoveFiles();
+        if(File.Exists(Target("DriftCapture.exe"))||File.Exists(Target("Capture-notices.zip")))throw new Exception("Helper left behind");
         if(File.ReadAllText(Target("Drift.ini"))!="preserve"||
            File.ReadAllText(Target(@"Quick Notes\9.json"))!="{\"title\":\"preserve\"}"||
            File.ReadAllText(Target("Drift-notes.txt"))!="legacy")throw new Exception("Uninstall changed user data");

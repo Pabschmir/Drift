@@ -176,7 +176,8 @@ void shutdown(){
 }
 void show(){
     if(!active||!controller||!view||closing)return;
-    RECT bounds{px(14),px(header+79),px(width()-14),px(height()-footer-8)};
+    RECT bounds{startDisplay::pixels(14),startDisplay::pixels(header+79),
+                startDisplay::pixels(width()-14),startDisplay::pixels(height()-footer-8)};
     controller->put_Bounds(bounds);controller->put_IsVisible(TRUE);
     controller->put_ZoomFactor(.90);
     if(!movie.empty()){

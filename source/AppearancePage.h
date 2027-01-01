@@ -468,7 +468,10 @@ void paint(Paint& p,const Colors& c){
             rule(x,y,w);
             bool hot=id&&id!=IslandMode&&!slider&&add(Field,id,i,x+4,y+2,w-8,row-4);
             int label=slider?w-272:id==IslandMode?w-300:w/2;
-            text(r.title,x+pad,y,label,row,design::type::label,c.ink);
+            if(id==iconManager::Provider||id==iconManager::Names||id==iconManager::Approve){
+                text(r.title,x+pad,y,label,row/2,design::type::label,c.ink);
+                text(iconManager::detail(id),x+pad,y+row/2,label,row/2,design::type::secondary,c.muted);
+            }else text(r.title,x+pad,y,label,row,design::type::label,c.ink);
             if(slider){
                 int u=right-238;
                 bool over=add(Field,id,i,u-10,y+4,171,40);

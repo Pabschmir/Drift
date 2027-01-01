@@ -15,10 +15,11 @@ foreach($cpu in 'x64','arm64'){
     $stage=New-Item -ItemType Directory -Path "$work/$cpu"
     $exe="Drift-$cpu.exe"
     $version=(Get-Item $exe).VersionInfo.FileVersion
-    if($version -ne '0.11.3.0'){throw "Unexpected version for $cpu"}
-    $manifest=(Get-Content installer/AppxManifest.xml -Raw).Replace('ARCHITECTURE',$cpu).Replace('0.11.3.0',$version)
+    if($version -ne '0.11.5.0'){throw "Unexpected version for $cpu"}
+    $manifest=(Get-Content installer/AppxManifest.xml -Raw).Replace('ARCHITECTURE',$cpu).Replace('0.11.5.0',$version)
     [IO.File]::WriteAllText("$stage/AppxManifest.xml",$manifest)
     Copy-Item $exe "$stage/Drift.exe"
+    Copy-Item "build/capture/$cpu/DriftCapture.exe","build/capture/$cpu/Capture-notices.zip" -Destination $stage.FullName
     Copy-Item build/setup/44.png,build/setup/50.png,build/setup/150.png,WebView2-LICENSE.txt,"build/setup/runtimes/win-$cpu/native/WebView2Loader.dll" -Destination $stage.FullName
     Set-Content "$stage/Drift.msix.txt" 'Installed by Windows App Installer' -Encoding ascii
     & $sdk.FullName pack /o /d $stage.FullName /p "$packages/Drift-$cpu.msix"

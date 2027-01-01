@@ -26,7 +26,8 @@ struct Options {
     int startSource=1,startColumns=8,aimStyle=0,aimColor=1;
     array<int,6> aim{10,3,2,95,0,0};
     bool aimDot=false,aimOutline=true;
-    int aimRGB=0x8effaf,startPosition=0;
+    int aimRGB=0x8effaf,startPosition=0,startKeyboard=0;
+    Str startScreen;
     Str aimImage;
     bool winStart=false,zenSites=false,windowsRecent=false;
     Str startImage;
@@ -63,6 +64,8 @@ struct Options {
         aimOutline=number(L"AimOutline",aimOutline);aimImage=stringOpt(L"AimImage",aimImage);
         aim[4]=number(L"AimX",aim[4],-100,100);aim[5]=number(L"AimY",aim[5],-100,100);
         startPosition=number(L"StartPosition",startPosition,0,5);
+        startKeyboard=number(L"StartKeyboardMonitor",write?startKeyboard:0,0,3);
+        startScreen=stringOpt(L"StartDisplayKey",write?startScreen:Str{});
         aim[0]=number(L"AimSize",aim[0],3,48);aim[1]=number(L"AimGap",aim[1],0,18);
         aim[2]=number(L"AimThickness",aim[2],1,10);aim[3]=number(L"AimOpacity",aim[3],10,100);
         startSource=number(L"StartSource",startSource,0,4);

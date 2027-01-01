@@ -1,12 +1,12 @@
 # Isolated desktop only. Never register with the real shell or inject input.
 [CmdletBinding()]
-param([ValidateSet('host','both')][string]$Arch='host')
+param([ValidateSet('host','both')][string]$Arch='host',[string]$Toolchain='Drift-build')
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
     $native=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
     $cpu=@{x64='x86_64';arm64='aarch64'}
-    $bin="Drift-build/llvm-mingw-20261215-ucrt-$($cpu[$native])/bin"
+    $bin="$Toolchain/llvm-mingw-20261215-ucrt-$($cpu[$native])/bin"
     $out=(New-Item -ItemType Directory -Force build/phase2c2/desktop).FullName
     function Get-DesktopSlice([string]$File,[string]$From,[string]$To) {
         $s=[IO.File]::ReadAllText("$PWD/source/$File.h").Replace("`r","")

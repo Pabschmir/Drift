@@ -99,10 +99,15 @@ void pinArt(){
     vector<Str> pending;
     for(auto& a:pinned)if(!a.folder&&!a.fetched){a.fetched=true;pending.push_back(a.target);}
     if(pending.empty())return;
-    background([pending,to=bar]{
+    background([pending,to=bar,file=settings]{
         for(auto& path:pending){
             PIDLIST_ABSOLUTE raw=nullptr;
-            SHParseDisplayName(path.c_str(),nullptr,&raw,0,nullptr);
+            auto target=path;
+            if(appLaunch::local(path)&&!appLaunch::exists(path)){
+                auto alternate=appLaunch::binding(file,path);
+                if(!alternate.empty())target=alternate;
+            }
+            SHParseDisplayName(target.c_str(),nullptr,&raw,0,nullptr);
             Pidl id(raw,CoTaskMemFree);auto art=artwork(id);
             post(to,[path,id,art]{
                 for(auto& a:pinned)if(a.target==path){a.item=id;a.image=art;}
