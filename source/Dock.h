@@ -31,7 +31,9 @@ Str packageId(HWND w){
     wchar_t id[512]{};UINT32 n=512;
     bool ok=fn&&fn(h,&n,id)==ERROR_SUCCESS;CloseHandle(h);return ok?Str(id):Str();
 }
+namespace outputs {bool allowed(HWND);}
 bool matchesDockWindow(const Item& app,HWND window){
+    if(!outputs::allowed(window))return false;
     if(!IsWindow(window)||!app.owns(window))return false;
     DWORD pid=0;GetWindowThreadProcessId(window,&pid);
     if(app.path==L"drift:settings"){
@@ -87,9 +89,13 @@ void storeDockValue(PCWSTR key,const Str& value){
     }
 }
 void saveDockOrder(){
+    if(outputs::extra()){outputs::persistActive();return;}
+    outputs::changed();
     storeDockValue(L"DockOrder",ui::encode(shelfOrder.ids));
 }
 void saveLayout(){
+    if(outputs::extra()){outputs::persistActive();return;}
+    outputs::changed();
     layoutWriteFailed=false;
     // Start new portable INIs as UTF-16 so non-ASCII shortcut names round-trip.
     HANDLE file=CreateFileW(settings.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
@@ -213,11 +219,13 @@ BOOL CALLBACK collect(HWND w,LPARAM data){
     addDockApp(list,path,key,w);
     return TRUE;
 }
+#include "DockInventory.h"
+#include "DockStorage.h"
 // The shell owns window lifetimes. Reconcile visible desktop windows on relevant events.
 vector<Item> windowList(){
     vector<Item> list;
     reconcileDock();
-    for(int token:shelfOrder.ids){
+    if(!outputs::local())for(int token:shelfOrder.ids){
         size_t before=list.size();
         if(token>=shelfui::Order::divider)list.push_back({L"",L"Separator",nullptr,DIVIDER});
         else if(token>=shelfui::Order::folder){
@@ -227,13 +235,19 @@ vector<Item> windowList(){
         if(list.size()>before)list.back().token=token;
     }
     auto fixed=list.size();
-    if(!test)EnumWindows(collect,(LPARAM)&list);
+    if(!test&&!outputs::extra())outputs::scan();
+    outputs::append(list);
     stable_sort(list.begin()+fixed,list.end(),[](const Item& a,const Item& b){
-        return dockOrder(items,a)<dockOrder(items,b);
+        return outputs::rank(items,a)<outputs::rank(items,b);
     });
+    if(!outputs::extra()&&outputs::hasExtras()){
+        outputs::sharedOrder.clear();
+        for(size_t i=fixed;i<list.size();++i)outputs::sharedOrder.push_back(list[i].key);
+    }
     shelfui::divideRunning(list,fixed);
 
-    list.push_back({L"",L"Recycle Bin",nullptr,BIN});return list;
+    if(!outputs::local())list.push_back({L"",L"Recycle Bin",nullptr,BIN});
+    return list;
 }
 struct Sprite:Layer{
     int badge=0,progress=-1,shown=-1,status=0;
@@ -343,6 +357,7 @@ void shelfBackground(Paint& p){
     float scale=dpi*dockFactor();
     p.glass(dxp(1)/scale,dxp(28)/scale,(dxp(shelfWidth)-2*dxp(1))/scale,
             (dxp(78)-dxp(1)-dxp(28))/scale,14,tint());
+    if(items.empty()&&outputs::local())p.text(L"No windows here",10,28,140,49,13,white,true);
 
 
 }
@@ -402,7 +417,9 @@ int transferFor(const Item& it,int* status=nullptr){
     return result;
 }
 void paintAppIcon(Paint& p,const Item& it,int percent){
-    p.monochrome=appearance::mono;icon(p,it.path,2,2,60,it.hwnd);p.monochrome=false;
+    p.monochrome=appearance::mono;
+    if(!outputs::customIcon(p,it.path))icon(p,it.path,2,2,60,it.hwnd);
+    p.monochrome=false;
     if(!appearance::progress)percent=-1;
     if(percent==-2){
         p.box(6,51,52,10,5,0x101318,.92f);
@@ -583,6 +600,7 @@ void rebuild(bool force=false){
     for(auto& item:items)for(auto hwnd:item.windows)known.insert(hwnd);
     bool animate=motion::enabled&&!items.empty()&&!test&&!dockFullscreen;
     hidePreview();active=fg;items=std::move(list);shelfWidth=2*appearance::padding;for(auto& item:items)shelfWidth+=tileSpan(item);
+    if(items.empty()&&outputs::local())shelfWidth=160;
     dockFit=shelfui::fitDock(4.f,shelfWidth,dockSpace(),dpi);
     shelf.visual->RemoveAllVisuals();sprites.clear();sprites.resize(items.size());
     shelf.draw(shelfWidth,78,shelfBackground,dockFactor());
@@ -615,7 +633,7 @@ void rebuild(bool force=false){
         }
         comp->Commit();
     }
-    if(!test)refreshIcons();
+    if(!test&&!outputs::extra())refreshIcons();
 }
 void openWidget(int index);
 void showStart();

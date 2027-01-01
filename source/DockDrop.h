@@ -24,7 +24,7 @@ void completeDockEdit(){
     persist();rebuild(true);dockSides();if(autoDock)reveal();
 }
 bool placeDockPin(const Str& path,int index){
-    if(path.empty())return false;
+    if(path.empty()||outputs::local())return false;
     auto key=pinKey(path);
     int id=0;while(id<int(pins.size())&&pinKey(pins[id])!=key)++id;
     if(id==int(pins.size())){
@@ -35,7 +35,7 @@ bool placeDockPin(const Str& path,int index){
     return true;
 }
 bool dockAdd(const Str& path,int index){
-    if(path.empty())return false;
+    if(path.empty()||outputs::local())return false;
     if(index>=0&&index<int(items.size())){
         const auto& to=items[index];
         if(to.kind==BIN)return false;
@@ -86,6 +86,9 @@ void dockDrag(bool finish,bool cancel){
     if(!dockPress.down)return;
     POINT pt{};GetCursorPos(&pt);
     int src=dockPress.source;
+    if(outputs::local()&&abs(pt.x-dockPress.origin.x)+abs(pt.y-dockPress.origin.y)>dxp(6)){
+        dockPress={};movingDock=false;if(GetCapture()==dock)ReleaseCapture();return;
+    }
     if(!dockPress.moved&&abs(pt.x-dockPress.origin.x)+abs(pt.y-dockPress.origin.y)>dxp(6)){
         dockPress.moved=true;hidePanel();magnify(-1);
         auto& s=sprites[src];
@@ -164,6 +167,7 @@ void dockDrag(bool finish,bool cancel){
             auto running=items[src];
             items.erase(items.begin()+src);
             items.insert(items.begin()+at,std::move(running));
+            outputs::rememberOrder();
         }else{
             changed=placeDockPin(action.app.path,at);
             if(changed)token=shelfOrder.ids[min(at,int(shelfOrder.ids.size())-1)];

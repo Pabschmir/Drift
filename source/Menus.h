@@ -35,6 +35,8 @@ void offerStart(){
         option(35,L"Add Start menu",false,0xE710);
 }
 void dockActions(const Item& item){
+    if(outputs::local())return;
+    if(item.pinned){option(38,L"Choose icon…");if(outputs::overrides().contains(item.path))option(39,L"Restore icon");}
     offerStart();if(pins.size()<shelfui::maxPins)option(37,L"Pin a widget…");
     if(item.pinned||pins.size()<shelfui::maxPins)option(11,item.pinned?L"Unpin from Drift":L"Pin to Drift");
     if(!folders.empty())option(12,L"Add to folder…");
@@ -70,12 +72,12 @@ void appCommands(bool loading,MenuOrigin origin){
         if((!fromBar||!item.path.empty())&&none_of(jumpTasks.begin(),jumpTasks.end(),[](auto& t){return lower(t.title)==L"open new window";}))
             option(23,L"Open new window");
     }
-    if(item.hwnd)option(30,L"Windows Jump List");
+    if(item.hwnd&&!outputs::filtered())option(30,L"Windows Jump List");
     if(!item.path.empty())option(24,L"Show in Explorer");
     separator();
     if(!fromBar)dockActions(item);
     if(item.hwnd){
-        if(!item.key.ends_with(L"\\explorer.exe")&&!item.key.ends_with(L"\\systemsettings.exe")&&
+        if(!outputs::filtered()&&!item.key.ends_with(L"\\explorer.exe")&&!item.key.ends_with(L"\\systemsettings.exe")&&
            !item.key.ends_with(L"\\applicationframehost.exe"))option(29,L"End task…");
         option(22,item.windows.size()>1?L"Close front window":L"Close window");
         if(item.windows.size()>1)option(28,L"Close all windows");
@@ -115,7 +117,8 @@ void menu(int index,int tool,MenuOrigin origin){
         option(13,L"Open "+menuItem.name);option(32,L"Add separator after");separator();option(11,L"Unpin widget");
         finishCommands();showPanel(COMMANDS);return;
     }
-    if(origin==MenuOrigin::Dock&&pins.size()<shelfui::maxPins&&index!=-2&&tool<0)option(37,L"Pin a widget…");
+    if(outputs::local()&&index<0){option(18,L"Dock settings");finishCommands();showPanel(COMMANDS);return;}
+    if(!outputs::local()&&origin==MenuOrigin::Dock&&pins.size()<shelfui::maxPins&&index!=-2&&tool<0)option(37,L"Pin a widget…");
     if(index>=0&&menuItem.path==startTarget){
         option(36,L"Open Start");option(32,L"Add separator after");separator();option(11,L"Unpin Start");
         finishCommands();showPanel(COMMANDS);return;

@@ -167,8 +167,9 @@ void scanAppIcons(bool poll,bool folderOpen){
     for(auto& pin:pins)if(dockKey(pin).ends_with(L".lnk")&&(files||!shortcutKeys.contains(pin)))links.push_back(pin);
     for(auto& item:items)add(item.path,appIconKey(item).second);
     for(auto& group:folders)for(auto& path:group.apps)add(path,nullptr);
+    outputs::collectArt(missing,links,files);
     erase_if(iconCache,[&](const auto& entry){return find(missing.begin(),missing.end(),entry.first)==missing.end();});
-    erase_if(shortcutKeys,[](const auto& entry){return find(pins.begin(),pins.end(),entry.first)==pins.end();});
+    if(!outputs::hasExtras())erase_if(shortcutKeys,[](const auto& entry){return find(pins.begin(),pins.end(),entry.first)==pins.end();});
     erase_if(missing,[&](const IconKey& key){
         auto it=iconCache.find(key);
         return it!=iconCache.end()&&!files&&!(poll&&(key.second||!it->second));
@@ -190,8 +191,8 @@ void scanAppIcons(bool poll,bool folderOpen){
             }
             vector<IconKey> changed;
             for(auto& [key,art]:images)if(updateIconArt(iconCache[key],art))changed.push_back(key);
-            if(regroup)rebuild(false);
-            if(!changed.empty())repaintIcons(changed);
+            if(regroup){rebuild(false);outputs::refreshAll();}
+            if(!changed.empty()){repaintIcons(changed);outputs::redrawArt(changed);}
             // Pick up items added while loading without retrying failures in a loop.
             if(!movingDock)scanAppIcons(false,false);
         });

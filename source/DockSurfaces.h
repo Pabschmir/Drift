@@ -60,6 +60,38 @@ struct Surface {
 };
 map<Str,unique_ptr<Surface>> surfaces;
 bool hasExtras(){return !surfaces.empty();}
+HMONITOR monitor(){return bound?bound->monitor:mainMonitor;}
+void collectArt(vector<IconKey>& missing,vector<Str>& links,bool files){
+    if(bound)return;
+    auto add=[&](const IconKey& key){
+        if(key.first.empty()||key.first.starts_with(L"drift:"))return;
+        if(find(missing.begin(),missing.end(),key)==missing.end())missing.push_back(key);
+    };
+    for(auto& [key,s]:surfaces){
+        for(auto& item:s->entries)if(item.kind==APP)add(appIconKey(item));
+        if(!s->privateLayout)continue;
+        for(auto& group:s->profile->layout.groups)for(auto& path:group.apps)add({path,nullptr});
+        for(auto& pin:s->profile->layout.shortcuts)if(dockKey(pin).ends_with(L".lnk")&&(files||!shortcutKeys.contains(pin)))links.push_back(pin);
+    }
+}
+void redrawArt(const vector<IconKey>& changed){
+    for(auto& [key,s]:surfaces){
+        Scope scope(s.get());
+        if(!dockFullscreen)repaintIcons(changed);
+    }
+}
+bool dirtyLayout=false;
+void changed(){
+    if(!test&&!closing&&hasExtras()&&!dirtyLayout)dirtyLayout=PostMessageW(bar,WM_APP+287,0,0);
+}
+void persistActive(){
+    if(!bound||local())return;
+    Profile* profile=current;
+    bool independent=separate();
+    Scope primary(static_cast<Surface*>(nullptr));
+    if(independent)save(*profile);else saveLayout();
+    changed();
+}
 void bind(Surface* next){
     if(bound==next)return;
     if(bound)bound->exchange();
@@ -100,6 +132,7 @@ void refreshAll(bool force){
         if(!next)rebuild(force);
         if(change)resetEdge();
     }catch(...){shellStage("dock.refresh.failed");}
+    if(hasExtras())refreshIcons();
 }
 void start(bool opening){
     Scope primary(static_cast<Surface*>(nullptr));
@@ -154,5 +187,6 @@ void reconcile(){
             }
         }
     }
+    if(hasExtras())refreshIcons();
 }
 }

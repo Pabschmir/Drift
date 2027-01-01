@@ -45,6 +45,17 @@ void dispatch(int id){
         if(id-500<int(jumpTasks.size()))jumps::invoke(jumpTasks[id-500],item);
         return;
     }
+    if((id==38||id==39)&&item.pinned&&!outputs::local()){
+        if(id==38){
+            auto file=chooseFile(L"Choose a dock icon",L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.ico\0\0");
+            if(file.empty()||PathIsUNCW(file.c_str()))return;
+            auto image=readStartArt(file);
+            if(!image){utility::tell(L"Choose a readable local image.");return;}
+            outputs::art[file]=image;outputs::overrides()[item.path]=file;
+        }else outputs::overrides().erase(item.path);
+        outputs::save(outputs::separate()?*outputs::current:outputs::mainProfile);
+        completeDockEdit();return;
+    }
     if(id==37){
         resetCommands();
         for(int i=0;i<int(size(widgetPins));i++)
@@ -280,6 +291,7 @@ void position(){
         displayUI::changed();
         if(companion::opened)hidePanel();
     }
+    if(!test){outputs::discover();outputs::alignDock=outputs::mainProfile.alignment;}
     screenW=GetSystemMetrics(SM_CXSCREEN);screenH=GetSystemMetrics(SM_CYSCREEN);
     dpi=GetDpiForSystem()/96.f;
 
@@ -334,7 +346,7 @@ void refresh(){
     if(!dockFullscreen){
         if(!tucked&&!IsWindowVisible(dock))ShowWindow(dock,SW_SHOWNOACTIVATE);
         rebuild();
-    }
+    }else if(outputs::hasExtras())outputs::scan();
     outputs::refreshAll();
     if(!full)refreshTitle();
     dockSides();
@@ -367,6 +379,14 @@ void CALLBACK windowEvent(HWINEVENTHOOK,DWORD event,HWND w,LONG object,LONG,DWOR
                 SetTimer(bar,4,150,nullptr);
         }
     }
+    if(event==EVENT_OBJECT_LOCATIONCHANGE){
+        if(!w||object!=OBJID_WINDOW||closing)return;
+        auto i=outputs::locations.find(w);
+        if(i==outputs::locations.end())return;
+        auto screen=MonitorFromWindow(w,MONITOR_DEFAULTTONULL);
+        if(screen!=i->second.output||w==GetForegroundWindow())SetTimer(bar,3,90,nullptr);
+        return;
+    }
     if(w&&event==EVENT_SYSTEM_FOREGROUND)shelfui::remember(recentWindows,w);
     if(event==EVENT_OBJECT_DESTROY&&object==OBJID_WINDOW){
         erase(recentWindows,w);
@@ -376,7 +396,7 @@ void CALLBACK windowEvent(HWINEVENTHOOK,DWORD event,HWND w,LONG object,LONG,DWOR
     if(event==EVENT_OBJECT_NAMECHANGE&&w&&w==spotifyWindow&&object==OBJID_WINDOW){PostMessage(bar,SONG,0,0);return;}
     if(w&&object==OBJID_WINDOW&&(event==EVENT_SYSTEM_FOREGROUND||event==EVENT_OBJECT_SHOW||event==EVENT_OBJECT_HIDE||event==EVENT_OBJECT_DESTROY)){
         if(event!=EVENT_SYSTEM_FOREGROUND&&GetAncestor(w,GA_ROOT)!=w&&event!=EVENT_OBJECT_DESTROY)return;
-        if(event==EVENT_OBJECT_DESTROY&&none_of(items.begin(),items.end(),[&](auto& it){return it.owns(w);}))return;
+        if(event==EVENT_OBJECT_DESTROY&&!outputs::locations.contains(w)&&none_of(items.begin(),items.end(),[&](auto& it){return it.owns(w);}))return;
         PostMessage(bar,REFRESH,0,0);
     }
 }
@@ -911,6 +931,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(panel==PLAYER)drawPanel();
         if(panel==MIX&&drag<0){if(wp==1)scanAudio();else if(!audio.empty())audio[0].read();drawPanel();}
         motion::request(true);return 0;
+    case WM_APP+287:
+        outputs::dirtyLayout=false;
+        if(!closing){rebuild(true);outputs::refreshAll(true);}return 0;
     case REFRESH:SetTimer(bar,3,75,nullptr);return 0;
     case APPBAR:if(wp==ABN_POSCHANGED&&!placing)SetTimer(bar,4,150,nullptr);return 0;
     case WM_DEVICECHANGE:
@@ -1270,6 +1293,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             SetTimer(bar,59,1000,nullptr);SetTimer(bar,57,2000,nullptr);SetTimer(bar,54,5000,nullptr);SetTimer(bar,44,3000,nullptr);SetTimer(bar,45,60000,nullptr);SetTimer(bar,48,1800000,nullptr);
             auto a=SetWinEventHook(EVENT_SYSTEM_FOREGROUND,EVENT_SYSTEM_FOREGROUND,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             auto b=SetWinEventHook(EVENT_OBJECT_DESTROY,EVENT_OBJECT_HIDE,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
+            auto location=SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE,EVENT_OBJECT_LOCATIONCHANGE,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             auto c=SetWinEventHook(EVENT_OBJECT_NAMECHANGE,EVENT_OBJECT_NAMECHANGE,nullptr,windowEvent,0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             refresh();liquid::io(false);
             // A daily build never starts acquisition automatically. Preserve saved quality
@@ -1280,6 +1304,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             while((result=GetMessage(&m,nullptr,0,0))>0){if(utility::padKey(m))continue;TranslateMessage(&m);DispatchMessage(&m);}
             if(result<0){DWORD rc=GetLastError();shellStage("pump.failed",rc);failure=rc?HRESULT_FROM_WIN32(rc):E_FAIL;}
             if(plusui::snapHook)UnhookWinEvent(plusui::snapHook);
+            if(location)UnhookWinEvent(location);
             if(a)UnhookWinEvent(a);if(b)UnhookWinEvent(b);if(c)UnhookWinEvent(c);
         }
     }catch(HRESULT e){failure=e;}catch(const winrt::hresult_error& e){failure=e.code().value;}catch(...){failure=E_FAIL;}

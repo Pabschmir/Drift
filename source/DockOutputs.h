@@ -25,6 +25,7 @@ struct Profile {
     int edge=ABE_BOTTOM,alignment=1,mode=Mirror,running=Everywhere;
     Look look;
     Layout layout;
+    map<Str,Str> icons;
 };
 struct Surface;
 map<Str,Profile> profiles;
@@ -55,6 +56,10 @@ void savePrimary();
 void changed();
 void persistActive();
 void load(const Str&,Profile&);
+HMONITOR monitor();
+map<Str,Str>& overrides(){return separate()?current->icons:mainProfile.icons;}
+void collectArt(vector<pair<Str,HWND>>&,vector<Str>&,bool);
+void redrawArt(const vector<pair<Str,HWND>>&);
 void syncIcons();
 void refreshContent();
 bool hasExtras();
