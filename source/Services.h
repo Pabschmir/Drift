@@ -258,6 +258,8 @@ void paintDockMusic(Paint& p){
     }
 }
 void refreshDockMusic(){
+    outputs::eachVisible(refreshDockMusic);
+    if(dockFullscreen||(!test&&tucked))return;
     for(size_t i=0;i<items.size()&&i<sprites.size();++i)if(shelfui::mediaTile(items[i])){
         sprites[i].draw(144,70,paintDockMusic,dockFactor());check(comp->Commit());
     }
@@ -491,10 +493,11 @@ void paintBadge(Paint& p,float cx,float cy,float d){
 // Only a successful live notification update supplies a previous arrival time.
 // Initial loads, reconnects, reads and dismissals only redraw the badges.
 int syncDockBadges(long long previousArrival=-1){
+    outputs::eachVisible([]{syncDockBadges();});
     int bounced=0;
     bool changed=false;
     bool animate=previousArrival>=0&&plusui::dockAlerts&&motion::enabled&&!plusui::quiet()&&
-                 !fullscreen&&!movingDock&&!noticeOpen&&!closing;
+                 !dockFullscreen&&!movingDock&&!noticeOpen&&!closing;
     for(size_t i=0;i<items.size()&&i<sprites.size();++i){
         auto& it=items[i];if(it.kind!=APP)continue;
         auto& s=sprites[i];
@@ -830,6 +833,9 @@ void refreshBin(){
             binBusy=false;
             if(ok&&full!=binFull){
                 binFull=full;
+                outputs::eachVisible([]{
+                    if(!sprites.empty()&&items.back().kind==BIN){sprites.back().draw(64,64,[](Paint& p){paintItem(p,items.back());},dockFactor());comp->Commit();}
+                });
                 if(!sprites.empty()&&items.back().kind==BIN){sprites.back().draw(64,64,[&](Paint& p){paintItem(p,items.back());},dockFactor());comp->Commit();}
             }
         });

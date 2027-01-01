@@ -88,6 +88,12 @@ void collectArt(vector<IconKey>& missing,vector<Str>& links,bool files){
         for(auto& pin:s->profile->layout.shortcuts)if(dockKey(pin).ends_with(L".lnk")&&(files||!shortcutKeys.contains(pin)))links.push_back(pin);
     }
 }
+void eachVisible(void (*paint)()){
+    if(bound||test||closing)return;
+    for(auto& [key,s]:surfaces)if(!s->hidden&&!s->covered&&IsWindowVisible(s->host)){
+        Scope scope(s.get());paint();
+    }
+}
 void redrawArt(const vector<IconKey>& changed){
     for(auto& [key,s]:surfaces){
         Scope scope(s.get());
@@ -149,15 +155,20 @@ bool covered(const Surface& s){
 }
 void refreshAll(bool force){
     if(test||bound||closing)return;
+    bool changedArt=force;
     for(auto& [key,s]:surfaces)try{
         Scope scope(s.get());
         bool next=covered(*s);
         bool change=next!=dockFullscreen;
         dockFullscreen=next;
-        if(!next)rebuild(force||change);
+        if(!next){
+            auto prior=revision;
+            rebuild(force||change);
+            if(prior!=revision)changedArt=true;
+        }
         if(change){if(next&&previewOwner==dock)hidePreview();resetEdge();}
     }catch(...){shellStage("dock.refresh.failed");}
-    if(hasExtras())refreshIcons();
+    if(changedArt)refreshIcons();
 }
 void start(bool opening){
     Scope primary(static_cast<Surface*>(nullptr));

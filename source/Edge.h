@@ -299,5 +299,5 @@ void resetEdge(){
     tucked=false;dockSlide(0,false);comp->Commit();
     ShowWindow(dock,dockFullscreen?SW_HIDE:SW_SHOWNOACTIVATE);
     shellTrace(dockFullscreen?L"Drift: dock fullscreen hold\n":L"Drift: dock reset visible\n");
-    syncGlass();dockSides();placeEdge();if(autoDock)SetTimer(dock,10,1300,nullptr);
+    syncGlass();dockSides();placeEdge();if(autoDock&&!dockFullscreen)SetTimer(dock,10,1300,nullptr);
 }

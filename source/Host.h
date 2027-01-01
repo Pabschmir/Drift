@@ -1004,7 +1004,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(w==bar&&plusui::conserve()&&panel==NONE&&!preferencesWindow::visible()){
             if(wp==53){KillTimer(bar,53);return 0;}
             if(wp==44||wp==54||wp==57||wp==45||wp==48||wp==105)return 0;
-            if(wp==118){KillTimer(bar,118);return 0;}
+            if(wp==118){KillTimer(dock,118);return 0;}
         }
         if(w==bar&&wp==54&&(opt.visible(ui::Wireless)||floating::devices.win)){
             static POINT lastPoint{};POINT pt{};
@@ -1014,7 +1014,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             }))localData(true);
             lastPoint=pt;
         }
-        if(w==bar&&wp==118){progressFrame();return 0;}
+        if(w==dock&&wp==118){progressFrame();return 0;}
         if(w==bar&&wp==117){studio::finishFocus();return 0;}
         if(w==bar&&wp==104){plusui::alarm();return 0;}
         if(w==bar&&wp==105){bool peek=(GetAsyncKeyState(VK_RMENU)&0x8000)&&!fullscreen;
@@ -1090,7 +1090,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             static bool paused=false;
             if(paused!=plusui::conserve()){
                 paused=plusui::conserve();mini::updateMeter();
-                if(paused){background([]{launcher::expireVolumes(false,30000);});KillTimer(bar,105);KillTimer(bar,118);plusui::peek=false;}
+                if(paused){background([]{launcher::expireVolumes(false,30000);});KillTimer(bar,105);KillTimer(dock,118);plusui::peek=false;}
                 else{SetTimer(bar,105,180,nullptr);refresh();drawBar();updateActivity();}
             }
             mini::scheduleMeter(panel==PLAYER);
@@ -1219,11 +1219,22 @@ int statusLine()try{
 }catch(...){return 1;}
 #ifndef DRIFT_DISTRIBUTION
 #include "Check.h"
+#include "DockReview.h"
 #endif
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     if(!wcsncmp(args,L"--guard ",8)){shellDiagnostics::startup.begin();return guardMain(wcstoul(args+8,nullptr,10));}
     health::safe=!wcscmp(args,L"--safe");
     test=!wcscmp(args,L"--test");
+    int reviewMode=-1;
+    if(!wcsncmp(args,L"--dock-review ",14)){
+#ifdef DRIFT_DISTRIBUTION
+        return ERROR_INVALID_PARAMETER;
+#else
+        reviewMode=_wtoi(args+14);
+        if(reviewMode<0||reviewMode>5)return ERROR_INVALID_PARAMETER;
+        test=true;
+#endif
+    }
     bool fromLogin=!wcscmp(args,L"--startup");
     if(!test&&(!*args||health::safe||fromLogin)){
         shellDiagnostics::startup.begin();shellStage("build.0.11.2",0);
@@ -1295,10 +1306,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         tip=make(false);tooltip.attach(tip);
         if(!test)sticky::load();
         if(!test)taskbarCreated=RegisterWindowMessage(L"TaskbarCreated");
-        powerInfo();bindOutput();position();
+        if(reviewMode<0){powerInfo();bindOutput();position();}
         if(test){
 #ifndef DRIFT_DISTRIBUTION
-            selfCheck();
+            if(reviewMode<0)selfCheck();else dockReview::run(reviewMode);
 #endif
             stop();
         }

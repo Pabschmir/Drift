@@ -1,5 +1,6 @@
 #include <filesystem>
 #include "DockGroups.h"
+extern bool tucked;
 #include "DockUX.h"
 #include "Signature.h"
 vector<HWND> recentWindows;
@@ -544,19 +545,20 @@ void progressFrame(){
         s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it,value);},dockFactor());
     }
     if(dirty)check(comp->Commit());
-    if(!more)KillTimer(bar,118);
+    if(!more)KillTimer(dock,118);
 }
 void updateActivity(){
 
-    plusui::playingGame=(plusui::autoGame||appearance::autoProfile)&&any_of(items.begin(),items.end(),[](auto& it){
+    outputs::eachVisible(updateActivity);
+    if(!outputs::extra())plusui::playingGame=(plusui::autoGame||appearance::autoProfile)&&any_of(items.begin(),items.end(),[](auto& it){
         return it.kind==APP&&!it.windows.empty()&&gameApp(it.path);
     });
 
-    if(dockFullscreen||test||plusui::conserve()||sprites.size()!=items.size())return;
+    if(dockFullscreen||tucked||test||plusui::conserve()||sprites.size()!=items.size())return;
     bool changed=false;
     array<int,2> browsers{};
     for(auto& it:items){int f=downloads::family(it);if(f>=0)browsers[f]++;}
-    if(appearance::progress&&(browsers[0]==1||browsers[1]==1)&&!plusui::conserve())downloads::poll();
+    if(!outputs::extra()&&appearance::progress&&(browsers[0]==1||browsers[1]==1)&&!plusui::conserve())downloads::poll();
     for(size_t i=0;i<items.size();i++){
         auto& s=sprites[i];auto& it=items[i];
         int status=0;
@@ -565,17 +567,17 @@ void updateActivity(){
         if(appearance::progress&&next<0&&f>=0&&browsers[f]==1&&GetTickCount64()<downloads::until[f])next=-2;
         if(!s.visual)continue;
         if(next==s.progress&&status==s.status){
-            if(next==-2&&motion::enabled&&IsWindowVisible(dock))SetTimer(bar,118,200,nullptr);
+            if(next==-2&&motion::enabled&&IsWindowVisible(dock))SetTimer(dock,118,200,nullptr);
             continue;
         }
         s.status=status;
         if(motion::enabled&&next>=0&&s.progress>=0&&next!=s.progress&&IsWindowVisible(dock)){
             s.previous=s.shown>=0?s.shown:s.progress;s.progress=next;s.changedAt=GetTickCount64();
-            SetTimer(bar,118,20,nullptr);continue;
+            SetTimer(dock,118,20,nullptr);continue;
         }
         s.shown=s.progress=next;changed=true;
         s.changedAt=next==-2&&motion::enabled?GetTickCount64():0;
-        if(s.changedAt)SetTimer(bar,118,200,nullptr);
+        if(s.changedAt)SetTimer(dock,118,200,nullptr);
         s.draw(tileWidth(it),70,[&](Paint& p){paintItem(p,it,next);},dockFactor());
     }
     if(changed)check(comp->Commit());
@@ -599,7 +601,8 @@ void rebuild(bool force=false){
     }
     set<HWND> known;
     for(auto& item:items)for(auto hwnd:item.windows)known.insert(hwnd);
-    bool animate=motion::enabled&&!items.empty()&&!test&&!dockFullscreen;
+    bool animate=motion::enabled&&!items.empty()&&!test&&!dockFullscreen&&!tucked;
+    if(outputs::extra())++outputs::revision;
     if(outputs::previewOwner==dock)hidePreview();
     active=fg;items=std::move(list);shelfWidth=2*appearance::padding;for(auto& item:items)shelfWidth+=tileSpan(item);
     if(items.empty()&&outputs::local())shelfWidth=160;

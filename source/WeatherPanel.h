@@ -30,6 +30,8 @@ void paintDockWeather(Paint& p){
     });
 }
 void refreshDockWeather(){
+    outputs::eachVisible(refreshDockWeather);
+    if(dockFullscreen||(!test&&tucked))return;
     for(size_t i=0;i<items.size()&&i<sprites.size();i++)if(shelfui::weatherTile(items[i])){
         sprites[i].draw(96,70,paintDockWeather,dockFactor());check(comp->Commit());
     }

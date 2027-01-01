@@ -40,6 +40,7 @@ bool local(){return current&&current->mode==Local;}
 bool separate(){return current&&current->mode==Independent;}
 void bind(Surface*);
 Surface* owner(HWND);
+unsigned revision=0;
 int leases=0;
 struct Scope {
     Surface* previous=bound;
@@ -64,6 +65,6 @@ map<Str,Str>& overrides(){return separate()?current->icons:mainProfile.icons;}
 void collectArt(vector<pair<Str,HWND>>&,vector<Str>&,bool);
 void redrawArt(const vector<pair<Str,HWND>>&);
 void tintDock(Paint&);
-void refreshContent();
+void eachVisible(void (*paint)());
 bool hasExtras();
 }
