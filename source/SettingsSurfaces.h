@@ -8,7 +8,7 @@ void backing(Paint& p,const Palette& c){
     // One uninterrupted material, including the title and drag region.
     // Only strengthen the underlying tint where transparency can wash out type.
     const float opacity=treatment::alpha(personal::Settings);
-    const float amount=c.hc||treatment::opaqueOnly?1.f:clamp((.72f-opacity)/max(.01f,1.f-opacity),0.f,.72f);
+    const float amount=c.hc||treatment::opaqueOnly?1.f:clamp((.94f-opacity)/max(.01f,1.f-opacity),0.f,.94f);
     if(amount>0)p.box(1,1,prefsWidth()-2,prefsHeight()-2,appearance::curve(20),c.bg,amount);
 }
 void group(Paint& p,const Palette& c,int x,int y,int w,int h){

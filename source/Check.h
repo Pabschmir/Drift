@@ -580,6 +580,21 @@ void checkIconAndSoundPreferences(){
     if(iconManager::approved(file,iconManager::choice))throw E_FAIL;
 }
 void selfCheck(){
+    if(GetEnvironmentVariableW(L"DRIFT_ICON_SCREEN",nullptr,0)){
+        appearanceSection=3;iconManager::expanded=true;
+        iconManager::account=iconAccount::Result::valid;
+        iconManager::status=L"Connected";
+        // Offline UI fixture. Never query the vault, installed inventory or provider.
+        personal::pack=iconManager::choice;iconManager::enabled=true;
+        iconManager::ready=true;iconManager::results=L"6 of 8 matched · 2 unmatched";
+        wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
+        for(auto name:{L"notepad",L"cmd",L"calc",L"control",L"taskmgr",L"mspaint",L"charmap",L"winver"}){
+            Str path=Str(sys)+L"\\"+name+L".exe";
+            iconManager::list.add(name,path);
+            if(iconManager::samples.size()<6)iconManager::samples.push_back({name,fileArt(path)});
+        }
+        contactSheet(false,true,15);return;
+    }
     checkIconAndSoundPreferences();
     if(GetEnvironmentVariableW(L"DRIFT_CHECK_LAUNCH",nullptr,0)){launchReview();return;}
     if(GetEnvironmentVariableW(L"DRIFT_CHECK_ICON_STATE",nullptr,0)){
@@ -619,7 +634,17 @@ void selfCheck(){
         Sleep(1300);appearance::chime(4,true);
         if(appearance::playedTone!=4)throw E_FAIL;
         Sleep(600);
-        recorder::saveFile(L"chimes-check.txt","PASS PlaySoundW accepted Glint via banner, Daybreak via alarm, Refraction via reminder, Stillwater via focus completion, Pendulum and Classic previews at reduced volume. Mute, quiet, fullscreen, gaming and duplicate guards passed.",true);
+        fullscreen=true;plusui::foregroundGame=true;opt.banners=false;
+        captureUI::clipTone=13;
+        opt.quiet=true;captureUI::savedClip(L"quiet.mp4");opt.quiet=false;
+        voices[Apps]=silent;captureUI::savedClip(L"mute.mp4");voices[Apps]=13;
+        captureUI::clipTone=silent;captureUI::savedClip(L"silent.mp4");
+        captureUI::clipTone=13;appearance::alertVolume=0;captureUI::savedClip(L"zero.mp4");
+        if(appearance::playedTone!=4)throw E_FAIL;
+        appearance::alertVolume=6;captureUI::savedClip(L"Replay fixture.mp4");
+        if(appearance::playedTone!=13)throw E_FAIL;
+        Sleep(1200);
+        recorder::saveFile(L"chimes-check.txt","PASS fullscreen clip confirmation with banners disabled and quiet, app, event and volume mute controls. PlaySoundW accepted Glint via banner, Daybreak via alarm, Refraction via reminder, Stillwater via focus completion, Pendulum and Classic previews at reduced volume. Mute, quiet, fullscreen, gaming and duplicate guards passed.",true);
         return;
     }
     agenda::fixtures::verify();
@@ -668,7 +693,7 @@ void selfCheck(){
     }
     {
         namespace h=launcher::hub;
-        for(auto q:{L">workspace",L">workspace save",L">workspace restore",L">widgets",L">widgets library",L">library",L">capture",L">notifications"}){
+        for(auto q:{L">workspace",L">workspace save",L">workspace restore",L">widgets",L">widgets library",L">library",L">capture",L">record",L">record start",L">record stop",L">record toggle",L">recordings",L">saveclip",L">obs",L">notifications"}){
             launcher::query=q;if(!h::route()||h::rows.size()!=1||!h::rows.front().go)throw E_FAIL;
         }
         launcher::query.clear();h::reset();
@@ -1590,6 +1615,13 @@ void selfCheck(){
     for(auto term:{L"matcha",L"fps",L"transparency",L"hotkey",L"background"}){
         prefQuery=term;findSettings();if(matches.empty())throw E_FAIL;
     }
+    for(auto term:{L"reduce motion",L"roll back drift",L"disable widget click-through"}){
+        prefQuery=term;findSettings();if(matches.size()!=1)throw E_FAIL;
+    }
+    for(int target:navOrder){
+        prefQuery=pages[target];findSettings();
+        if(none_of(matches.begin(),matches.end(),[&](auto& m){return m.target==target;}))throw E_FAIL;
+    }
     prefQuery=L"bluetooth";findSettings();
     if(matches.empty()||matches.front().target!=1)throw E_FAIL;
     prefQuery=L"snapping";findSettings();
@@ -1617,9 +1649,15 @@ void selfCheck(){
     auto savedHeight=screenH;
     for(int height:{380,480,570,620,800,1050}){
         screenH=px(height);
-        navScroll=navLimit();if(navTop(pageCount-1)+tabStep()>prefsHeight())throw E_FAIL;
-        navScroll=0;
-        for(int i=0;i<pageCount;i++)if(navAt(navTop(i)+tabStep()/2)!=navOrder[i])throw E_FAIL;
+        int savedPage=page;
+        for(int target:navOrder){
+            page=target;
+            settingsRail::Layout layout(page,prefsHeight());
+            navScroll=9999;revealNav();
+            auto item=layout.items[layout.selected];
+            if(navAt(item.top+item.height/2-navScroll)!=page||navScroll>navLimit())throw E_FAIL;
+        }
+        page=savedPage;navScroll=0;
     }
     screenH=savedHeight;
     {
@@ -1670,5 +1708,5 @@ void selfCheck(){
     PROCESS_MEMORY_COUNTERS_EX mem{sizeof(mem)};
     GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&mem,sizeof(mem));
     zoom=150;auto discovery=sessionResult;sessionResult=S_OK;contactSheet();contactSheet(true);contactSheet(false,true);contactSheet(false,true,15);contactSheet(false,true,2);contactSheet(false,true,16);contactSheet(false,true,17);contactSheet(false,true,18);contactSheet(false,true,19);contactSheet(false,true,20);contactSheet(false,true,21);contactSheet(false,true,22);contactSheet(false,false,23);contactSheet(false,false,24);contactSheet(false,false,25);contactSheet(false,false,26);sessionResult=discovery;editorFixture();stabilityCheck();
-    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Layout backend %s. ",layoutCore::backend);fprintf(f,"Route round trip %s. Health guard passed. ",roundTrip?"passed":GetEnvironmentVariableW(L"DRIFT_CHECK_ROUTE",nullptr,0)?"unverified":"skipped (opt-in)");fprintf(f,"App routing read 0x%08x. Resize, metadata, seek, power placement and SEK passed. ",unsigned(routeResult));fprintf(f,"Zen meters %d, nonzero peak %s. ",zenSessions,zenPeak?"yes":"no");fprintf(f,"Notes, floating widgets, independent pins, converter, commands, color wheel, crosshair raster, Zen ID, launcher positions and weather dock checks passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 0.11.5. Theme and profile round trips, prefix routes, widget sizing, power confirmation targets and launcher commands passed. Double-click actions and shortcuts passed. QR round trip, game detection, title progress, LRC timing, emoji search and new windows passed. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, settings pages, compact navigation, gaming mode toggle, notification-only dock bounce, settings search, bar placement pills and Control Center geometry, folder roundtrip, tray matching, Run folder shortcuts, Settings edit history and wheel deltas, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
+    if(auto f=_wfopen(L"check.txt",L"w")){fprintf(f,"Layout backend %s. ",layoutCore::backend);fprintf(f,"Route round trip %s. Health guard passed. ",roundTrip?"passed":GetEnvironmentVariableW(L"DRIFT_CHECK_ROUTE",nullptr,0)?"unverified":"skipped (opt-in)");fprintf(f,"App routing read 0x%08x. Resize, metadata, seek, power placement and SEK passed. ",unsigned(routeResult));fprintf(f,"Zen meters %d, nonzero peak %s. ",zenSessions,zenPeak?"yes":"no");fprintf(f,"Notes, floating widgets, independent pins, converter, commands, color wheel, crosshair raster, Zen ID, launcher positions and weather dock checks passed. Start apps %d. ",startCount);fprintf(f,"Synthetic OCR %s. Gallery, removal and pinned scrolling passed. ",ocrOK?"passed":"unavailable");fprintf(f,"Control Center drag, saved sizes and order, desktops, recorder, media hiding and power button passed. Paired Bluetooth rows %d, audio %d.\n",pairedCount,btAudio);fprintf(f,"Drift 1.0 Preview. Theme and profile round trips, prefix routes, widget sizing, power confirmation targets and launcher commands passed. Double-click actions and shortcuts passed. QR round trip, game detection, title progress, LRC timing, emoji search and new windows passed. 16 edge combinations, holiday parsing, meter retention, window selection, preview layout, red dot matching, synthetic dismiss all, mixed dock order, active title size and tray filter passed. Outputs %d, inputs %d, meter %s, default policy 0x%08x. Preferences, banner placement, mini player controls, timeline, settings pages, compact navigation, gaming mode toggle, notification-only dock bounce, settings search, bar placement pills and Control Center geometry, folder roundtrip, tray matching, Run folder shortcuts, Settings edit history and wheel deltas, Wi-Fi relayout and dropdown checks passed.\n",outs,ins,meterOk?"OK":"unavailable",(unsigned)policyReady);fprintf(f,"Mode %d, media %d, radios %d, tray %d. OK graphics, dock, calendar, tools, mixer. %d channels including output. Isolated mixer test: %s. Session discovery HRESULT 0x%08x. Working set %.1f MiB, private commit %.1f MiB.\n",powerMode,mediaCount,wifiCount,trayCount,sessions,audioChecked?"PASS":"unverified",(unsigned)sessionResult,mem.WorkingSetSize/1048576.,mem.PrivateUsage/1048576.);fclose(f);}
 }

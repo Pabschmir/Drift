@@ -154,7 +154,7 @@ void sideBar(Paint& p,vector<TrayItem>& pinned,vector<TrayItem>& extra,array<int
         case ui::Badges:
             for(int j=0;j<min(int(badgeApps.size()),h/29);j++){
                 add(Button(int(BADGE0)+j),y+29*j,29);
-                paintLogo(p,badgeApps[j].logo,6,y+29*j+5,18);paintBadge(p,22,y+29*j+6,8);
+                paintLogo(p,packs::lookup(badgeApps[j].source,badgeApps[j].app,badgeApps[j].logo),6,y+29*j+5,18);paintBadge(p,22,y+29*j+6,8);
             }break;
         case ui::Foreground:add(FRONTAPP,y,h,0xE7C4);break;
         case ui::Bell:add(BELL,y,h,switches::state[1]==1?0xE7ED:0xEA8F);if(unread())paintBadge(p,22,y+7,8);break;
@@ -449,7 +449,7 @@ void renderBar(Paint& p,bool second){
             for(int i=0;i<count;i++){
                 auto& a=badgeApps[i];int pos=x+i*29;
                 add(Button(int(BADGE0)+i),pos,min(w,29));
-                if(!paintLogo(p,a.logo,pos+4,6,18))p.glyph(0xEA8F,pos+13,15,14);
+                if(!paintLogo(p,packs::lookup(a.source,a.app,a.logo),pos+4,6,18))p.glyph(0xEA8F,pos+13,15,14);
                 paintBadge(p,pos+21,8,9);
             }
             break;}

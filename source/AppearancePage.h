@@ -468,6 +468,12 @@ void paint(Paint& p,const Colors& c){
             rule(x,y,w);
             bool hot=id&&id!=IslandMode&&!slider&&add(Field,id,i,x+4,y+2,w-8,row-4);
             int label=slider?w-272:id==IslandMode?w-300:w/2;
+            if(id==iconManager::Preview&&iconManager::ready){
+                text(r.title,x+pad,y,label,row,design::type::label,c.ink);
+                iconManager::paintSamples(p,right-259,mid,235);
+                p.glyph(0xE70D,right-7,mid,10,hot?c.ink:c.muted);
+                y+=row;continue;
+            }
             if(id==iconManager::Provider||id==iconManager::Names||id==iconManager::Approve){
                 text(r.title,x+pad,y,label,row/2,design::type::label,c.ink);
                 text(iconManager::detail(id),x+pad,y+row/2,label,row/2,design::type::secondary,c.muted);

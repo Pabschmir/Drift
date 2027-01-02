@@ -193,7 +193,9 @@ void pinMenu(int i){
         }
     }
     int move=int(choices.size());choices.push_back(L"Move to page…");
+    if(!folder)choices.push_back(L"Edit icon…");
     int choice=choose(choices,L"");if(choice<0)return;
+    if(!folder&&choice==move+1){iconManager::edit(pinned[i].target,pinned[i].name);return;}
     if(choice==move){
         int page=choose(categories,categories[category]);if(page<0)return;
         movePage(i,page);savePins();selectPage(page,i);return;

@@ -1,5 +1,5 @@
 #pragma once
-void paintChoices(Paint& p,const vector<Str>& values,const Str& current,bool fileActions,int w,int h,int first,int shown,int hot,bool second){
+void paintChoices(Paint& p,const vector<Str>& values,const Str& current,bool fileActions,int w,int h,int first,int shown,int hot,bool second,const vector<Art>* icons=nullptr){
     int count=int(values.size());
     p.light=plusui::isLight(second);
     p.component=12;p.glass(1,1,w-2,h-2,15,.97f);
@@ -26,13 +26,14 @@ void paintChoices(Paint& p,const vector<Str>& values,const Str& current,bool fil
         if(hot==i)p.box(7,y,w-14,31,9,color,.12f);
         if(mark)p.glyph(mark,25,y+16,14,color);
         int x=mark?44:19;
+        if(icons&&i<int(icons->size())&&paintLogo(p,icons->at(i),13,y+2,28))x=49;
         p.text(compact(s,(w-x-28)/7),x,y,w-x-30,32,13,color);
         if(current==s)p.glyph(0xE73E,w-23,y+16,12);
     }
     if(count>shown)p.box(w-6,8+first*32.f*shown/count,2,32.f*shown*shown/count,1,white,.3f);
 }
 // One transient compositor surface for choices. Keep the parent panel alive.
-int choose(const vector<Str>& options,Str current,bool fileActions=false){
+int choose(const vector<Str>& options,Str current,bool fileActions=false,int preferredWidth=0,const vector<Art>* icons=nullptr){
     if(inMenu||test||options.empty())return -1;
     auto values=options;
     POINT pt{};GetCursorPos(&pt);
@@ -46,7 +47,7 @@ int choose(const vector<Str>& options,Str current,bool fileActions=false){
     auto units=displays::scaleOf(monitor,dpi);
     auto pixels=[&](float n){return int(lround(n*units));};
     int count=int(values.size()),shown=min(count,clamp(int((area.bottom-area.top)/units-42)/32,1,16));
-    int w=count>10?328:252,h=shown*32+16;
+    int w=max(preferredWidth,count>10?328:252),h=shown*32+16;
     units=min({units,(area.right-area.left)/float(w),(area.bottom-area.top)/float(h)});
     if(units<=0)return -1;
     int left=clamp(int(pt.x)-(pt.x>(area.left+area.right)/2?pixels(w):0),int(area.left),int(area.right)-pixels(w));
@@ -63,7 +64,7 @@ int choose(const vector<Str>& options,Str current,bool fileActions=false){
         int hot=fileActions?0:-1;
         auto paint=[&]{
             surface.draw(w,h,[&](Paint& p){
-                paintChoices(p,values,current,fileActions,w,h,first,shown,hot,!(mi.dwFlags&MONITORINFOF_PRIMARY));
+                paintChoices(p,values,current,fileActions,w,h,first,shown,hot,!(mi.dwFlags&MONITORINFOF_PRIMARY),icons);
             },units/dpi);check(comp->Commit());
         };
         paint();ShowWindow(win,SW_SHOWNOACTIVATE);SetCapture(win);

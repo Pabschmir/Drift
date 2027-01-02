@@ -1,12 +1,62 @@
 // Test-only renders and protocol checks. Neither entry point accepts user media.
+#include "CaptureRefinement.h"
 void reviewIntegration(){
     namespace cap=captureUI;
     DOCK_CHECK(test&&settings.empty()&&!cap::active()&&!cap::voice);
-    DOCK_CHECK(bindings::actions.size()==21&&ui::CaptureWidget==38&&ui::Layout{}.zone[ui::CaptureWidget]==0);
+    DOCK_CHECK(bindings::actions.size()==23&&ui::CaptureWidget==38&&ui::Layout{}.zone[ui::CaptureWidget]==0);
     bindings::shortcuts[0].chord=(MOD_CONTROL<<8)|'K';
     DOCK_CHECK(!bindings::assign(16,bindings::shortcuts[0].chord));
     bindings::shortcuts[0]={};
     bindings::shortcuts[16]={((MOD_CONTROL|MOD_ALT)<<8)|VK_F10,true};
+    // Every indexed control must remain reachable through exactly one tab.
+    for(int dest:{0,4,5,11,12}){
+        page=dest;personal::wizard=-1;prefQuery.clear();buildRows(true);
+        vector<int> expected,actual;
+        for(auto& row:rows)expected.push_back(row.id);
+        prefQuery.clear();
+        for(int tab=0;tab<sectionsUI::tabs(dest).count;tab++){
+            sectionsUI::selected[dest]=tab;buildRows();
+            DOCK_CHECK(!rows.empty());
+            for(auto& row:rows){
+                DOCK_CHECK(sectionsUI::index(dest,row.id)==tab);
+                actual.push_back(row.id);
+            }
+            if(dest!=11)renderReview(L"section-"+to_wstring(dest)+L"-"+to_wstring(tab)+L".png",898,762,[&](Paint& p,auto& dc){
+                prefsW=866;prefsH=730;pageScroll=navScroll=0;revealNav();
+                motion::enabled=false;motion::reset();p.light=tab==1;
+                appearance::theme=p.light?appearance::Light:appearance::Dark;
+                p.area=personal::Settings;
+                dc->SetTransform(D2D1::Matrix3x2F::Translation(16,16));settingsUI(p);
+            });
+        }
+        sort(expected.begin(),expected.end());sort(actual.begin(),actual.end());
+        DOCK_CHECK(actual==expected);sectionsUI::selected[dest]=0;
+    }
+    for(auto [dest,id]:{pair{0,7},pair{12,201},pair{5,525},pair{11,searchPrefs::customize},pair{4,int(OnlineLyrics)}}){
+        page=dest;sectionsUI::selected[page]=sectionsUI::index(page,id);
+        buildRows();DOCK_CHECK(any_of(rows.begin(),rows.end(),[&](auto& r){return r.id==id;}));
+        sectionsUI::selected[page]=0;
+    }
+    for(int height:{380,580,730,860}){
+        settingsRail::Layout base(0,height);
+        for(int dest:navOrder){
+            settingsRail::Layout check(dest,height);
+            DOCK_CHECK(base.length==pageCount&&check.length==pageCount);
+            for(int j=0;j<pageCount;j++)DOCK_CHECK(base.items[j].id==check.items[j].id&&base.items[j].top==check.items[j].top);
+        }
+    }
+    for(int tab=0;tab<searchPrefs::ViewCount;tab++){
+        renderReview(L"search-"+to_wstring(tab)+L".png",956,842,[&](Paint& p,auto& dc){
+            page=11;prefsW=924;prefsH=810;pageScroll=navScroll=0;personal::wizard=-1;
+            motion::enabled=false;motion::reset();p.light=tab==1||tab==4;
+            appearance::theme=p.light?appearance::Light:appearance::Dark;
+            sectionsUI::selected[11]=tab;p.area=personal::Settings;
+            dc->SetTransform(D2D1::Matrix3x2F::Translation(16,16));settingsUI(p);
+            DOCK_CHECK(!rows.empty());
+            for(auto& r:rows)DOCK_CHECK(searchPrefs::viewOf(r.id)==tab);
+        });
+    }
+    sectionsUI::selected[11]=0;
     for(int mode=0;mode<21;++mode){
         float factor=mode==9?1.5f:1.f;
         bool pair=(mode>=6&&mode<=8)||mode==10;
@@ -122,9 +172,10 @@ void reviewIntegration(){
             DOCK_CHECK(any_of(rows.begin(),rows.end(),[&](const auto& r){return r.id==expected[mode];}));
         }
     }
+    reviewCaptureGallery();
     cap::voice=false;cap::state={};
     DOCK_CHECK(!cap::active()&&!cap::extra());
-    ofstream("gallery-check.txt")<<"PASS disabled, 6 sections, key conflict, consent, 3 zones and 21 native renders";
+    ofstream("gallery-check.txt")<<"PASS disabled, 6 sections, key conflict, consent, 3 zones and 29 native renders";
 }
 void reviewPipe(){
     namespace cap=captureUI;
@@ -151,11 +202,12 @@ void reviewPipe(){
     cap::voice=false;
     cap::duration=0;cap::seconds=5;cap::disk=0;cap::quota=1;cap::directory.clear();
     cap::profile(file,false);
-    DOCK_CHECK(!cap::voice&&!cap::active()&&cap::depth()==90&&cap::disk&&cap::quota==8&&cap::root()==fs::current_path().wstring());
+    DOCK_CHECK(cap::voice&&!cap::remembered&&!cap::state.consent&&!cap::active()&&cap::depth()==90&&cap::disk&&cap::quota==8&&cap::root()==fs::current_path().wstring());
     cap::state.pending=true;
     DOCK_CHECK(cap::key(VK_DOWN,0)&&cap::keyboardFocus==2);
     DOCK_CHECK(cap::key(VK_RETURN,0)&&!cap::state.pending&&!cap::active());
     audit<<"PASS settings roundtrip without grants, keyboard cancel, no helper"<<endl;
+    reviewCapturePolicy(audit,file);
     bool verified=false;
     {
         capturePipe::Session s;

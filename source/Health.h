@@ -1,4 +1,5 @@
 #pragma once
+#include "ProfileBackup.h"
 // UI thread owns the sample history. Network workers only read the atomic switch.
 namespace health {
 bool safe=false;
@@ -46,11 +47,8 @@ void startup(){
         return;
     }
     blockLookups=GetPrivateProfileIntW(L"Safety",L"BlockLookups",0,settings.c_str())!=0;
-    // Snapshot the last session before startup writes. Keep the previous copy on failure.
-    if(GetFileAttributesW(settings.c_str())==INVALID_FILE_ATTRIBUTES)return;
-    auto temp=settings+L".backup.tmp",backup=settings+L".bak";
-    if(CopyFileW(settings.c_str(),temp.c_str(),TRUE)&&
-       !MoveFileExW(temp.c_str(),backup.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
-        DeleteFileW(temp.c_str());
+    auto result=profileBackup::snapshot(settings);
+    if(result==profileBackup::Result::invalid)shellStage("config.backup.invalid");
+    if(result==profileBackup::Result::failed)shellStage("config.backup.failed");
 }
 }

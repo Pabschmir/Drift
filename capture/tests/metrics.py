@@ -4,7 +4,7 @@ import sys, tempfile, threading, time
 from pathlib import Path
 
 from smoke import exe
-ff, probe = [Path(x).resolve(strict=True) for x in sys.argv[2:4]]
+ff, probe = ([Path(x).resolve(strict=True) for x in sys.argv[2:4]] + [None, None])[:2]
 k, pdh=c.windll.kernel32,c.windll.pdh
 ptr, u32, u64, ref=c.c_void_p,c.c_uint32,c.c_uint64,c.byref
 k.OpenProcess.restype=ptr

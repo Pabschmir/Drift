@@ -27,7 +27,7 @@ int decode(const wchar_t* file,bool audio){
     verify(format->SetGUID(MF_MT_SUBTYPE,audio?MFAudioFormat_PCM:MFVideoFormat_NV12));
     verify(reader->SetCurrentMediaType(stream,nullptr,format.Get()));
     int n=0;
-    LONGLONG last=0,worst=0;
+    LONGLONG last=0,worst=0,first=0,finish=0;
     for(;;){
         ComPtr<IMFSample> sample;
         DWORD flags=0;LONGLONG now=0;
@@ -38,11 +38,15 @@ int decode(const wchar_t* file,bool audio){
             verify(sample->GetTotalLength(&length));
             if(!length||(n&&now<last))throw E_UNEXPECTED;
             if(n&&now-last>worst)worst=now-last;
+            if(!n)first=now;
+            LONGLONG duration=0;verify(sample->GetSampleDuration(&duration));finish=now+duration;
             last=now;++n;
         }
         if(flags&MF_SOURCE_READERF_ENDOFSTREAM)break;
     }
     if(!n)throw E_FAIL;
+    std::cout<<(audio?" audio_ms=":" video_ms=")<<(finish-first)/10000.0
+        <<(audio?" audio_start=":" video_start=")<<first/10000.0<<" ";
     if(!audio)std::cout<<"video_frames="<<n<<" max_interval_ms="<<worst/10000.0;
     else std::cout<<" audio_packets="<<n<<"\n";
     return n;

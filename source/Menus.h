@@ -35,8 +35,9 @@ void offerStart(){
         option(35,L"Add Start menu",false,0xE710);
 }
 void dockActions(const Item& item){
+    if(item.kind==APP&&!item.path.empty()&&!item.path.starts_with(L"drift:"))option(48,L"Edit icon…");
     if(outputs::local())return;
-    if(item.pinned){option(38,L"Choose icon…");if(outputs::overrides().contains(item.path))option(39,L"Restore icon");}
+    if(item.pinned){option(38,L"Choose for this dock…");if(outputs::overrides().contains(item.path))option(39,L"Restore icon");}
     offerStart();if(pins.size()<shelfui::maxPins)option(37,L"Pin a widget…");
     if(item.pinned||pins.size()<shelfui::maxPins)option(11,item.pinned?L"Unpin from Drift":L"Pin to Drift");
     if(!folders.empty())option(12,L"Add to folder…");

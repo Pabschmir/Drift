@@ -99,13 +99,29 @@ pub mod live {
         size: SizeInt32,
         frame: Option<Direct3D11CaptureFrame>,
         closed: Arc<AtomicBool>,
+        owner: u32,
+        window: usize,
+        resized: bool,
     }
     impl Session {
-        pub fn new(d: &ID3D11Device, m: HMONITOR, cursor: bool) -> Result<Self> {
+        pub fn new(d: &ID3D11Device, m: HMONITOR, c: &crate::Config) -> Result<Self> {
             unsafe {
-                let item: GraphicsCaptureItem =
-                    factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?
-                        .CreateForMonitor(m)?;
+                let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+                let item: GraphicsCaptureItem = if c.window == 0 {
+                    interop.CreateForMonitor(m)?
+                } else {
+                    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+                    let win = HWND(c.window as _);
+                    let mut pid = 0;
+                    if GetWindowThreadProcessId(win, Some(&mut pid)) == 0 || pid != c.owner {
+                        return Err(E_ACCESSDENIED.into());
+                    }
+                    let item = interop.CreateForWindow(win)?;
+                    if GetWindowThreadProcessId(win, Some(&mut pid)) == 0 || pid != c.owner {
+                        return Err(E_ACCESSDENIED.into());
+                    }
+                    item
+                };
                 let size = item.Size()?;
                 let closed = Arc::new(AtomicBool::new(false));
                 let flag = closed.clone();
@@ -123,7 +139,15 @@ pub mod live {
                     size,
                 )?;
                 let session = pool.CreateCaptureSession(&item)?;
-                session.SetIsCursorCaptureEnabled(cursor)?;
+                session.SetIsCursorCaptureEnabled(c.mouse)?;
+                // Only the visible host requests access. Check the child identity too.
+                Self::apply_border(&session, c.borderless);
+                if c.fps > 60 {
+                    // Optional on newer Windows versions. Output is measured separately.
+                    let _ = session.SetMinUpdateInterval(windows::Foundation::TimeSpan {
+                        duration: crate::buffer::SECOND / i64::from(c.fps),
+                    });
+                }
                 session.StartCapture()?;
                 Ok(Self {
                     item,
@@ -133,8 +157,39 @@ pub mod live {
                     size,
                     frame: None,
                     closed,
+                    owner: c.owner,
+                    window: c.window,
+                    resized: false,
                 })
             }
+        }
+        fn apply_border(session: &GraphicsCaptureSession, requested: bool) {
+            use windows::Security::Authorization::AppCapabilityAccess::{
+                AppCapability, AppCapabilityAccessStatus,
+            };
+            let access = requested
+                && AppCapability::Create(&windows::core::HSTRING::from(
+                    "graphicsCaptureWithoutBorder",
+                ))
+                .and_then(|cap| cap.CheckAccess())
+                    == Ok(AppCapabilityAccessStatus::Allowed);
+            let accepted = access
+                && session.SetIsBorderRequired(false).is_ok()
+                && session.IsBorderRequired() == Ok(false);
+            if !accepted {
+                let _ = session.SetIsBorderRequired(true);
+            }
+            // Readback only describes this session. A second capturer can require a border.
+            println!(
+                "BORDER {}",
+                crate::border_status(requested, access, accepted)
+            );
+        }
+        pub fn border(&self, requested: bool) {
+            Self::apply_border(&self.session, requested);
+        }
+        pub fn resized(&self) -> bool {
+            self.resized
         }
         pub fn size(&self) -> (u32, u32) {
             (self.size.Width as u32, self.size.Height as u32)
@@ -143,12 +198,23 @@ pub mod live {
             if self.closed.load(Ordering::Acquire) {
                 return Err(E_ABORT.into());
             }
+            if self.window != 0 {
+                use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+                let mut owner = 0;
+                if unsafe { GetWindowThreadProcessId(HWND(self.window as _), Some(&mut owner)) }
+                    == 0
+                    || owner != self.owner
+                {
+                    return Err(E_ABORT.into());
+                }
+            }
             let mut fresh = false;
             for _ in 0..3 {
                 let Ok(f) = self.pool.TryGetNextFrame() else {
                     break;
                 };
                 if f.ContentSize()? != self.size {
+                    self.resized = true;
                     return Err(E_ABORT.into());
                 }
                 let access: IDirect3DDxgiInterfaceAccess = f.Surface()?.cast()?;

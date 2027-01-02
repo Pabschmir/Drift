@@ -128,7 +128,7 @@ void tile(Paint& p,Box b,motion::Value* hoverState=nullptr){
     }
     if(small&&h>=48){
         iy=cy-9;
-        const wchar_t* label=id==Shot?L"Screenshot":id==Reticle?L"Crosshair":id==Notes?L"Notes":id==Picker?L"Color":id==Record?L"OBS":id==Clip?L"Clipboard":id==Eject?L"Eject":id==Topmost?L"Pin":id==Translate?L"Translate":names[id];
+        const wchar_t* label=id==Shot?L"Screenshot":id==Reticle?L"Crosshair":id==Notes?L"Notes":id==Picker?L"Color":id==Record?(captureUI::viaOBS()?L"OBS":L"Record"):id==Clip?L"Clipboard":id==Eject?L"Eject":id==Topmost?L"Pin":id==Translate?L"Translate":names[id];
         p.text(compact(label,11),x+1,cy+9,w-2,16,10,dim,true);
     }
     if(id==Eject){
@@ -183,7 +183,7 @@ void centerClick(int x,int y){
             }
             drawPanel();return;
         case Picker:picker::start();break;
-        case Record:navigatePanel(RECORDING);break;
+        case Record:captureUI::recordRoute();break;
         case Eject:
             if(ejectItem.eject){auto item=ejectItem;hidePanel();activateTray(item);}
             else{controlHint=L"No removable devices found";powerStatus.clear();scanTray();drawPanel();}

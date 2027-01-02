@@ -83,17 +83,52 @@ pub fn accept() -> R<(Config, mpsc::Receiver<String>)> {
         {
             return Err("group".into());
         }
-        if line()? != format!("CONSENT {token} {}", if cfg.mic { "MIC" } else { "NO_MIC" }) {
+        let mut consent = line()?;
+        if let Some(v) = consent.strip_prefix("OPTIONS ") {
+            let mut values = v.split(' ');
+            cfg.window = values.next().ok_or("window")?.parse()?;
+            cfg.owner = values.next().ok_or("owner")?.parse()?;
+            cfg.borderless = match values.next() {
+                Some("0") => false,
+                Some("1") => true,
+                _ => return Err("border".into()),
+            };
+            cfg.gate = values.next().ok_or("gate")?.parse()?;
+            let preview: u32 = values.next().ok_or("audio")?.parse()?;
+            cfg.grace = values.next().ok_or("grace")?.parse()?;
+            if (cfg.listen != 0 && (cfg.window != 0 || cfg.borderless || cfg.record || cfg.disk))
+                || cfg.gate > 60
+                || preview > 2
+                || (cfg.listen == 0) != (preview == 0)
+                || (preview == 2 && (!cfg.mic || cfg.pc_sound))
+                || (cfg.window == 0) != (cfg.owner == 0)
+                || (cfg.window != 0 && cfg.pid != 0 && cfg.pid != cfg.owner)
+                || cfg.grace > 120
+                || (cfg.window == 0 && cfg.grace != 0)
+                || values.next().is_some()
+            {
+                return Err("scope".into());
+            }
+            cfg.listen = preview;
+            consent = line()?;
+        }
+        if consent != format!("CONSENT {token} {}", if cfg.mic { "MIC" } else { "NO_MIC" }) {
             return Err("consent".into());
         }
     }
+    let window_or_fixture = cfg.window != 0 || cfg.synthetic;
+    let video = cfg.listen == 0 && !cfg.synthetic;
     let (tx, rx) = mpsc::sync_channel(8);
     std::thread::spawn(move || {
         while let Ok(s) = line() {
-            if !matches!(
-                s.as_str(),
-                "SAVE" | "RECORD" | "END" | "STOP" | "MUTE" | "UNMUTE" | "REPLAY" | "NO_REPLAY"
-            ) {
+            if !(window_or_fixture && s == "SOURCE_END")
+                && !(video && matches!(s.as_str(), "BORDERLESS 0" | "BORDERLESS 1"))
+                && !crate::sound::control(&s)
+                && !matches!(
+                    s.as_str(),
+                    "SAVE" | "RECORD" | "END" | "STOP" | "MUTE" | "UNMUTE" | "REPLAY" | "NO_REPLAY"
+                )
+            {
                 break;
             }
             if tx.try_send(s).is_err() {
@@ -104,9 +139,12 @@ pub fn accept() -> R<(Config, mpsc::Receiver<String>)> {
     });
     Ok((cfg, rx))
 }
-pub fn mute(s: &str, c: &Config) {
-    if c.mic {
+pub fn mute(s: &str, _c: &Config) {
+    if crate::sound::GRANTED.load(Ordering::Acquire) {
         audio::MUTED.store(s == "MUTE", Ordering::Release);
-        println!("MIC {}", if s == "MUTE" { 0 } else { 1 });
+        if s == "MUTE" {
+            crate::sound::MIC_RESET.fetch_add(1, Ordering::Release);
+            println!("MIC 0");
+        }
     }
 }

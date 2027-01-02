@@ -5,6 +5,7 @@ bool centerChild=false;
 namespace studio {void startFocus(int);}
 namespace floating {void manage();void refreshTheme();void open(PanelType);void updatePlayer();bool hasPlayer();bool visiblePlayer();bool visibleLyrics();}
 int dockWidget=-1;
+namespace captureUI {void action(int);void recordRoute();bool viaOBS();}
 enum Button:int{EMPTY,OPTIONS,PREVIOUS,PLAY,NEXT,QUICK,SOUND,POWER,CLOCK,BELL,ARROW,SONGTEXT,CLIMATE,PCSTATUS,DEVICES,USAGE_BUTTON,ZONES,CAPTUREINFO,FRONTAPP,EJECTDEV,PICKCOLOR,SESSIONMENU,TASKVIEW,STOPRECORD,NETWORKBUTTON,RADIOBUTTON,LYRICBUTTON,SHELFBUTTON,CAPTUREBUTTON,UTILITY0,REGISTRY0=UTILITY0+(tiles::Count-tiles::Cpu),BADGE0=REGISTRY0+int(ui::WidgetCount)-int(ui::NightLight),BADGE1,BADGE2,BADGE3,PIN0,PIN1,PIN2,PIN3,PIN4};
 struct ButtonArea{Button id;float x,w;};
 vector<ButtonArea> buttons;

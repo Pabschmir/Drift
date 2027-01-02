@@ -593,10 +593,10 @@ void paintContent(Paint& p){
                 auto& a=apps[results[app]];art=a.folder?a.image:packs::lookup(a.target,a.name,a.image);name=a.name;detail=a.parent;
                 kind=a.folder?L"Folder":L"App";symbol=a.folder?0xE8B7:0xECAA;
             }else if(k<int(picks.size())){
-                auto& s=suggestions[picks[k]];art=s.image;name=s.name;detail=s.path.substr(0,s.path.find_first_of(L"?#"));
+                auto& s=suggestions[picks[k]];art=packs::recent(s.path,s.name,s.image);name=s.name;detail=s.path.substr(0,s.path.find_first_of(L"?#"));
                 kind=s.kind==5?L"Drift":s.kind==2?L"Recent":s.kind==4?L"Last visited":s.kind?L"Suggested":L"Frequent";symbol=s.kind==5?0xE713:s.kind==2?0xE8A5:0xE774;
             }else{
-                auto& file=files[k-picks.size()];art=file.preview;name=file.name;detail=file.path;
+                auto& file=files[k-picks.size()];art=packs::recent(file.path,file.name,file.preview);name=file.name;detail=file.path;
                 kind=file.folder?L"Folder":L"File";if(file.folder)symbol=0xE8B7;
             }
             if(!paintThumbnail(p,art,43,y+24,app<0?38.f:28.f))p.glyph(symbol,43,y+24,18,dim);
@@ -634,7 +634,7 @@ void paintContent(Paint& p){
         for(int i=0;i<min(homeRows(),int(picks.size()));i++){
             auto& s=suggestions[picks[i]];int y=141+i*31;
             if(over==-2-i)p.box(16,y,w-32,30,8,white,.09f);
-            if(!paintLogo(p,s.image,30,y+6,19)){
+            if(!paintLogo(p,packs::recent(s.path,s.name,s.image),30,y+6,19)){
                 if(s.path.starts_with(L"https://www.youtube.com/")||s.path.starts_with(L"https://youtube.com/")){
                     p.box(29,y+8,21,15,4,0xFF0033);p.glyph(0xE768,40,y+15,9,white);
                 }else p.glyph(s.kind==2?0xE8A5:0xE774,39,y+15,14,dim);

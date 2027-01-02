@@ -66,12 +66,13 @@ impl Converter {
         width: u32,
         height: u32,
         stretch: bool,
+        fps: u32,
     ) -> Result<Self> {
         unsafe {
             let video: ID3D11VideoDevice = device.cast()?;
             let context: ID3D11VideoContext1 = context.cast()?;
             let rate = DXGI_RATIONAL {
-                Numerator: 60,
+                Numerator: fps,
                 Denominator: 1,
             };
             let list =

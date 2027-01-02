@@ -84,11 +84,14 @@ void context(int x,int y){
         if(a.folder){if(choose({L"Open folder"},L"")==0)launch(i);return;}
         auto target=pinTarget(a);
         if(pinExists(target)){
-            if(choose({L"Unpin from "+categories[category]},L"")==0){
+            int pick=choose({L"Unpin from "+categories[category],L"Edit icon…"},L"");
+            if(pick==1){iconManager::edit(target,a.name);return;}
+            if(pick==0){
                 erase_if(pinned,[&](auto& pin){return !pin.folder&&pin.target==target&&(category?pin.parent.starts_with(rootFor(category)):!pin.parent.starts_with(L"@"));});changedPins();
             }
         }else{
-            int choice=choose({L"Pin to "+categories[category],L"Pin to page…"},L"");
+            int choice=choose({L"Pin to "+categories[category],L"Pin to page…",L"Edit icon…"},L"");
+            if(choice==2){iconManager::edit(target,a.name);return;}
             if(choice==0)pinApp(a);
             if(choice==1){int n=choose(categories,L"");if(n>=0){int saved=category;category=n;pinApp(a);category=saved;}}
         }

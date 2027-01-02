@@ -9,6 +9,7 @@ void save(){
     RECT r{};GetWindowRect(window,&r);
     auto put=[](PCWSTR key,int v){WritePrivateProfileStringW(section,key,to_wstring(v).c_str(),settings.c_str());};
     put(L"X",r.left);put(L"Y",r.top);put(L"Width",prefsW);put(L"Height",prefsH);
+    if(sectionsUI::tabs(page).count)put(L"Subpage",sectionsUI::selected[page]);
     put(L"Page",page);put(L"Scroll",appearancePage::active()?0:pageScroll);if(appearancePage::active()){put(L"D2Scroll",pageScroll);put(L"D2Section",appearanceSection);}put(L"Nav",navScroll);put(L"Pinned",pinned);
     WritePrivateProfileStringW(section,L"Search",prefQuery.c_str(),settings.c_str());
 }
@@ -46,6 +47,8 @@ void history(bool redo){
     activeSlider=id;sliderStart=*s.field;*s.field=v;finishPreference();
 }
 void close(){
+    captureUI::stopPreview();
+    if(captureUI::games::expanded)captureUI::games::close();
     settingControl::focus=settingControl::pressed=-1;
     appearancePage::leave();
     if(window){finish();save();personal::wizard=-1;bindings::editing=-1;ShowWindow(window,SW_HIDE);if(!test&&!closing)PostMessageW(bar,REFRESH,0,0);settingsFrost.sync(window,false);if(!test)SetTimer(window,1,12000,nullptr);}
@@ -178,11 +181,13 @@ void open(){
         const DWORD noBorder=0xfffffffe;
         DwmSetWindowAttribute(window,34,&noBorder,sizeof(noBorder));
         surface.attach(window);
-        if(!page){
+        if(!page&&!explicitSettingsDestination){
             page=clamp(read(L"Page",0),0,pageCount-1);
+            if(auto t=sectionsUI::tabs(page);t.count)sectionsUI::selected[page]=clamp(read(L"Subpage",0),0,t.count-1);
             wchar_t q[65]{};if(!test)GetPrivateProfileStringW(section,L"Search",L"",q,65,settings.c_str());
             prefQuery=q;if(!prefQuery.empty()){prefFocus=true;findSettings();}
             pageScroll=max(0,read(L"Scroll",0));if(appearancePage::active()){pageScroll=max(0,read(L"D2Scroll",0));appearanceSection=clamp(read(L"D2Section",0),0,5);}navScroll=max(0,read(L"Nav",0));
+            revealNav();
         }
     }
     KillTimer(window,1);

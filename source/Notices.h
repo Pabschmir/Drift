@@ -77,16 +77,16 @@ void paintBanner(Paint& p,const Alert& a){
     p.component=11;
     p.light=plusui::isLight(false);p.glass(1,1,342,94,18,.93f);
     p.box(15,18,40,40,12,white,.11f);
-    if(!paintLogo(p,a.logo,21,24,28))p.glyph(0xEA8F,35,38,20);
+    if(!paintLogo(p,packs::lookup(a.source,a.app,a.logo),21,24,28))p.glyph(0xEA8F,35,38,20);
     p.text(a.app,67,10,228,22,design::type::secondary,dim);
     p.glyph(0xE711,318,22,11,dim);
     p.text(a.title,67,32,261,24,design::type::label,white,false,true);
     p.text(a.body,67,56,261,24,design::type::description,dim);
 }
-void banner(const Alert& a,bool demo=false){
+void banner(const Alert& a,bool demo=false,bool withChime=true){
     if(((test||!toast)&&!appearance::auditChimes)||(!demo&&(!opt.banners||plusui::quiet()||noticeOpen||fullscreen)))return;
     if(toastMove.captured)return;
-    appearance::chime(a.source==L"drift.demo"?studioPrefs::voices[studioPrefs::Reminder]:studioPrefs::selectSound(a.source));
+    if(withChime)appearance::chime(a.source==L"drift.demo"?studioPrefs::voices[studioPrefs::Reminder]:studioPrefs::selectSound(a.source));
     if(test)return;
     currentToast=a;
     toastSurface.draw(344,96,[&](Paint& p){

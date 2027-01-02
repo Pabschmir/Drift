@@ -43,6 +43,7 @@ IconKey folderIconKey(const Str& path){return {path,nullptr};}
 void repaintIcons(const vector<IconKey>&){}
 void rebuild(bool){}
 void drawPanel(){}
+void drawBar(){}
 void background(function<void()> f){f();}
 void post(HWND,function<void()> f){f();}
 namespace outputs {
@@ -166,6 +167,44 @@ int wmain(int argc,wchar_t** argv){
     Task blocked;blocked.automatic=true;blocked.names={L"Blocked"};blocked.blocked=[](){return true;};
     try{blocked.run(automatic,now);assert(false);}catch(Result r){assert(r==Result::offline);}
     assert(!blocked.searches);
+    auto community=sandbox/L"community";
+    files::create_directories(community);
+    atomicFile(community/L"light.png",raw);atomicFile(community/L"dark.png",alt);
+    atomicFile(community/L"drift-icons.json",R"({"version":1,"name":"Paper","mappings":[
+        {"application":"Google Chrome","icon":"light.png","aliases":["chrome","browser","web"]},
+        {"application":"Chrome.exe","icon":"dark.png","aliases":["web"]},
+        {"application":"escape","icon":"../Alpha.png"}]})");
+    auto local=community.wstring();Str title;
+    auto mapped=packs::scan(local,sandbox,{},true,&title);
+    assert(title==L"Paper");
+    assert(packs::match(mapped,L"chrome.exe",L"Google Chrome")->file.ends_with(L"dark.png"));
+    assert(packs::match(mapped,L"browser.exe",L"")->file.ends_with(L"light.png"));
+    assert(!packs::match(mapped,L"web.exe",L"")&&!packs::match(mapped,L"escape.exe",L""));
+    packs::Preferences originalOnly;originalOnly.overrides[L"chrome.exe"]=packs::original;
+    auto keep=packs::scan(local,sandbox,originalOnly,true);
+    assert(packs::match(keep,L"chrome.exe",L"")->file==packs::original);
+    atomicFile(community/L"drift-icons.json",R"({"version":2,"name":"Unknown","mappings":[]})");
+    assert(packs::scan(local,sandbox,{},true).empty());
+    auto mock=sandbox/L"activation";
+    Task setup;setup.automatic=true;setup.names={L"File Explorer",L"Steam",L"No match"};
+    setup.transport=[&](auto& j,auto& name,auto& url,auto& data){
+        if(name==L"File Explorer")data=R"({"hits":[
+            {"appName":"File Explorer","description":"red bars","lowResPngUrl":"decorated"},
+            {"appName":"File Explorer","lowResPngUrl":"broken"},
+            {"appName":"Windows Explorer","lowResPngUrl":"clean"}]})";
+        else if(name==L"No match")data=R"({"hits":[{"appName":"Nearby","lowResPngUrl":"wrong"}]})";
+        else if(url==L"broken")data="bad";
+        else if(url==L"clean")data=alt;
+        else {assert(url!=L"decorated"&&url!=L"wrong");return provider(j,name,url,data);}
+        return Result::valid;
+    };
+    setup.run(mock,now);
+    assert(setup.matched==2&&setup.missing==1&&setup.downloads==3);
+    assert(load(mock/L"pack.json",now).apps.at(L"file explorer").front().content==iconLibrary::hash(alt));
+    Task resumeOffline;resumeOffline.names=setup.names;resumeOffline.automatic=true;resumeOffline.transport=offline.transport;
+    resumeOffline.run(mock,now+1);
+    assert(resumeOffline.searches==0&&resumeOffline.matched==2&&resumeOffline.missing==1);
+    puts("Pack priority, original override, unsafe asset, ambiguous alias, upgrade and activation checks passed. 2/3 matched, 1 fallback, zero offline searches.");
     // A renewed rolling budget still starts with pins, then resumes the catalog.
     auto rotation=sandbox/L"rotation";
     Task full;full.automatic=true;full.priority=1;full.names={L"Pin"};

@@ -134,11 +134,20 @@ void controls(Str key){
     for(auto& t:tray)if(!t.path.empty()&&!t.unidentified())offer(L"Tray · "+t.name,pinnedTray(t.path)?L"Unpin":L"Pin",[path=t.path]{hidePanel();pinTray(path);drawBar();});
     auto old=std::move(::rows);int saved=page,selection=exchange(widgetLibrary::selected,-1);
     for(int target:navOrder){
-        page=target;buildRows();
+        page=target;buildRows(true);
         for(int i=0;i<int(::rows.size());i++){
             auto r=::rows[i];if(!r.id||!fuzzy(lower(Str(pages[target])+L" "+r.title),key))continue;
             h::add(r.title,Str(pages[target])+L" · "+(r.toggle?(r.on?L"Turn off":L"Turn on"):r.value),[target,i,r]{
                 if(target==19&&widgetLibrary::entry(r.id)){widgets::manage(r.id-widgetLibrary::Browse);return;}
+                if(sectionsUI::tabs(target).count){
+                    if(!r.toggle){launcher::unified::revealSetting(target,r.id);return;}
+                    sectionsUI::selected[target]=sectionsUI::index(target,r.id);
+                    page=target;prefQuery.clear();buildRows();
+                    for(int j=0;j<int(::rows.size());++j)if(::rows[j].id==r.id){
+                        settingsAction(j,0);if(panel==START_APPS)hidePanel();return;
+                    }
+                    return;
+                }
                 if(r.toggle){
                     page=target;buildRows();prefQuery.clear();pageScroll=i;
                     if(i<int(::rows.size())&&::rows[i].id==r.id){

@@ -2,10 +2,14 @@
 #include "Bindings.h"
 #include "IconAccount.h"
 namespace iconManager {
-    enum Control {Provider=4910,Account,Auto,Names,Approve,Refresh,Manual,System,Credits};
-    bool control(int id){return id>=Provider&&id<=Credits;}
+    enum Control {Provider=4910,Account,Auto,Names,Approve,Refresh,Manual,System,Credits,Preview,Apply};
+    bool control(int id){return id>=Provider&&id<=Apply;}
     extern bool expanded,enabled,pendingApproval,scanning;
     extern Str status,results;
+    extern bool preparing,staging,ready,manual;
+    bool remote();
+    Str previewTitle();
+    void paintSamples(Paint&,int,int,int);
     extern shared_ptr<iconLibrary::Task> job;
     extern iconAccount::Result account;
     void action(int id);
@@ -15,8 +19,15 @@ namespace iconManager {
         if(id==Names)return L"Only names, never paths";
         if(id==Approve)return L"45 searches per 30 days · Includes future apps";
         if(health::safe)return L"Unavailable in safe mode";
+        if(!expanded&&!active())return L"macOS Icons and local packs";
+        if(job||scanning||pendingApproval)return status;
+        if(preparing)return L"Preparing preview…";
+        if(!remote())return results.empty()?status:results;
         if(health::blockLookups)return L"Offline · lookups blocked";
-        return !job&&status==L"Connected"&&!results.empty()?results:status;
+        if(account==iconAccount::Result::denied)return L"Invalid key · reconnect";
+        if(status.starts_with(L"Limited")||status.starts_with(L"Partial")||status==L"Provider unavailable"||
+            status.starts_with(L"Offline")||status==L"Download failed"||status.starts_with(L"Check pack"))return status;
+        return results.empty()?status:results;
     }
 }
 #include "DoubleClick.h"
@@ -60,7 +71,7 @@ bool previewAllowed(){return prefQuery.empty()&&(page==15||page==13)&&prefsHeigh
 bool visualPage(){return previewAllowed()&&!hidePreviewCard;}
 namespace displayUI {bool active();int stripH();}
 int contentTop(){return rowTop+(dockUI::active()?dockUI::height():displayUI::active()?displayUI::stripH():visualPage()?83:0);}
-int columns(){return prefsExtra()>=477&&prefQuery.empty()?2:1;}
+int columns(){return prefsExtra()>=477&&prefQuery.empty()&&(page==15||page==19)?2:1;}
 int columnStep(){return (445+prefsExtra())/columns();}
 int columnExtra(){return columnStep()-445;}
 int pageRows(){return columns()*max(1,(prefsHeight()-contentTop()-design::space::pad)/rowPitch);}
@@ -68,12 +79,20 @@ int settingsRowAt(int x,int y){
     return layoutCore::drift_settings_hit(x-201-sideExtra(),y-contentTop(),columnStep(),columns(),rowPitch,rowHeight,pageRows());
 }
 const wchar_t* pages[]={L"General",L"Desktop bar",L"Dock & taskbar",L"Clocks & calendar",L"Media",L"Notifications",L"Weather",L"PC monitor",L"Wireless devices",L"AI usage",L"System tray",L"Start & search",L"Quick tools",L"Layouts & profiles",L"Updates",L"Appearance",L"Keybinds",L"Advanced",L"Capture",L"Widgets"};
-const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Combine iCloud, Google and local .ics events.",L"Choose which apps can appear in the player.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Account limits · Codex or a linked local usage feed.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 0.11.5   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it.",L"Diagnostics, performance and recovery for this PC.",L"Save clips and recordings locally.",L"Widget library · Press Ctrl+F to search by name or action."};
+const wchar_t* captions[]={L"Manage startup, gaming mode and recent changes.",L"Turn on a widget to choose where it appears.",L"Choose when the dock appears and how it behaves.",L"Combine iCloud, Google and local .ics events.",L"Choose which apps can appear in the player.",L"Manage Windows sync, banners and unread indicators.",L"Conditions from Open-Meteo refresh every 30 minutes.",L"Live readings while this page or its widget is open.",L"Battery readings marked Last may be out of date.",L"Account limits · Codex or a linked local usage feed.",L"Choose how the tray opens and how icons respond.",L"Customize the launcher and its search results.",L"Open tools here or type > in Start for more commands.",L"Save layouts and choose window zones for each screen.",L"Drift 1.0 Preview   ·   Release notes, updates and recovery.",L"Preview changes here. Click a slider value to reset it.",L"Click a row, then use Ctrl or Alt + a key. Delete clears it.",L"System diagnostics, layout backups and recovery.",L"Save clips and recordings locally.",L"Widget library · Press Ctrl+F to search by name or action."};
 constexpr wchar_t pageIcon[]={0xE713,0xE737,0xE7F4,0xE787,0xE8D6,0xEA8F,0xE706,0xE9D9,0xE702,0xE756,0xE74A,0xE721,0xE90F,0xE8A9,0xE895,0xE790,0xE765,0xE9F5,0xE714,0xECA5};
 constexpr int navOrder[]={0,5,8,14,17,15,1,2,10,13,11,16,12,18,19,4,3,6,7,9};
-struct NavGroup{int first;const wchar_t* label;};
-constexpr NavGroup groupsNav[]={{0,L"SYSTEM"},{5,L"DESKTOP & STYLE"},
-    {10,L"SEARCH & TOOLS"},{14,L"WIDGETS"}};
+#include "SettingsRail.h"
+static_assert(size(navOrder)==settingsRail::count);
+PCWSTR navLabel(int id){
+    return id==16?L"Shortcuts":id==19?L"Widget library":pages[id];
+}
+Str settingsPath(int id){
+    auto g=settingsRail::groups[settingsRail::owner(id)];
+    Str path=g.title;
+    if(g.count>1)path+=Str(L"  ›  ")+settingsRail::section(id,pages[id]);
+    return path;
+}
 enum PreferenceId {ThemeChoice=85, AccentChoice=204, ResetStyle, DockAlerts, RevealAlerts, RecentChanges, SearchPlacement, CaptureApp, WeatherDock, OpenNotes, OpenConverter, AutoGaming, GameExe, IslandMode, BarLyrics, OnlineLyrics, DoubleAction, DoubleDetail, ScrollVolume, OpenLabels, BrowserMedia=4200, MediaExclusions};
 enum StartPreference {StartKeyboard=4202,StartSpecific};
 bool placeDockPin(const Str&,int);
@@ -124,6 +143,7 @@ int appearanceGroup(int id){
     return 2;
 }
 #include "SearchSettings.h"
+#include "SettingsSections.h"
 namespace widgetLibrary {
 enum Action {Back=7000,Preview,Configure,BarScreen,BarZone,BarOrder,BoardPage,BoardPin,BoardOrder,DockScreen,DockPin,DockOrder,DockOptions,BarOptions,Browse=7100};
 int selected=-1;
@@ -131,7 +151,7 @@ bool entry(int id){return id>=Browse&&id<Browse+widgets::count;}
 void build();
 void edit(int);
 }
-void buildRows(){
+void buildRows(bool allSections=false){
     rows.clear();
     auto row=[](int id,Str k,Str v=L""){rows.push_back({id,k,v});};
     auto toggle=[](int id,Str k,bool flag){rows.push_back({id,k,L"",true,flag});};
@@ -148,9 +168,9 @@ void buildRows(){
     if(page==19)widgetLibrary::build();
     else if(page==18){
         captureUI::settingsRows(row,toggle,!prefQuery.empty());
-        if(captureUI::section==5||!prefQuery.empty())for(int i=16;i<21;++i)row(bindings::first+i,bindings::actions[i],bindings::label(i));
+        if(captureUI::section==5||!prefQuery.empty())for(int i=16;i<int(bindings::actions.size());++i)row(bindings::first+i,bindings::actions[i],bindings::label(i));
     }else if(page==17){
-        row(0,L"Version",L"0.11.5");
+        row(0,L"Version",L"1.0 Preview");
         row(0,L"Displays",to_wstring(GetSystemMetrics(SM_CMONITORS)));
         row(0,L"System scaling",sizeVal(int(lround(dpi*100))));
         row(0,L"Notification sync",notifyEnabled?L"Connected":noticeStatus);
@@ -193,7 +213,7 @@ void buildRows(){
         row(540,L"Interface font",style13::family);
         row(2800,L"Interface symbols",symbolPacks[design::pack]);
         row(2801,L"Type & symbols",advancedType?L"Collapse":L"Customize…");
-        if(advancedType){
+        if(advancedType||!prefQuery.empty()){
             row(2802,L"Heading weight",to_wstring(design::weight));
             row(2803,L"Letter spacing",to_wstring(design::tracking));
             row(2804,L"Line height",sizeVal(design::leading));
@@ -205,19 +225,30 @@ void buildRows(){
         toggle(541,L"Filled settings icons",style13::filled);
         row(ThemeChoice,L"Classic themes",appearance::themes[appearance::theme]);
         row(AccentChoice,L"Accent color",appearance::names[appearance::color]);
-        row(561,L"Icon pack",compact(packs::title(personal::pack),19));
         {
             namespace im=iconManager;
-            row(im::Provider,L"macOSicons",im::job?L"Stop":im::expanded?L"Collapse":im::active()?L"Manage…":L"Select…");
+            row(561,L"Active icon pack",compact(packs::title(personal::pack),22));
+            row(im::Provider,im::staging?L"Preview · "+im::previewTitle():im::active()?L"macOS Icons":L"Icon packs",
+                im::job?L"Stop":im::staging?L"Cancel":im::expanded?L"Close":im::active()?L"Manage…":L"Explore…");
             if(im::expanded){
-                row(im::Account,L"macOSicons account",im::account==iconAccount::Result::valid?L"Connected":im::account==iconAccount::Result::denied?L"Replace key…":L"Connect…");
-                toggle(im::Auto,L"Automatic matching",im::enabled);
-                row(im::Names,L"App names",im::countLabel());
-                if(im::pendingApproval)row(im::Approve,L"Send names to macOSicons",L"Review…");
-                row(im::Refresh,L"Refresh icons",im::job?L"Working…":L"Check matches");
-                row(im::Manual,L"Individual icons",L"Choose app…");
-                row(im::Credits,L"Artwork credits",L"macOSicons.com");
-                row(im::System,L"Use system icons",L"Restore");
+                if(im::pendingApproval){
+                    row(im::Names,L"App names",im::countLabel());
+                    row(im::Approve,L"Share app names only",L"Review & allow…");
+                }else{
+                    if(im::preparing||im::ready)row(im::Preview,L"Your applications",im::preparing?L"Loading…":L"");
+                    if(im::staging&&im::ready&&!im::job)row(im::Apply,L"Apply this pack",L"Apply");
+                    if(!im::staging){
+                        row(im::Manual,L"Manage icons",L"Edit an app…");
+                        if(!personal::pack.empty())row(im::Refresh,L"Refresh icons",im::job?L"Working…":L"Refresh");
+                        if(!personal::pack.empty())row(im::System,L"Restore original icons",L"Use system");
+                    }
+                }
+                if(im::remote()){
+                    if(!im::staging)toggle(im::Auto,L"Automatic matching",im::enabled);
+                    row(im::Account,L"macOSicons connection",im::account==iconAccount::Result::valid?L"Connected":im::account==iconAccount::Result::denied?L"Replace key…":L"Connect…");
+                    if(!im::pendingApproval)row(im::Names,L"App names",im::countLabel());
+                    row(im::Credits,L"Artwork credits",L"macOSicons.com");
+                }
             }
         }
         toggle(562,L"Wallpaper colours",personal::wallpaper);
@@ -232,7 +263,7 @@ void buildRows(){
             row(liquid::first+2,L"Live refraction",liquid::value(2));
             row(liquid::first+3,L"Live thickness",liquid::value(3));
             row(2730,L"Advanced lens controls",liquid::expanded?L"Collapse":L"Customize…");
-            if(liquid::expanded){
+            if(liquid::expanded||!prefQuery.empty()){
                 row(2731,L"Glass tint",L"Choose color…");
                 for(int i=0;i<liquid::count;i++)if(i!=2&&i!=3&&(i!=9||liquid::quality==2))
                     row(liquid::first+i,i==0?L"Lens tint opacity":i==12?L"Live radius limit":liquid::labels[i],liquid::value(i));
@@ -477,7 +508,8 @@ void buildRows(){
         row(0,L"Session",ai::value(0));row(0,L"Week",ai::value(1));
         row(512,L"Open account",studioPrefs::providers[studioPrefs::provider]);
     }
-
+    if(!allSections&&prefQuery.empty()&&sectionsUI::tabs(page).count)
+        erase_if(rows,[](const SettingRow& r){return sectionsUI::index(page,r.id)!=sectionsUI::selected[page];});
 }
 bool prefFocus=false;
 namespace prefEdit {
@@ -502,20 +534,38 @@ void findSettings(){
     int saved=page;auto key=lower(prefQuery);
     for(int id:navOrder){
         page=id;buildRows();
-        bool category=lower(pages[id]).find(key)!=Str::npos;
+        auto group=settingsRail::groups[settingsRail::owner(id)];
+        bool category=lower(pages[id]).find(key)!=Str::npos||
+            lower(settingsRail::section(id,pages[id])).find(key)!=Str::npos||
+            key==lower(group.title)||key==lower(group.compact);
         for(int i=0;i<int(rows.size());i++){
             auto& r=rows[i];
             Str haystack=lower(r.title);
+            auto sections=sectionsUI::tabs(id);
+            if(sections.count)haystack+=L" "+lower(sections.names[sectionsUI::index(id,r.id)]);
+            if(id==11){
+                if(r.id==searchPrefs::customize)haystack+=L" sort priority ranking reorder apps first";
+                if(r.id==searchPrefs::first+1)haystack+=L" apps first";
+            }
             if(id==19)haystack+=L" widgets "+lower(r.value);
             if(r.id==DoubleAction)haystack+=L" double click gesture desktop icons media next previous play pause mute start task manager virtual key press shortcut taskbar alignment auto-hide url win tab";
+            if(id==0&&r.id==7)haystack+=L" startup login sign in launch automatically run on boot";
+            if(id==5&&r.id==appearance::SoundLevel)haystack+=L" alerts sound notification volume";
+            if(id==2&&r.id==appearance::DockDisplay)haystack+=L" second monitor multi dock";
+            if(id==11&&r.id==searchPrefs::first+1+searchPrefs::Items)haystack+=L" hide files documents";
             if(r.id==83)haystack+=L" preview files";
             if(r.id==89)haystack+=L" snapping zones monitors";
             if(r.id==3950)haystack+=L" gallery gradient palette custom colors colours contrast appearance material backgrounds favourite import export "+(themeUI::matches(key)?key:Str{});
+            if(r.id>=2801&&r.id<=2807&&r.id!=2805)haystack+=L" advanced typography type symbols";
+            if(r.id==561)haystack+=L" icon packs app icons macosicons";
             if(r.id==ThemeChoice)haystack+=L" theme light dark adaptive glass appearance";
             if(r.id==liquid::modeId)haystack+=L" live soft crystal liquid glass treatment native capture pink border";
             if(r.id==IslandMode)haystack+=L" pill multi notch island bar style";
             if(r.id>=bindings::first&&r.id<bindings::first+int(bindings::actions.size()))haystack+=L" keyboard shortcut hotkey "+lower(r.value);
             if(r.id==AccentChoice)haystack+=L" colour appearance wheel custom neutral control center";
+            if(r.id==captureUI::Border)haystack+=L" pink outline capture borderless permission";
+            if(r.id==captureUI::ManageGames)haystack+=L" game list added excluded applications detected executable";
+            if(r.id==captureUI::ShowReady)haystack+=L" hide replay ready indicator";
             if(r.id==CaptureApp)haystack+=L" sharex screen capture snip";
             if(r.id==SearchPlacement)haystack+=L" launcher alignment left right top center bottom";
             if(r.id==StartKeyboard||r.id==StartSpecific)haystack+=L" windows key shortcut primary secondary monitor cursor foreground active window display specific start";
@@ -530,7 +580,23 @@ void findSettings(){
             if(id==15&&appearanceGroup(r.id)==5)haystack+=L" dynamic island notch pill";
             if(id==16)haystack+=L" hotkey shortcut";
             if(r.id==3950&&themeUI::active())haystack+=L" "+lower(themeUI::current.name);
-            if(category||haystack.find(key)!=Str::npos)matches.push_back({id,i,r.title,r.id});
+            if(!category&&haystack.find(key)==Str::npos)continue;
+            // Only merge known shared actions. Other IDs can be reused across pages.
+            int home=-1;
+            if(r.id==86)home=15;
+            if(r.id==97)home=14;
+            if(r.id==appearance::RestoreClicks)home=17;
+            if(r.id==12)home=12;
+            if(r.id>=bindings::first&&r.id<bindings::first+int(bindings::actions.size()))home=16;
+            PrefMatch match{id,i,r.title,r.id};
+            if(home>=0){
+                auto prior=find_if(matches.begin(),matches.end(),[&](auto& m){return m.key==r.id;});
+                if(prior!=matches.end()){
+                    if(id==home)*prior=match;
+                    continue;
+                }
+            }
+            matches.push_back(match);
         }
     }
     page=saved;
@@ -539,7 +605,11 @@ void settingsRows(){
     if(prefQuery.empty())buildRows();
     else{
         rows.clear();
-        for(auto& m:matches)rows.push_back({-1,m.title,pages[m.target]});
+        for(auto& m:matches){
+            Str path=navLabel(m.target);
+            if(auto t=sectionsUI::tabs(m.target);t.count)path=Str(pages[m.target])+L"  \u203a  "+t.names[sectionsUI::index(m.target,m.key)];
+            rows.push_back({-1,m.title,path});
+        }
     }
     // A temporary second column can clamp the viewport at the end of a page.
     // Restore its leading row until the user scrolls or changes context.
@@ -554,17 +624,11 @@ void settingsRows(){
     if(!prefQuery.empty()&&!matches.empty())
         prefSelection=clamp(prefSelection,pageScroll,min(int(matches.size()),pageScroll+pageRows())-1);
 }
-int groupSpace(){return design::space::section;}
-int tabStep(){return 36;}
-bool folded[4]{};
 int scrollMemory[pageCount]{};
-int groupAt(int i){int g=0;while(g<3&&groupsNav[g+1].first<=i)g++;return g;}
-int shownBefore(int i){int count=0;for(int j=0;j<i;j++)if(!folded[groupAt(j)])++count;return count;}
-int navLimit(){return max(0,96+shownBefore(pageCount)*tabStep()+int(size(groupsNav))*groupSpace()-prefsHeight());}
-int navTop(int i){
-    int y=80+shownBefore(i)*tabStep()-navScroll;
-    for(auto group:groupsNav)if(group.first<=i)y+=groupSpace();
-    return y;
+int navLimit(){return settingsRail::Layout(page,prefsHeight()).limit(prefsHeight());}
+void revealNav(){
+    int h=prefsHeight();
+    navScroll=settingsRail::Layout(page,h).reveal(navScroll,h);
 }
 constexpr int pillLeft=395,pillStep=58;
 int widgetChoice(int x,int current,int previous){
@@ -588,7 +652,9 @@ wchar_t settingSymbol(int id){
     }
     if(id>=captureUI::Save&&id<captureUI::Limit){
         constexpr wchar_t symbols[]={0xE714,0xE777,0xE7FC,0xE7F4,0xE962,0xE737,0xE9A6,0xE9D9,0xE790,0xE9D9,0xE950,
-            0xE823,0xE916,0xEDA2,0xE767,0xE7F5,0xE720,0xE720,0xE767,0xE720,0xE8D6,0xE8B7,0xEDA2,0xE9D9,0xE8B7,0xE8A9,0xE7C8,0xE823,0xE71A,0xE714};
+            0xE823,0xE916,0xEDA2,0xE767,0xE7F5,0xE720,0xE720,0xE767,0xE720,0xE8D6,0xE8B7,0xEDA2,0xE9D9,0xE8B7,0xE8A9,0xE7C8,0xE823,0xE71A,0xE714,
+            0xE710,0xE711,0xE916,0xE7F4,0xE91B,0xE7F4,0xE777,0xE9D9,0xE8C8,0xE9E9,0xE767,
+            0xE72E,0xE720,0xE720,0xE767,0xE9D9,0xE720,0xE7C8,0xE714,0xE8D6,0xE777,0xE7FC,0xE7F4,0xE72B,0xE72C};
         static_assert(size(symbols)==captureUI::Limit-captureUI::Save);return symbols[id-captureUI::Save];
     }
     if(isBarWidget(id))return widgetSymbols[id-100];
@@ -664,13 +730,11 @@ void widgetControl(Paint& p,int key,int y,int offset,settingControl::State state
         p.text(zoneLabel(i+1),left,y,pillStep,41,12,selected?white:dim,true,selected);
     }
 }
-bool navVisible(int y,int height){return y>=80&&y+height<=prefsHeight()-9;}
-int navAt(int y,bool visibleOnly=false){
-    for(int i=0;i<pageCount;++i)if(!folded[groupAt(i)]){
-        int top=navTop(i),height=tabStep()-2;
-        if(y>=top&&y<top+height&&(!visibleOnly||navVisible(top,height)))return navOrder[i];
-    }
-    return -1;
+int navAt(int y){
+    int h=prefsHeight();
+    settingsRail::Layout layout(page,h);
+    int i=layout.hit(y,navScroll,h);
+    return i<0?-1:layout.items[i].id;
 }
 struct SliderSpec{
     int* field=nullptr;int low=0,high=100;
@@ -679,7 +743,10 @@ struct SliderSpec{
 };
 SliderSpec sliderFor(int id){
     switch(id){
-        case captureUI::Bitrate:return {&captureUI::bitrate,2,80};
+        case captureUI::Bitrate:return {&captureUI::bitrate,2,120};
+        case captureUI::Rate:return {&captureUI::rate,15,120};
+        case captureUI::Delay:return {&captureUI::delay,0,120};
+        case captureUI::Threshold:return {&captureUI::sensitivity,-60,-1};
         case captureUI::Seconds:return {&captureUI::seconds,5,300};
         case captureUI::Gain:return {&captureUI::gain,0,150};
         case captureUI::Level:return {&captureUI::level,0,150};
@@ -733,6 +800,9 @@ SliderSpec sliderFor(int id){
 }
 int activeSlider=0,sliderStart=0;
 int defaultSlider(int id){
+    if(id==captureUI::Rate)return 30;
+    if(id==captureUI::Delay)return 10;
+    if(id==captureUI::Threshold)return -40;
     if(id>=captureUI::Save&&id<captureUI::Limit)return id==captureUI::Bitrate?12:id==captureUI::Seconds?45:id==captureUI::Quota?50:100;
     if(id>=dockUI::Size&&id<dockUI::End)return id==dockUI::Gap?0:id==dockUI::Pad?22:id==dockUI::Mag?150:id==dockUI::Opacity?82:100;
     if(id>=liquid::first&&id<liquid::first+liquid::count)return liquid::initial(id-liquid::first);
@@ -818,7 +888,7 @@ void settingsAction(int index,int x);
 #include "SettingsSurfaces.h"
 void settingsUI(Paint& p){
     if(personal::wizard>=0){personal::welcome(p);return;}
-    settingsRows();int h=prefsHeight(),step=tabStep();
+    settingsRows();int h=prefsHeight();
     const int side=sideExtra();
     const bool themed=themeUI::active();
     auto material=treatment::resolve(personal::Settings,personal::Settings);
@@ -850,23 +920,31 @@ void settingsUI(Paint& p){
     if(prefFocus)p.box(21,77,139+side,1,1,accent,.8f);
     navScroll=clamp(navScroll,0,navLimit());
     p.dc->PushAxisAlignedClip({7,80,float(178+side),float(h-9)},D2D1_ANTIALIAS_MODE_ALIASED);
-    for(auto group:groupsNav){
-        if(!navVisible(navTop(group.first)-groupSpace(),groupSpace()))continue;
-        p.glyph(folded[groupAt(group.first)]?0xE76C:0xE70D,158+side,navTop(group.first)-groupSpace()/2,9,railDim);
-        p.text(group.label,20,navTop(group.first)-groupSpace(),130+side,groupSpace(),design::type::group,railDim,false,true);}
-    int hovered=motion::pointer.x>=10&&motion::pointer.x<171+side?navAt(motion::pointer.y):-1;
-    for(int i=0;i<pageCount;i++){
-        if(folded[groupAt(i)])continue;
-        int id=navOrder[i],y=navTop(i);bool selected=id==page&&!finding;
-        if(!navVisible(y,step-2))continue;
-        float cy=y+(step-2)*.5f;
+    settingsRail::Layout layout(page,h);
+    int hovered=motion::pointer.x>=12&&motion::pointer.x<170+side?
+        layout.hit(motion::pointer.y,navScroll,h):-1;
+    const UINT selectedInk=themed&&!palette.hc?themeUI::literal(themeUI::Selected):palette.mark;
+    const UINT hoverInk=themed&&!palette.hc?themeUI::literal(themeUI::Hover):railInk;
+    for(int i=0;i<layout.length;++i){
+        auto item=layout.items[i];
+
+        int y=item.top-navScroll,height=item.height;
+        if(y+height<=80||y>=h-9)continue;
+        bool selected=i==layout.selected&&!finding;
+
+        float cy=y+height*.5f;
+        int left=12;
+        if(i&&item.top-layout.items[i-1].top-layout.items[i-1].height>5)
+            p.box(22,y-5,139+side,1,0,railInk,.10f);
         static motion::Value selection[pageCount];
-        float amount=selection[id].display(selected?1.f:0.f,false,settingsSurface::selectMs);
-        if(hovered==id&&!selected)p.box(12,y,158+side,step-2,9,white,.075f);
-        if(amount>.001f)p.box(12,y,158+side,step-2,9,accent,.18f*amount);
-        if(selected)p.box(12,y+9,3,16,1.5f,accent);
-        categoryTile(p,id,32,cy,min(24.f,float(step-5)));
-        p.text(pages[id],51,y,116+side,step-2,side?design::type::label:13,railInk,false,selected);
+        auto& glow=selection[item.id];
+        float amount=glow.display(selected?1.f:0.f,false,settingsSurface::selectMs);
+        if(hovered==i&&!selected)p.box(left,y,170+side-left,height,9,hoverInk,.08f);
+        if(amount>.001f)p.box(left,y,170+side-left,height,9,selectedInk,.18f*amount);
+        if(selected)p.box(left,cy-8,3,16,1.5f,readable(palette.mark,rail,3.f));
+        categoryTile(p,item.id,30,cy,20.f);
+        PCWSTR name=navLabel(item.id);
+        p.text(name,47,y,122+side,height,side?design::type::label:13,railInk,false,selected);
     }
     p.dc->PopAxisAlignedClip();
     if(navLimit()){
@@ -876,7 +954,7 @@ void settingsUI(Paint& p){
     if(appearancePage::active()){appearancePage::paint(p,palette);return;}
     SettingsOffset content(p,side);
     UINT heading=readable(palette.ink,palette.bg),description=readable(palette.muted,palette.bg);
-    p.text(finding?L"Search results":pages[page],201,9,270+prefsExtra(),38,design::type::page,heading,false,true);p.glyph(0xE711,prefsWidth()-side-33,28,14,heading);
+    p.text(finding?L"Search results":navLabel(page),201,9,270+prefsExtra(),38,design::type::page,heading,false,true);p.glyph(0xE711,prefsWidth()-side-33,28,14,heading);
     if(!test||GetEnvironmentVariableW(L"DRIFT_STABILITY",nullptr,0)){
         p.glyph(0xE718,prefsWidth()-side-72,28,15,preferencesWindow::pinned?accent:description);
         for(int k=0;k<2;k++){
@@ -893,7 +971,16 @@ void settingsUI(Paint& p){
         }
     }
     if(previewAllowed())p.glyph(hidePreviewCard?0xE70D:0xE70E,prefsWidth()-side-29,65,11,dim);
-    if(page==18&&!finding){
+    if(auto tabs=sectionsUI::tabs(page);tabs.count&&!finding){
+        int width=(435+prefsExtra())/tabs.count;
+        p.box(201,51,width*tabs.count,31,10,palette.card,.98f);
+        for(int j=0;j<tabs.count;++j){
+            bool on=j==sectionsUI::selected[page];
+            int x=201+j*width;
+            if(on)p.box(x+2,53,width-4,27,8,palette.mark,.23f);
+            p.text(tabs.names[j],x,51,width,31,width<100?12:13,on?heading:description,true,on);
+        }
+    }else if(page==18&&!finding){
         int width=(435+prefsExtra())/6;
         for(int j=0;j<6;j++){
             int x=201+width*j;
@@ -933,6 +1020,7 @@ void settingsUI(Paint& p){
         if(state.down)p.box(201,y,435+extra,rowHeight,12,labelInk,.08f);
         if(!finding&&!prefFocus&&settingControl::focus==at)settingControl::ring(p,202,y+1,433+extra,rowHeight-2,palette.mark);
         y+=(rowHeight-41)/2;
+        if(!finding&&page==18&&captureUI::games::paint(p,r.id,y,extra,palette))continue;
         if(marked)p.box(201,y+13,3,15,1.5,accent);
         auto slider=sliderFor(r.id);
         auto rowColor=categoryInk(p.light,finding?matches[at].target:page);
@@ -965,6 +1053,19 @@ void settingsUI(Paint& p){
             p.text(Str(L"Settings  ›  ")+r.value,243,y+21,340+extra,19,design::type::secondary,detailInk);
             p.glyph(0xE76C,615+extra,y+20,11,dim);continue;
         }
+        if(page==11&&r.id>=searchPrefs::slot&&r.id<searchPrefs::slot+searchPrefs::Count){
+            int index=r.id-searchPrefs::slot;
+            p.text(to_wstring(index+1),245,y,28,41,14,detailInk,true,true);
+            p.text(label,282,y,240+extra,41,design::type::label,labelInk);
+            for(int k=0;k<2;k++){
+                int x=541+extra+k*44;
+                bool available=k?index+1<searchPrefs::Count:index>0;
+                if(!available)continue;
+                p.box(x,y+3,39,35,9,palette.control);
+                p.glyph(k?0xE70D:0xE70E,x+19,y+20,12,available?labelInk:detailInk);
+            }
+            continue;
+        }
         if(page==19&&!r.id){
             p.text(label,243,y,180,41,design::type::label,labelInk);
             p.text(r.value,427,y,193+extra,41,design::type::secondary,detailInk,false,false,false,true);
@@ -992,6 +1093,11 @@ void settingsUI(Paint& p){
         }
         const int labelX=page==1&&isBarWidget(r.id)?262:243;
         labelWidth-=labelX-243;
+        if(r.id==iconManager::Preview&&iconManager::ready){
+            p.text(label,243,y,165+extra,41,design::type::label,labelInk);
+            iconManager::paintSamples(p,414+extra,y+20,210);
+            continue;
+        }
         if(r.id==iconManager::Provider||r.id==iconManager::Names||r.id==iconManager::Approve){
             namespace im=iconManager;
             Str detail=im::detail(r.id);
@@ -1027,7 +1133,20 @@ void settingsUI(Paint& p){
         case StartKeyboard:hint=L"Dock buttons use their own display.";break;
         case StartSpecific:hint=L"Uses primary while disconnected.";break;
         }
-        if(hint&&(labelWidth>=186||isBarWidget(r.id)||r.id==94||r.id==201||r.id==301||r.id==302||r.id==MediaExclusions)){
+        if(page==11&&r.id==searchPrefs::first)hint=L"First tab when Start opens";
+        if(page==11&&r.id==searchPrefs::first+1)hint=L"Rank apps above matching files";
+        if(page==0&&r.id==7)hint=L"Open Drift when you sign in to Windows";
+        if(page==5&&r.id==41)hint=L"Show which apps have unread alerts";
+        if(page==18){
+            using namespace captureUI;
+            if(r.id==MicMeter||r.id==PCMeter){
+                p.text(label,labelX,y,labelWidth-20,41,design::type::label,labelInk);
+                SettingsOffset alignControls(p,extra);
+                drawMeter(p,r.id==MicMeter,y,labelInk,detailInk);continue;
+            }
+            hint=captureUI::detail(r.id);
+        }
+        if(hint&&(page==18||labelWidth>=186||isBarWidget(r.id)||r.id==94||r.id==201||r.id==301||r.id==302||r.id==MediaExclusions)){
             p.text(label,labelX,y,labelWidth,23,design::type::label,labelInk,false,marked);
             p.text(hint,labelX,y+22,labelWidth,18,design::type::secondary,detailInk);
         }else p.text(label,labelX,y,labelWidth,41,design::type::label,labelInk,false,marked);
@@ -1079,10 +1198,18 @@ void settingsUI(Paint& p){
                 p.box(628-pill,y+5,pill,31,9,raised?palette.control:white,raised?1.f:.085f);
                 if(state.hot)p.box(628-pill,y+5,pill,31,9,labelInk,.09f);
             }
-            p.text(r.value,429,y,168,41,design::type::value,detailInk,false,false,false,true);
-            if(r.id){
-                bool action=r.value.empty()||r.id==widgetLibrary::Configure||r.id==widgetLibrary::DockOptions||
-                    r.id==widgetLibrary::BarOptions||r.id==captureUI::Save||r.id==captureUI::Show||r.id==captureUI::OpenWidget;
+            bool direct=r.id==searchPrefs::slot+searchPrefs::Count||r.id==appearance::ResetLauncher||
+                (page==5&&(r.id==525||r.id==526||r.id==43||r.id==37))||
+                (page==11&&(r.id==78||r.id==76||r.id==75||r.id==518))||
+                (page==0&&(r.id==13||r.id==92));
+            p.text(r.value,429,y,direct?186:168,41,design::type::value,detailInk,false,false,false,true);
+            if(r.id&&!direct){
+                bool action=r.id==searchPrefs::customize||r.value.empty()||r.id==widgetLibrary::Configure||r.id==widgetLibrary::DockOptions||
+                    r.id==widgetLibrary::BarOptions||r.id==captureUI::Save||r.id==captureUI::Show||r.id==captureUI::OpenWidget||
+                    r.id==captureUI::Listen||r.id==captureUI::MicTest||r.id==captureUI::ResetPos||r.id==captureUI::MicState||
+                    r.id==captureUI::Open||r.id==captureUI::StopAll||r.id==captureUI::Obs||r.id==captureUI::RateNumber||
+                    r.id==captureUI::ManageGames||r.id==captureUI::Include||r.id==captureUI::Exclude||
+                    r.id==captureUI::GameBack||r.id==captureUI::RefreshGames;
                 p.glyph(action?0xE76C:r.id==widgetLibrary::Back?0xE72B:0xE70D,613,y+20,10,detailInk);
             }
         }
@@ -1094,7 +1221,9 @@ void settingsUI(Paint& p){
         p.box(642+prefsExtra(),contentTop()+offset,3,thumb,1.5,heading,.4f);
     }
 }
+bool explicitSettingsDestination=false;
 void navigatePrefs(int target,bool navigate=true){
+    if(captureUI::games::expanded)captureUI::games::close();
     settingControl::focus=settingControl::pressed=-1;
     if(!target&&!navigate&&!test){signIn::inspect();preferencesWindow::open();return;}
     bindings::editing=-1;
@@ -1107,12 +1236,7 @@ void navigatePrefs(int target,bool navigate=true){
     displays::cardFocus=false;
     if(target==19&&navigate){widgetLibrary::selected=-1;scrollMemory[19]=0;}
     page=clamp(target,0,pageCount-1);pageScroll=scrollMemory[page];
-    for(int i=0;i<pageCount;i++)if(navOrder[i]==page){
-        folded[groupAt(i)]=false;
-        navScroll+=min(0,navTop(i)-82);
-        navScroll+=max(0,navTop(i)+tabStep()-prefsHeight()+16);
-        navScroll=clamp(navScroll,0,navLimit());
-    }
+    revealNav();
     settingsHover=-1;
     for(auto& glow:rowGlow)glow={};
     if(appearancePage::fixture)return;
@@ -1122,7 +1246,9 @@ void navigatePrefs(int target,bool navigate=true){
     if(page==4)syncTrack();
     if(page==5)switches::refresh();
     if(page==5&&permission!=NoticeAccess::Pending)connectNotices(false);
+    explicitSettingsDestination=navigate;
     preferencesWindow::open();
+    explicitSettingsDestination=false;
 }
 void openPrefs(int target){navigatePrefs(target,false);}
 void repaintStats(){if((panel==START_APPS&&style13::headerMode==4)||(preferencesWindow::visible()&&page==7)||panel==CENTER)drawPanel();}
@@ -1135,6 +1261,7 @@ void slidePreference(int x){
     auto s=sliderFor(activeSlider);
     if(!s.field||s.at(x)==*s.field)return;
     *s.field=s.at(x);
+    if(activeSlider==captureUI::Bitrate)captureUI::quality=3;
     motion::prefsFramePending=true;
     if(activeSlider>=liquid::first&&activeSlider<liquid::first+liquid::count)liquid::invalidateMaterial();
     motion::request();
@@ -1142,7 +1269,11 @@ void slidePreference(int x){
 void finishPreference(){
     int id=exchange(activeSlider,0);
     if(GetCapture()==preferencesWindow::window)ReleaseCapture();
-    if(id>=captureUI::Save&&id<captureUI::Limit){captureUI::prefs(true);drawPanel();return;}
+    if(id>=captureUI::Save&&id<captureUI::Limit){
+        if(id==captureUI::Bitrate)captureUI::quality=3;
+        if(id==captureUI::Gain||id==captureUI::Level||id==captureUI::Threshold)captureUI::updateMix();
+        captureUI::prefs(true);drawPanel();return;
+    }
     if(id>=dockUI::Size&&id<dockUI::End){dockUI::commit();return;}
     auto slider=sliderFor(id);
     if(slider.field&&*slider.field!=sliderStart)
@@ -1168,18 +1299,26 @@ void finishPreference(){
 #include "SearchDestinations.h"
 void jumpSetting(int n){
     if(n<0||n>=int(matches.size()))return;
-    auto match=matches[n];if(match.target==15)appearanceSection=0;if(match.target==18){
+    auto match=matches[n];
+    if(match.target==15){
+        appearanceSection=0;
+        int id=match.key;
+        if(id>=2802&&id<=2807&&id!=2805)advancedType=true;
+        if(id==2731||(id>=liquid::first&&id<liquid::first+liquid::count&&
+            id!=liquid::first+2&&id!=liquid::first+3))liquid::expanded=true;
+    }
+    if(match.target==18){
         namespace cap=captureUI;
         int key=match.key;
-        captureUI::section=key>=cap::Usage&&key<=cap::Organize?4:key>=cap::Speaker&&key<cap::Folder&&key!=cap::Voice?3:
-            key==cap::Encoder||key==cap::Bitrate||key==cap::Disk||key==cap::Detect||key==cap::Indicator?2:
-            key==cap::Size||key==cap::Rate||key==cap::Cursor?1:key>=bindings::first+16&&key<bindings::first+21?5:0;
+        captureUI::section=cap::tabFor(key);
     }
+    sectionsUI::selected[match.target]=sectionsUI::index(match.target,match.key);
     navigatePrefs(match.target);
     if(match.target==19&&widgetLibrary::entry(match.key)){widgetLibrary::edit(match.key);return;}
-    if(match.target==18){
-        buildRows();match.index=0;
-        for(int i=0;i<int(rows.size());++i)if(rows[i].title==match.title){match.index=i;break;}
+    if(match.target==18||match.target==15||sectionsUI::tabs(match.target).count){
+        // Search includes rows inside disclosures. Resolve again after opening the destination.
+        buildRows();match.index=-1;
+        for(int i=0;i<int(rows.size());++i)if(rows[i].id==match.key&&(match.key||rows[i].title==match.title)){match.index=i;break;}
     }
     if(preferencesWindow::window)SetTimer(preferencesWindow::window,2,1800,nullptr);
     highlightRow=match.index;
@@ -1257,6 +1396,18 @@ bool controlKey(WPARAM key){
     if(prefFocus||at<0||at>=int(rows.size()))return false;
     if(at<pageScroll||at>=pageScroll+pageRows()){at=-1;return false;}
     int id=rows[at].id;
+    if(page==11&&id>=searchPrefs::slot&&id<searchPrefs::slot+searchPrefs::Count&&(key==VK_UP||key==VK_DOWN)){
+        int step=key==VK_UP?-1:1,position=id-searchPrefs::slot;
+        if(position+step>=0&&position+step<searchPrefs::Count){
+            int before=opt.search.order[position];
+            searchPrefs::edit(id,step);
+            if(opt.search.order[position+step]==before){
+                at+=step;pageScroll=clamp(pageScroll,max(0,at-pageRows()+1),at);
+                preferencesWindow::paint();
+            }
+        }
+        return true;
+    }
     if(key==VK_ESCAPE){at=-1;preferencesWindow::paint();return true;}
     if(auto s=sliderFor(id);s.field){
         if(key==VK_HOME||key==VK_END||key==VK_DELETE||(key>=VK_LEFT&&key<=VK_DOWN)){
@@ -1275,12 +1426,23 @@ bool controlKey(WPARAM key){
     }
     return false;
 }
+void selectSettingsTab(int next){
+    sectionsUI::selected[page]=next;pageScroll=0;prefFocus=false;
+    settingsHover=highlightRow=settingControl::focus=settingControl::pressed=-1;
+    drawPanel();
+}
 bool prefKey(WPARAM key){
     if(personal::wizard>=0){personal::key(key);return true;}
     bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
+    if(auto tabs=sectionsUI::tabs(page);tabs.count&&ctrl&&!activeSlider&&prefQuery.empty()&&(key==VK_PRIOR||key==VK_NEXT)){
+        selectSettingsTab((sectionsUI::selected[page]+(key==VK_NEXT?1:tabs.count-1))%tabs.count);
+        return true;
+    }
     if(page==18&&ctrl&&!activeSlider&&prefQuery.empty()&&(key==VK_PRIOR||key==VK_NEXT)){
+        captureUI::games::close();
         captureUI::section=(captureUI::section+(key==VK_NEXT?1:5))%6;
         pageScroll=0;highlightRow=settingsHover=settingControl::focus=-1;
+        if(captureUI::section!=3)captureUI::stopPreview();
         if(captureUI::section==4)captureUI::scan();
         drawPanel();return true;
     }
@@ -1330,19 +1492,21 @@ void settingsClick(int x,int y){
     }
     if(!appearancePage::active()&&x>=prefsWidth()-50&&y<54){preferencesWindow::close();return;}
     if(x>=10&&x<171+sideExtra()&&y>=80&&y<prefsHeight()-9){
-        for(auto group:groupsNav)if(navVisible(navTop(group.first)-groupSpace(),groupSpace())&&y>=navTop(group.first)-groupSpace()&&y<navTop(group.first)){
-            auto& hide=folded[groupAt(group.first)];hide=!hide;drawPanel();return;
-        }
-        if(int id=navAt(y,true);id>=0)navigatePrefs(id);
+        if(int id=navAt(y);id>=0)navigatePrefs(id);
         return;
     }
     if(appearancePage::active()){appearancePage::click(x,y);return;}
     if(previewAllowed()&&x>=prefsWidth()-50&&y>=54&&y<80){
         hidePreviewCard=!hidePreviewCard;drawPanel();return;
     }
+    if(auto tabs=sectionsUI::tabs(page);tabs.count&&prefQuery.empty()&&y>=51&&y<82&&x>=201+sideExtra()){
+        int n=(x-201-sideExtra())/((435+prefsExtra())/tabs.count);
+        if(n<tabs.count)selectSettingsTab(n);
+        return;
+    }
     if(page==18&&prefQuery.empty()&&y>=52&&y<79&&x>=201+sideExtra()){
         int n=(x-201-sideExtra())/((435+prefsExtra())/6);
-        if(n<6){captureUI::section=n;pageScroll=0;highlightRow=settingsHover=settingControl::focus=-1;
+        if(n<6){captureUI::games::close();if(n!=3)captureUI::stopPreview();captureUI::section=n;pageScroll=0;highlightRow=settingsHover=settingControl::focus=-1;
             if(n==4)captureUI::scan();drawPanel();}
         return;
     }
@@ -1371,9 +1535,15 @@ void settingsClick(int x,int y){
 }
 void settingsAction(int index,int x){
     int id=rows.at(index).id;if(!id)return;
+    if(page==18&&captureUI::games::entry(id)){captureUI::games::edit(id);return;}
     if(page==19){widgetLibrary::edit(id);return;}
     if(page==1&&editingSecond&&displays::follows()&&(isBarWidget(id)||id==65||id==67||id==61||id==15))return;
     if(id>=dockUI::Display&&id<dockUI::Size){dockUI::apply(id);return;}
+    if(page==11&&id==searchPrefs::customize){selectSettingsTab(searchPrefs::Order);return;}
+    if(page==11&&id>=searchPrefs::slot&&id<searchPrefs::slot+searchPrefs::Count&&x>=541){
+        if(x<624)searchPrefs::edit(id,x<583?-1:1);
+        return;
+    }
     if(searchPrefs::edit(id))return;
     if(id==signature::action){
         if(test||health::safe||themeUI::preview){if(!test)utility::tell(L"Close previews and open Drift normally to restore defaults.");return;}
@@ -1653,6 +1823,7 @@ void settingsAction(int index,int x){
         if(pick<0||pick>=int(changes.size()))return;
         auto c=changes[pick];
         if(c.target==1)editingSecond=c.second&&displayUI::dual();
+        sectionsUI::selected[c.target]=sectionsUI::index(c.target,c.id);
         openPrefs(c.target);
         for(int i=0;i<int(rows.size());++i)if(rows[i].id==c.id){
             highlightRow=i;if(appearancePage::active())appearancePage::reveal=i;else pageScroll=max(0,i-pageRows()/2);drawPanel();break;

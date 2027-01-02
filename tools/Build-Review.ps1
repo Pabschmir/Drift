@@ -1,5 +1,5 @@
 # Build an isolated test host. Never replace a launcher or a package in the checkout.
-param([string]$Toolchain,[ValidateSet('baseline','candidate','arm64')][string]$Mode='candidate',
+param([string]$Toolchain,[ValidateSet('baseline','candidate','arm64','distribution')][string]$Mode='candidate',
       [string]$Work='build/review-0115')
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
@@ -8,18 +8,19 @@ try {
  if(!$Toolchain){$Toolchain=(Resolve-Path Drift-build).Path}
  $bin=(Get-Item "$Toolchain/llvm-mingw-*/bin" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
  $src='source'
- $Toolchain=Resolve-Path -Relative $Toolchain
+ $Toolchain=(Resolve-Path -LiteralPath $Toolchain).Path
  $o=(New-Item -ItemType Directory -Force "$Work/$Mode").FullName
  $arch=if($Mode -eq 'arm64'){'aarch64'}else{'x86_64'}
  $cc="$bin/$arch-w64-mingw32-clang++.exe"
- $flags=@("-ffile-prefix-map=$env:USERPROFILE=build")
- if($Mode -eq 'arm64'){$flags+='-DDRIFT_DISTRIBUTION'}
- elseif(!(Test-Path "$o/WebView2Loader.dll") -or (Get-FileHash "$o/WebView2Loader.dll").Hash -ne (Get-FileHash WebView2Loader.dll).Hash){
+ # Map complete roots before user-specific directories can enter WinRT source locations.
+ $flags=@("-ffile-prefix-map=$Toolchain=toolchain","-ffile-prefix-map=$PWD=source-root")
+ if($Mode -in 'arm64','distribution'){$flags+='-DDRIFT_DISTRIBUTION'}
+ if($Mode -ne 'arm64' -and (!(Test-Path "$o/WebView2Loader.dll") -or (Get-FileHash "$o/WebView2Loader.dll").Hash -ne (Get-FileHash WebView2Loader.dll).Hash)){
   Copy-Item WebView2Loader.dll $o -Force
  }
  $unit="$src/Drift.cpp"
  if($Mode -ne 'baseline'){
-  $cpu=if($Mode -eq 'candidate'){'x64'}else{'arm64'}
+  $cpu=if($Mode -eq 'arm64'){'arm64'}else{'x64'}
   foreach($name in 'DriftCapture.exe','Capture-notices.zip'){
    if(!(Test-Path "build/capture/$cpu/$name")){throw "Run capture/Build.ps1 for $cpu first"}
    Copy-Item "build/capture/$cpu/$name" $o -Force

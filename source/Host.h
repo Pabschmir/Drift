@@ -49,6 +49,7 @@ void dispatch(int id){
         if(id-500<int(jumpTasks.size()))jumps::invoke(jumpTasks[id-500],item);
         return;
     }
+    if(id==48){iconManager::edit(item.path,item.name);return;}
     if((id==38||id==39)&&item.pinned&&!outputs::local()){
         if(id==38){
             auto file=chooseFile(L"Choose a dock icon",L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.ico\0\0");
@@ -546,6 +547,7 @@ void syncGlass(){
     settingsFrost.sync(preferencesWindow::window,false);dockFrost.sync(dock,true);barFrost.sync(bar,false);if(pop)popupFrost.sync(pop,false);
 }
 #include "materials/Desktop.h"
+#include "CaptureIndicator.h"
 #include "DockSurfaces.h"
 #include "WidgetActions.h"
 #include "PreferencesWindow.h"
@@ -608,7 +610,7 @@ void stop(){
     studioPrefs::altTab=0;bindStartKey(false);launcher::resultsView::shutdown();
     outputs::closeAll();
     settingsFrost.destroy();settingsClip.reset();barClip.reset();popupClip.reset();popupFrost.destroy();glass::rounded.reset();dockFrost.destroy();barFrost.destroy();
-    if(closing)return;closing=true;captureUI::stop();++agenda::epoch;
+    if(closing)return;closing=true;captureUI::stop();captureUI::syncBadge();++agenda::epoch;
     iconManager::shutdown();
     cancelTrayWork();unhookDrops();hidePreview();closeToast();if(preview)DestroyWindow(preview);if(toast)DestroyWindow(toast);
     if(!test){utility::pad::save();sticky::shutdown();}
@@ -819,7 +821,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(wp==1)stop();else bindings::runAction(int(wp)-bindings::first);return 0;
     case WM_CLOSE:
         if(w!=bar){PostMessage(bar,WM_CLOSE,0,0);return 0;}
-        if(outputs::leases){SetTimer(bar,288,100,nullptr);return 0;}
+        if(outputs::leases||captureUI::finishBeforeExit()){SetTimer(bar,288,100,nullptr);return 0;}
         stop();return 0;
     case WM_ENDSESSION:if(wp)stop();return 0;
     case WM_ERASEBKGND:return 1;
@@ -1065,7 +1067,8 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(w==bar&&plusui::conserve()&&panel==NONE&&!preferencesWindow::visible()){
             if(wp==53){KillTimer(bar,53);return 0;}
-            if(wp==44||wp==54||wp==57||wp==45||wp==48||wp==105)return 0;
+            if(wp==44){suspendPC();return 0;}
+            if(wp==54||wp==57||wp==45||wp==48||wp==105)return 0;
             if(wp==118){KillTimer(dock,118);return 0;}
         }
         if(w==bar&&wp==54&&(opt.visible(ui::Wireless)||floating::devices.win)){
@@ -1121,11 +1124,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         }
         if(wp==58&&w==pop){KillTimer(pop,58);folderHint();}
         if(wp==64&&w==bar){
-            if(plusui::conserve()&&!recorder::active&&panel!=RECORDING)return 0;
-            recorder::refresh();
-            static bool fast=true;
-            bool needed=recorder::active||panel==RECORDING;
-            if(needed!=fast){fast=needed;SetTimer(bar,64,fast?350:2000,nullptr);}
+            static unsigned period=350;
+            auto next=runtimePolicy::recorderPeriod(plusui::conserve(),recorder::active,panel==RECORDING,recorder::refresh);
+            if(next!=period&&SetTimer(bar,64,next,nullptr))period=next;
             return 0;
         }
 
@@ -1148,7 +1149,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
             islandEvents::tick();inbox::tick();
             if(panel==START_APPS)launcher::hub::transfers::tick();
             plusui::reticlePriority=crosshair::foregroundGame();updateEfficiency();
-            updateActivity();appearance::watchGames();utility::pulse();
+            updateActivity();appearance::watchGames();utility::pulse();captureUI::autoTick();
             static bool paused=false;
             if(paused!=plusui::conserve()){
                 paused=plusui::conserve();mini::updateMeter();
@@ -1172,7 +1173,13 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)try{
         if(wp==49)checkPreviewLeave();
         if(wp==51)hoverRaise();
         if(wp==52){KillTimer(bar,52);if(!fullscreen)refreshTitle();}
-        if(wp==44&&(!fullscreen||preferencesWindow::visible()))samplePC((panel==START_APPS&&style13::headerMode==4)||panel==CENTER||(preferencesWindow::visible()&&page==7));
+        if(wp==44){
+            auto& games=floating::games;
+            bool dashboard=games.win&&!games.collapsed&&!IsIconic(games.win)&&IsWindowVisible(games.win)&&!plusui::conserve();
+            if(fullscreen&&!preferencesWindow::visible()&&!dashboard)suspendPC();
+            else samplePC(dashboard||panel==CENTER||(preferencesWindow::visible()&&page==7),
+                          panel==START_APPS&&style13::headerMode==4);
+        }
         if(w==bar&&wp==54&&replaceBar&&!trayUpdates::receiver&&trayUpdates::receiverAttempts<4)
             trayUpdates::start();
         if(wp==53){KillTimer(bar,53);scanTray(true);}
@@ -1299,7 +1306,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     }
     bool fromLogin=!wcscmp(args,L"--startup");
     if(!test&&(!*args||health::safe||fromLogin)){
-        shellDiagnostics::startup.begin();shellStage("build.0.11.5",0);
+        shellDiagnostics::startup.begin();shellStage("build.1.0-preview",0);
         shellStage(fromLogin?"entry.startup":health::safe?"entry.safe":"entry.ordinary");
         shellStage(hasIdentity()?"ui.registered":"ui.loose");
     }
@@ -1405,8 +1412,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             // A daily build never starts acquisition automatically. Preserve saved quality
             // and the OS capability. Only a session-local Settings action can opt in.
             liquid::quality=0;liquid::schedule();if(personal::fresh)SetTimer(bar,125,1200,nullptr);MSG m;
-            if(fromLogin&&!health::safe&&captureUI::atLogin)
-                post(bar,[]{if(!closing&&!captureUI::active()&&!captureUI::state.pending)captureUI::propose(false);});
+            if(fromLogin&&!health::safe)post(bar,[]{captureUI::atSignIn();});
             shellStage("entry.pump");
             int result;
             while((result=GetMessage(&m,nullptr,0,0))>0){if(utility::padKey(m))continue;TranslateMessage(&m);DispatchMessage(&m);}

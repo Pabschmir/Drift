@@ -75,7 +75,7 @@ void drawTile(Paint& p,const Entry& a,float cx,float y){
     int n=0;
     for(auto& child:listing())if(child.parent==a.parent+a.name+L"/"){
         float u=cx-17+n%2*18,v=y+10+n/2*18;
-        if(!paintLogo(p,child.image,u,v,16))p.glyph(child.folder?0xE8B7:0xECAA,u+8,v+8,12,dim);
+        if(!paintLogo(p,child.folder?child.image:packs::lookup(child.target,child.name,child.image),u,v,16))p.glyph(child.folder?0xE8B7:0xECAA,u+8,v+8,12,dim);
         if(++n==4)break;
     }
 }

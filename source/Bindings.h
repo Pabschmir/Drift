@@ -1,7 +1,7 @@
 #pragma once
 namespace bindings {
 constexpr int first=600;
-const vector<Str> actions={L"Open Start",L"Control Center",L"Quick notes",L"Converter",L"Clipboard history",L"Media player",L"Lyrics",L"Toggle crosshair",L"Screenshot",L"Emoji picker",L"Search local drives",L"Scan QR code",L"Volume mixer",L"Toggle gaming mode",L"Power menu",L"Settings",L"Save instant replay",L"Start or stop recording",L"Toggle instant replay",L"Toggle capture microphone",L"Open recordings"};
+const vector<Str> actions={L"Open Start",L"Control Center",L"Quick notes",L"Converter",L"Clipboard history",L"Media player",L"Lyrics",L"Toggle crosshair",L"Screenshot",L"Emoji picker",L"Search local drives",L"Scan QR code",L"Volume mixer",L"Toggle gaming mode",L"Power menu",L"Settings",L"Save instant replay",L"Start or stop recording",L"Toggle instant replay",L"Toggle capture microphone",L"Open recordings",L"Start recording",L"Stop recording"};
 struct Binding{UINT chord=0;bool registered=false;};
 vector<Binding> shortcuts(actions.size());
 int editing=-1;
@@ -74,7 +74,7 @@ void runAction(int i){
         case 13:plusui::toggleGame();break;
         case 14:showPanel(POWER_LIST);break;
         case 15:openPrefs();break;
-        case 16:case 17:case 18:case 19:case 20:captureUI::action(i-16);break;
+        case 16:case 17:case 18:case 19:case 20:case 21:case 22:captureUI::action(i-16);break;
     }
 }
 }

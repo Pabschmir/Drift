@@ -37,12 +37,12 @@ void paint(Paint& p){
     if(state.pending){
         p.box(14,55,316,182,14,c.card);
         p.text(proposal.record?L"Start recording?":L"Start Instant Replay?",29,63,289,35,design::type::section,text,false,true);
-        p.text(L"Entire display · "+proposal.display.name,29,99,285,25,design::type::label,text);
+        p.text(proposal.window?L"Game window · "+proposal.app:L"Entire display · "+proposal.display.name,29,99,285,25,design::type::label,text);
         p.text(mode==2?L"Audio · "+proposal.app:L"Audio · "+modes[mode],29,126,285,24,13,sub);
-        p.text(cursor?L"Cursor included":L"Cursor hidden",29,150,285,24,13,sub);
-        p.text(L"Everything visible on this display may appear in your clips, including notifications.",29,174,281,55,13,sub,false,false,false,false,true);
-        button(0,14,248,316,42,0xE714,L"Start without microphone",true);
-        if(voice)button(1,14,298,316,42,0xE720,L"Allow microphone and start");
+        p.text(voice?(remembered?L"Microphone · Remembered":L"Microphone · Allow once"):L"Microphone · Off",29,150,285,24,13,sub);
+        p.text(proposal.window?L"Only this game window is captured. Switching apps never switches the video source.":L"Everything visible on this display may appear in your clips, including notifications.",29,174,281,55,13,sub,false,false,false,false,true);
+        button(0,14,248,316,42,voice?0xE720:0xE714,voice?L"Start with microphone":L"Start without microphone",true);
+        if(voice)button(1,14,298,316,42,0xE74F,L"Start without microphone");
         button(2,14,351,316,40,0xE711,L"Cancel");
         return;
     }
@@ -53,14 +53,14 @@ void paint(Paint& p){
     p.text(hint(),27,87,292,34,design::type::secondary,sub,false,false,false,false,true);
     bool enabled=!stopping()&&!state.ringPending&&!state.recordPending;
     bool recording=state.record||(active()&&!state.ready&&!state.ring);
-    button(2,14,134,316,40,0xE777,state.ring?L"Turn off Instant Replay":L"Turn on Instant Replay",
-        !state.ring&&!active(),enabled&&(!active()||state.ready||state.ring));
+    button(2,14,134,316,40,0xE777,gameAuto()&&(!active()||state.automatic)?L"Turn off game replay":state.ring?L"Turn off Instant Replay":L"Turn on Instant Replay",
+        !gameAuto()&&!state.ring&&!active(),enabled&&(!active()||state.ready||state.ring));
     button(0,14,181,316,40,0xE8A5,clipLabel(),canSave(),canSave());
     button(1,14,228,188,38,recording?0:0xE7C8,recording?L"Stop recording":L"Start recording",false,
-        enabled&&(!active()||state.ready||recording));
+        !state.tail&&enabled&&(!active()||state.ready||recording));
     bool mic=active()?state.mic:voice;
-    button(3,209,228,121,38,mic?0xE720:0xE74F,active()?(mic?L"Mic on":L"Mic off"):(mic?L"Ask for mic":L"Mic off"),
-        false,!stopping()&&(!active()||state.consent));
+    button(3,209,228,121,38,mic?0xE720:0xE74F,active()?(mic?L"Mic on":state.micStatus==L"Off"?L"Add mic":state.micStatus==L"Unavailable"?L"Missing":state.micStatus):(mic?L"Use mic":L"Mic off"),
+        false,!stopping()&&!state.tail);
     p.text(L"Audio · "+modes[active()?state.audio:mode],20,269,193,25,12,sub);
     if(active())button(8,215,270,115,25,0,L"Stop all",false,!stopping());
     p.text(L"Recent clips",19,297,158,27,design::type::label,text,false,true);
@@ -71,9 +71,10 @@ void paint(Paint& p){
 bool allowed(int id){
     if(state.pending)return id==0||id==2||(id==1&&voice);
     if(id==0)return canSave();
+    if(state.tail&&id==1)return false;
     if(id==1||id==2)return !stopping()&&!state.ringPending&&!state.recordPending&&
         (!active()||state.ready||(id==2)==state.ring);
-    if(id==3)return !stopping()&&(!active()||state.consent);
+    if(id==3)return !stopping()&&!state.tail;
     if(id==8)return active()&&!stopping();
     return id==6||id==7||(id>=4&&id<4+int(clips.size()));
 }
@@ -82,7 +83,7 @@ void invoke(int id){
     if(!allowed(id))return;
     if(state.pending){
         if(id==2){state.pending=false;drawPanel();}
-        else launch(id==1);
+        else launch(id==0&&voice);
     }else if(id==7){hidePanel();section=0;openPrefs(18);}
     else if(id==8){stop();redraw();}
     else if(id==6)action(4);

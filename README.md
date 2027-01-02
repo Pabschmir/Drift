@@ -4,6 +4,10 @@
 
 <h1 align="center">Drift</h1>
 
+> **1.0 Preview · testing branch**
+>
+> This source snapshot includes the fixed Settings sidebar, tabbed preferences, search result ordering, icon packs, Capture refinements and runtime fixes. Existing download links below point to the stable release. The classic preview keeps the 0.11.5 registration identity. Live provider matching, gaming performance and ARM64 execution still need validation.
+
 <p align="center">
   A customizable desktop bar, app dock and launcher for Windows 11.<br>
   Keep your apps, music and widgets close across multiple displays.

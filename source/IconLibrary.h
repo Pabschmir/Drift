@@ -30,6 +30,15 @@ inline wstring fold(wstring s){
 }
 inline wstring alias(wstring s){
     s=fold(s);
+    if(s==L"discordptb"||s==L"discordcanary")return L"discord";
+    if(s==L"steamwebhelper")return L"steam";
+    if(s==L"epicgameslauncher")return L"epic games launcher";
+    if(s==L"battle.net launcher")return L"battle.net";
+    if(s==L"vlc media player")return L"vlc";
+    if(s==L"windows explorer")return L"file explorer";
+    if(s==L"microsoft.windowscalculator_8wekyb3d8bbwe!app")return L"calculator";
+    if(s==L"microsoft.windowsterminal_8wekyb3d8bbwe!app")return L"windows terminal";
+    if(s==L"microsoft.windowsnotepad_8wekyb3d8bbwe!app")return L"notepad";
     if(s==L"msedge")return L"microsoft edge";
     if(s==L"chrome")return L"google chrome";
     if(s==L"code")return L"visual studio code";
@@ -101,6 +110,10 @@ struct Asset {
     bool fresh(long long now)const{return synced>0&&synced<=now&&now-synced<life;}
     Path path(const Path& base)const{return base/(content+L".png");}
 };
+// Known decorated Explorer download from 0.11.5. Never touch a local override.
+inline bool unsuitable(const wstring& key,const wstring& content){
+    return key==L"file explorer"&&content==L"cef973df402bf32d39154efc11ec49e4d7006c560665f64eb960779821a19010";
+}
 struct Pack {
     map<wstring,vector<Asset>> apps;
     long long sync=0;
@@ -144,7 +157,9 @@ inline Pack load(const Path& path,long long now,bool complete=true){
             static_cast<long long>(o.GetNamedNumber(L"synced"))};
         if(!digest(a.content)||!digest(a.version))throw Result::failed;
         if(!a.fresh(now)){p.expired=true;continue;}
-        auto& v=p.apps[field(o,L"app")];
+        auto name=field(o,L"app");
+        if(unsuitable(name,a.content)){p.expired=true;continue;}
+        auto& v=p.apps[name];
         if(v.size()>=3||p.apps.size()>256)throw Result::failed;
         v.push_back(a);
     }
@@ -222,6 +237,15 @@ struct Task {
             if(at!=order.end())rotate(first,at+1,order.end());
         }
         Result stopped=Result::valid;
+        // Keep the chosen variant alongside refreshed results until its normal expiry.
+        set<wstring> selected;
+        if(files::exists(base/L"local.json"))try{
+            auto prefs=js::JsonObject::Parse(winrt::to_hstring(read(base/L"local.json")));
+            for(auto value:prefs.GetNamedArray(L"overrides")){
+                auto file=field(value.GetObject(),L"file");
+                if(file.starts_with(L"drift:asset:"))selected.insert(file.substr(12));
+            }
+        }catch(...){}
         try{
         for(auto it=order.begin();it!=order.end();++it){
             auto& label=*it;
@@ -241,14 +265,22 @@ struct Task {
             auto results=iconAccount::hits(fetch(label,L""));
             vector<Asset> found;
             set<wstring> unique;
-            for(auto value:results){
-                auto hit=value.GetObject();
-                if(alias(field(hit,L"appName"))!=key)continue;
+            vector<pair<int,js::JsonObject>> ranked;
+            for(auto value:results)try{
+                auto hit=value.GetObject();auto title=field(hit,L"appName");
+                if(alias(title)!=key||field(hit,L"lowResPngUrl").empty())continue;
+                auto tags=fold(field(hit,L"description")+L" "+field(hit,L"style"));
+                if(tags.find(L"broken")!=wstring::npos||tags.find(L"red bars")!=wstring::npos)continue;
+                ranked.emplace_back(fold(title)==fold(label)?0:1,hit);
+            }catch(...){}
+            stable_sort(ranked.begin(),ranked.end(),[](auto& a,auto& b){return a.first<b.first;});
+            bool bad=false;
+            for(auto& [score,hit]:ranked){
                 auto url=field(hit,L"lowResPngUrl");
                 if(url.empty())continue;
                 auto version=hash(winrt::to_string(url));
                 if(!unique.insert(version).second)continue;
-                if(int(unique.size())>count)break;
+                if(int(unique.size())>count+2)break;
                 Asset a{version,L"",field(hit,L"credit"),field(hit,L"uploadedBy"),field(hit,L"creditUrl"),now};
                 if(known.contains(version)&&intact(known.at(version),base)&&
                     !(update&&now-known.at(version).synced>=life-3*86400)){
@@ -258,13 +290,14 @@ struct Task {
                     string raw;
                     try{raw=fetch(L"",url);}catch(Result r){
                         if(!automatic||r!=Result::failed)throw;
-                        stopped=r;continue;
+                        bad=true;continue;
                     }
                     if(!png(raw)){
                         if(!automatic)throw Result::failed;
-                        stopped=Result::failed;continue;
+                        bad=true;continue;
                     }
                     a.content=hash(raw);
+                    if(unsuitable(key,a.content)){bad=true;continue;}
                     if(!intact(a,base)){
                         if(bytes+raw.size()>diskLimit)throw Result::failed;
                         atomicFile(a.path(base),raw);bytes+=raw.size();
@@ -277,9 +310,10 @@ struct Task {
                 writePack(journal,stage,false);
                 if(int(found.size())>=count)break;
             }
-            if(found.empty())++missing;else ++matched;
+            if(bad&&found.empty())stopped=Result::failed;
+            if(found.empty()&&!(live.apps.contains(key)&&usable(live.apps.at(key))))++missing;else ++matched;
             if(automatic){
-                if(found.empty()&&unique.empty())budget.misses[token]=now;
+                if(found.empty())budget.misses[token]=now;
                 else budget.misses.erase(token);
                 budget.saveAt(base);
             }
@@ -292,10 +326,22 @@ struct Task {
             if(r==Result::quota&&budget.searches.size()<Allowance::limit&&budget.retry<=now){
                 budget.retry=now+86400;budget.saveAt(base);
             }
+            if(r==Result::offline||r==Result::unavailable||r==Result::failed){
+                budget.retry=now+3600;budget.saveAt(base);
+            }
+        }
+        catch(...){
+            if(!automatic)throw;
+            stopped=Result::failed;budget.retry=now+3600;budget.saveAt(base);
         }
         for(auto& [k,v]:stage.apps){
             if(!seen.contains(k))continue;
             auto& dest=live.apps[k];
+            for(auto& old:dest)if(selected.contains(old.version)&&intact(old,base)&&
+                none_of(v.begin(),v.end(),[&](auto& a){return a.version==old.version;})){
+                if(v.size()==3)v.pop_back();
+                v.push_back(old);
+            }
             if(dest.empty()||dest.size()<v.size()||!equal(v.begin(),v.end(),dest.begin(),
                 [](auto& a,auto& b){return a.content==b.content;}))changed=true;
             for(auto& old:dest)if(v.size()<3&&intact(old,base)&&none_of(v.begin(),v.end(),

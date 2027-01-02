@@ -22,6 +22,7 @@ Ptr<IMMDevice> output;
 Ptr<IAudioEndpointVolume> master;
 #include "Devices.h"
 #include "AppAudio.h"
+namespace packs {Art lookup(const Str&,const Str&,const Art&);}
 struct Channel{
     Str name;
     Ptr<ISimpleAudioVolume> ctl;
@@ -154,7 +155,7 @@ void mixer(Paint& p){
         auto& knob=motion::volumes[a.key.empty()?a.name:a.key];
         float v=knob.display(a.volume,false,drag==rowIndex(i)?50:140);
         if(!i)p.box(12,y,320,51,10,white,.07f);
-        if(a.muted||!i||!paintLogo(p,a.art,21,y+13,24))
+        if(a.muted||!i||!paintLogo(p,packs::lookup(a.exe.empty()?a.appId:a.exe,a.name,a.art),21,y+13,24))
             p.glyph(a.muted?0xE74F:i?0xE8D6:0xE767,33,y+25,17,a.muted?dim:white);
         bool route=a.pid&&!a.exe.empty();
         p.text(audioLabel(a.name,route?13:29),56,y+1,route?94:202,24,13,white,false,true);

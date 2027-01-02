@@ -9,6 +9,7 @@ mod encoder;
 mod input;
 mod mp4;
 mod pack;
+mod sound;
 mod video;
 mod writer;
 use buffer::*;
@@ -123,8 +124,7 @@ fn session_dir(c: &Config) -> R<PathBuf> {
     Ok(dir)
 }
 fn tone(pts: i64, frame: i64, fps: u32) -> Sound {
-    let count = 48000 / fps as i64;
-    let data: Vec<u8> = (frame * count..(frame + 1) * count)
+    let data: Vec<u8> = (frame * 48000 / fps as i64..(frame + 1) * 48000 / fps as i64)
         .flat_map(|i| {
             let a = (i % 48000) as f64 / 48000.;
             let y = (a * std::f64::consts::TAU * 440.).sin() * (1. - a).powi(6);
@@ -142,6 +142,27 @@ fn tone(pts: i64, frame: i64, fps: u32) -> Sound {
         None,
     )
 }
+#[cfg(any(feature = "live", test))]
+fn border_status(requested: bool, access: bool, accepted: bool) -> &'static str {
+    if !requested {
+        "DEFAULT"
+    } else if !access {
+        "DENIED"
+    } else if accepted {
+        "REQUESTED"
+    } else {
+        "UNAVAILABLE"
+    }
+}
+
+#[test]
+fn border_fails_closed() {
+    assert_eq!(border_status(false, true, true), "DEFAULT");
+    assert_eq!(border_status(true, false, true), "DENIED");
+    assert_eq!(border_status(true, true, false), "UNAVAILABLE");
+    assert_eq!(border_status(true, true, true), "REQUESTED");
+}
+
 fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
     let (w, h, fps) = (c.width, c.height, c.fps);
     let monitor = windows::Win32::Graphics::Gdi::HMONITOR(c.monitor as _);
@@ -160,7 +181,7 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
     let mut live = if c.synthetic {
         None
     } else {
-        Some(input::live::Session::new(&device, monitor, c.mouse)?)
+        Some(input::live::Session::new(&device, monitor, c)?)
     };
     #[cfg(feature = "live")]
     let (sw, sh) = live.as_ref().map_or((w, h), |l| l.size());
@@ -169,7 +190,7 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
     if !(64..=16384).contains(&sw) || !(64..=16384).contains(&sh) {
         return Err("size".into());
     }
-    let mut converter = video::Converter::new(&device, &context, sw, sh, w, h, false)?;
+    let mut converter = video::Converter::new(&device, &context, sw, sh, w, h, false, fps)?;
     let mut enc = encoder::Encoder::new(
         &device,
         encoder::Settings {
@@ -180,7 +201,8 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
             hevc: false,
         },
         &c.vendor,
-    )?;
+    )
+    .map_err(|_| "encoder startup")?;
     // Asynchronous MFTs can take several frame intervals to issue the first input request.
     let until = now() + 3 * SECOND;
     while !enc.primed() {
@@ -235,13 +257,15 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
                 FAILED.store(true, Release);
                 return;
             };
-            audio::run(&buf, &c, &STOP, |_| FAILED.store(true, Release));
+            audio::run(Some(&buf), &c, &STOP);
         }));
     }
     let timer = video::Timer::new()?;
     let mut ready = false;
     let mut frame = 0i64;
     let mut encoded = 0;
+    let produced = std::cell::Cell::new(0i64);
+    let mut speed_sample = (0i64, 0i64);
     let mut last = 0;
     let mut gaps = Vec::new();
     let mut refused = 0;
@@ -271,12 +295,19 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
         last_output.set(now());
         data_bytes += p.data.len();
         encoded += 1;
+        produced.set(encoded);
         if c.synthetic {
-            b.push_audio(tone(p.pts, (p.pts - start) * fps as i64 / SECOND, fps));
+            b.push_audio(tone(
+                p.pts,
+                ((p.pts - start) * fps as i64 + SECOND / 2) / SECOND,
+                fps,
+            ));
         }
         b.push_video(p);
     };
     let mut request = false;
+    let mut source_ended = false;
+    let mut resized = false;
     while !STOP.load(Acquire) {
         if over.load(Acquire) {
             println!("LIMIT");
@@ -288,6 +319,16 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
         for cmd in rx.try_iter() {
             match cmd.as_str() {
                 "STOP" => STOP.store(true, Release),
+                "SOURCE_END" if c.window != 0 || c.synthetic => {
+                    source_ended = true;
+                    break;
+                }
+                #[cfg(feature = "live")]
+                "BORDERLESS 0" | "BORDERLESS 1" => {
+                    if let Some(session) = &live {
+                        session.border(cmd.ends_with('1'));
+                    }
+                }
                 "SAVE" if allow_replay => request = true,
                 "RECORD" => record.begin(&shared, dir),
                 "END" => record.end(&shared),
@@ -301,10 +342,11 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
                     println!("RING {}", allow_replay as u8);
                 }
                 "MUTE" | "UNMUTE" => controller::mute(&cmd, c),
+                _ if !c.synthetic => sound::apply(&cmd),
                 _ => {}
             }
         }
-        if STOP.load(Acquire) || (!allow_replay && !record.recording) {
+        if source_ended || STOP.load(Acquire) || (!allow_replay && !record.recording) {
             break;
         }
         replay.finish(false)?;
@@ -332,7 +374,15 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
         } else {
             #[cfg(feature = "live")]
             {
-                live.as_mut().ok_or("live")?.receive(&mut converter)?
+                match live.as_mut().ok_or("live")?.receive(&mut converter) {
+                    Ok(picture) => picture,
+                    Err(_) => {
+                        // Stop sampling before drain. Never switch a window to its monitor.
+                        source_ended = true;
+                        resized = live.as_ref().is_some_and(|s| s.resized());
+                        break;
+                    }
+                }
             }
             #[cfg(not(feature = "live"))]
             {
@@ -341,9 +391,21 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
         };
         if let Some(new) = picture {
             // NeedInput may arrive during acquisition. Do one nonblocking recheck
-            // before dropping the slot. Never stall the frame scheduler or busy-wait.
+            // before considering a bounded retry. Never busy-wait.
             if !enc.primed() {
                 enc.poll(&mut emit)?;
+                // Wait on the high-resolution scheduler, never on a coarse system
+                // sleep. Cap the grace interval at a quarter frame and reserve
+                // 2 ms for conversion. No unbounded loop or busy spin.
+                let deadline = (now() + (SECOND / (4 * fps as i64)).min(30_000))
+                    .min(start + (frame + 1) * SECOND / fps as i64 - 20_000);
+                for _ in 0..3 {
+                    if enc.primed() || now() >= deadline {
+                        break;
+                    }
+                    timer.wait_until((now() + 10_000).min(deadline))?;
+                    enc.poll(&mut emit)?;
+                }
                 if enc.primed() {
                     recovered += 1;
                 }
@@ -381,6 +443,15 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
                 (ring.metrics(), ring.span_ms())
             };
             println!("SPAN {span}");
+            let elapsed = now() - start;
+            if speed_sample.0 != 0 {
+                let dt = elapsed - speed_sample.0;
+                println!(
+                    "RATE {}",
+                    ((produced.get() - speed_sample.1) * SECOND * 10 / dt.max(1))
+                );
+            }
+            speed_sample = (elapsed, produced.get());
             println!(
                 "STAT {} {ram} {disk} {n} {skipped} {refused} {}",
                 (at - start) / 10000,
@@ -402,7 +473,42 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
     }
     enc.drain(&mut emit)?;
     drop(enc);
+    drop((converter, pattern, context, device, card, timer));
+    let was_recording = record.recording;
     record.end(&shared);
+    if source_ended {
+        // The grace period owns only the encoded ring. No WGC frame, audio
+        // endpoint, MFT, converter or D3D device may survive into this wait.
+        let seconds = if !allow_replay || was_recording || resized {
+            0
+        } else if c.synthetic {
+            6
+        } else {
+            c.grace
+        };
+        if resized {
+            println!("RESIZED");
+        }
+        println!("ENDED {seconds}");
+        if request && allow_replay && shared.lock().unwrap().has_video() {
+            replay.save(&shared, dir);
+        }
+        let until = now() + i64::from(seconds) * SECOND;
+        let mut next = now();
+        while now() < until {
+            replay.finish(false)?;
+            match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+                Ok(cmd) if cmd == "SAVE" => replay.save(&shared, dir),
+                Ok(cmd) if cmd == "STOP" || cmd == "NO_REPLAY" => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                _ => {}
+            }
+            if now() >= next {
+                println!("TAIL {}", ((until - now()).max(0) + SECOND - 1) / SECOND);
+                next = now() + SECOND;
+            }
+        }
+    }
     replay.finish(true)?;
     record.finish(true)?;
     println!("BACKPRESSURE {demand_late} {pool_full} {recovered}");
@@ -420,6 +526,27 @@ fn run(c: &Config, rx: mpsc::Receiver<String>, dir: &Path) -> R<()> {
 fn main() -> R<()> {
     let (cfg, rx) = controller::accept()?;
     let _com = apartment()?;
+    sound::init(&cfg);
+    if cfg.listen != 0 {
+        let flag = Arc::new(AtomicBool::new(false));
+        let done = flag.clone();
+        thread::spawn(move || {
+            while !done.load(Acquire) {
+                match rx.recv_timeout(std::time::Duration::from_millis(80)) {
+                    Ok(s) if s == "STOP" => break,
+                    Ok(s) if s.starts_with("MIX ") => sound::apply(&s),
+                    Ok(_) => break,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    _ => {}
+                }
+            }
+            STOP.store(true, Release);
+        });
+        audio::run(None, &cfg, &STOP);
+        flag.store(true, Release);
+        println!("DONE AUDIO");
+        return Ok(());
+    }
     let dir = session_dir(&cfg).inspect_err(|error| {
         if error.to_string() == "quota" {
             println!("ERROR QUOTA");

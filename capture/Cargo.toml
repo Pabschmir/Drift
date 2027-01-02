@@ -10,6 +10,7 @@ version = "=0.101.0"
 features = [
     "Foundation",
     "Graphics_Capture",
+    "Security_Authorization_AppCapabilityAccess",
     "Graphics_DirectX_Direct3D11",
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",

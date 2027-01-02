@@ -15,10 +15,14 @@ with tempfile.TemporaryDirectory(prefix='DriftGuards-') as td:
     folder=Path(td)
     f=['START','PATTERN','0','1280','720','30','auto','10','5','0','0','0','0','0','0','0','100','100','1',td,'3','1']
     def msg(fields):return hello+'\t'.join(fields)+'\nOUTPUT \nMIC \n'
-    for i,v in [(2,'1'),(3,'71'),(5,'31'),(6,'software'),(7,'999'),(8,'0'),(12,'1'),(13,'1'),(14,'1'),(19,'relative'),(19,td+r'\..\other'),(19,r'\\remote\clips'),(20,'0')]:
+    for i,v in [(2,'1'),(3,'71'),(5,'121'),(6,'software'),(7,'999'),(8,'0'),(12,'1'),(13,'1'),(14,'1'),(19,'relative'),(19,td+r'\..\other'),(19,r'\\remote\clips'),(20,'0')]:
         x=f.copy();x[i]=v;reject(msg(x))
+    # No endpoint, video source, OPTIONS or consent. The caller is not the sibling.
+    preview=f.copy()
+    preview[1],preview[20],preview[21]='AUDIO','0','0'
+    reject(msg(preview)+'GROUP \n')
     assert not list(folder.iterdir())
-    print('PASS 13 invalid synthetic requests rejected before session creation')
+    print('PASS non-sibling audio probe and 13 invalid synthetic requests rejected before session creation')
     old=folder/'keep.mp4';old.write_bytes(b'unchanged')
     with (folder/'quota-fixture').open('wb') as pad:pad.truncate(1010*1024*1024)
     reject(msg(f))

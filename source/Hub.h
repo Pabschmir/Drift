@@ -1,6 +1,6 @@
 #pragma once
 namespace hub {
-struct Row {Str title,detail;function<void()> go,more;Str file;Art thumb;wchar_t symbol=0;int swatch=-1;HWND window=nullptr;};
+struct Row {Str title,detail;function<void()> go,more;Str file;Art thumb;wchar_t symbol=0;int swatch=-1;HWND window=nullptr;Str application;};
 vector<Row> rows;
 bool active=false,previewing=false;
 Art image;
@@ -121,7 +121,8 @@ void paint(Paint& p){
         int y=listTop()+54*(i-scroll);auto& r=rows[i];
         bool hover=over==i||(keyboardFocus&&selected==i);
         if(hover)p.box(18,y,w-36,51,11,white,.09f);
-        if(r.thumb)paintThumbnail(p,r.thumb,44,y+25,40);
+        auto image=r.application.empty()?r.thumb:packs::lookup(r.application,r.title,r.thumb);
+        if(image)paintThumbnail(p,image,44,y+25,40);
         else if(r.swatch>=0)p.box(33,y+14,22,22,7,UINT(r.swatch));
         else if(r.symbol)p.glyph(r.symbol,44,y+25,17,accent);
         else p.glyph(r.file.empty()?0xE974:0xE8A5,44,y+25,17,dim);
@@ -349,7 +350,7 @@ bool route(){
         auto order=[](HWND w){return find(::recentWindows.begin(),::recentWindows.end(),w);};
         stable_sort(rows.begin(),rows.end(),[&](auto& a,auto& b){return order(a.window)<order(b.window);});
         if(!key.empty())for(auto& a:apps)if(!a.folder&&a.item&&desk::fuzzy(a.folded,key)){
-            add(a.name,L"Application",[app=a]{openEntry(app);});rows.back().thumb=a.image;
+            add(a.name,L"Application",[app=a]{openEntry(app);});rows.back().thumb=a.image;rows.back().application=a.target;
         }
         if(rows.empty())add(L"No matching windows",L"Try an app name or window title");
         return true;

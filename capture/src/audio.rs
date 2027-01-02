@@ -16,6 +16,10 @@ use windows::Win32::System::Variant::VT_BLOB;
 use windows::core::{HRESULT, HSTRING, Interface, Ref, Result, implement_decl};
 
 /// Sound is kept as 48 kHz stereo 16-bit.
+#[cfg(test)]
+#[path = "audio_checks.rs"]
+mod tests;
+
 pub const RATE: i64 = 48_000;
 pub const BLOCK: i64 = 4;
 
@@ -92,58 +96,148 @@ impl Timeline {
     }
 }
 
-/// Collects what the PC plays and the microphone, mixed or apart.
-pub fn run(shared: &Shared, config: &Config, stop: &AtomicBool, report: impl Fn(&str)) {
+/// Meter events are coalesced. The preview branch never constructs a video or file writer.
+pub fn run(shared: Option<&Shared>, config: &Config, stop: &AtomicBool) {
+    use crate::sound::{self, Peak};
+    use std::sync::atomic::Ordering::Acquire;
     let mut game = Track::new(eRender, config.output_device.clone());
     game.off = !config.pc_sound;
     game.pid = config.pid;
-    let mut voice = config
-        .mic
-        .then(|| Track::new(eCapture, config.mic_device.clone()));
-    while !stop.load(Ordering::Acquire) {
-        std::thread::sleep(Duration::from_millis(if game.pid > 0 { 10 } else { 40 }));
-        if game.poll().is_some() {
-            report("Audio source lost");
-            return;
+    let mut voice = Track::new(eCapture, config.mic_device.clone());
+    let mut gate = sound::Gate::default();
+    let (mut mic, mut pc) = (Peak::default(), Peak::default());
+    let begin = now();
+    let mut next = begin;
+    let mut test_data = Vec::new();
+    let mut had_mic = false;
+    let mut generation = sound::MIC_RESET.load(Acquire);
+    const THREE: usize = 3 * 48000 * 4;
+    while !stop.load(Acquire) {
+        std::thread::sleep(Duration::from_millis(if game.pid > 0 { 10 } else { 25 }));
+        let meters = sound::METERS.load(Acquire);
+        let level = sound::MIC.load(Acquire);
+        let gain = sound::PC.load(Acquire);
+        let granted = sound::GRANTED.load(Acquire);
+        let on = granted && !MUTED.load(Acquire);
+        let current = sound::MIC_RESET.load(Acquire);
+        if (!on && had_mic) || generation != current {
+            generation = current;
+            voice = Track::new(eCapture, config.mic_device.clone());
+            gate = sound::Gate::default();
+            mic = Peak::default();
         }
-        if let Some(v) = &mut voice {
-            v.off = MUTED.load(Ordering::Acquire);
-            if v.off {
-                v.device = None;
-                v.packets.clear();
-            }
-            if v.poll().is_some() {
-                report("Mic lost");
-                return;
+        had_mic = on;
+        let was = game.packets.len();
+        if !game.off {
+            game.poll("OUTPUT");
+        } else if shared.is_some() {
+            game.timeline
+                .idle(now(), &mut |p| game.packets.push_back(p));
+        }
+        if meters {
+            for p in game.packets.iter().skip(was) {
+                pc.measure(&p.data, gain);
             }
         }
-        while let Some(p) = game.packets.front() {
-            if voice.as_ref().is_some_and(|v| end(p) > v.timeline.next()) {
+        if on {
+            let first = voice.packets.len();
+            voice.poll("MIC");
+            for p in voice.packets.iter_mut().skip(first) {
+                if meters {
+                    mic.measure(&p.data, level);
+                }
+                gate.filter(&mut p.data);
+                if config.listen == 2 && voice.device.is_some() {
+                    let buf = louder(p.clone(), level);
+                    test_data.extend_from_slice(
+                        &buf.data[..buf.data.len().min(THREE - test_data.len())],
+                    );
+                }
+            }
+        }
+        if meters && now() >= next {
+            println!(
+                "LEVEL {} {} {} {}",
+                pc.db(),
+                mic.db(),
+                pc.clip as u8,
+                mic.clip as u8
+            );
+            (pc, mic) = (Peak::default(), Peak::default());
+            next = now() + SECOND / 8;
+        }
+        let Some(shared) = shared else {
+            game.packets.clear();
+            voice.packets.clear();
+            if config.listen == 2 {
+                if !on || voice.device.is_none() {
+                    break;
+                }
+                if test_data.len() == THREE {
+                    drop(voice);
+                    if !stop.load(Acquire) {
+                        playback(&test_data, stop);
+                    }
+                    break;
+                }
+                if now() - begin > 5 * SECOND {
+                    println!("MIC LOST");
+                    break;
+                }
+            }
+            if now() - begin >= 30 * SECOND {
                 break;
             }
-            let p = louder(game.packets.pop_front().unwrap(), config.pc_volume);
-            let volume = if MUTED.load(Ordering::Relaxed) {
-                0
+            continue;
+        };
+        while let Some(p) = game.packets.front() {
+            if on && end(p) > voice.timeline.next() {
+                break;
+            }
+            let p = louder(game.packets.pop_front().unwrap(), gain);
+            let volume = if on && sound::GRANTED.load(Acquire) && !MUTED.load(Acquire) {
+                level
             } else {
-                config.mic_volume
+                0
             };
-            let sound = match &mut voice {
-                None => (p, None),
-                Some(v) if config.apart != Apart::No => {
-                    let silence = Packet {
-                        data: vec![0; p.data.len()].into(),
-                        ..p
-                    };
-                    let mic = mix(silence, &mut v.packets, volume);
-                    (p, Some(mic))
-                }
-                Some(v) => (mix(p, &mut v.packets, volume), None),
+            let pair = if config.apart != Apart::No {
+                let silent = Packet {
+                    data: vec![0; p.data.len()].into(),
+                    ..p
+                };
+                (p, Some(mix(silent, &mut voice.packets, volume)))
+            } else if on {
+                (mix(p, &mut voice.packets, volume), None)
+            } else {
+                (p, None)
             };
-            shared.lock().unwrap().push_audio(sound);
+            shared.lock().unwrap().push_audio(pair);
         }
     }
 }
-
+fn playback(samples: &[u8], stop: &AtomicBool) {
+    use windows::core::PCWSTR;
+    let bytes = crate::sound::wave(samples);
+    // The asynchronous player borrows bytes until the explicit stop below.
+    unsafe {
+        if !PlaySoundW(
+            PCWSTR(bytes.as_ptr().cast()),
+            None,
+            SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
+        )
+        .as_bool()
+        {
+            println!("OUTPUT LOST");
+            return;
+        }
+        println!("PLAYBACK");
+        let until = now() + SECOND * 31 / 10;
+        while now() < until && !stop.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let _ = PlaySoundW(PCWSTR::null(), None, SND_FLAGS(0));
+    }
+}
 fn end(p: &Packet) -> i64 {
     p.pts + p.data.len() as i64 / BLOCK * SECOND / RATE
 }
@@ -204,7 +298,8 @@ struct Track {
     timeline: Timeline,
     packets: VecDeque<Packet>,
     device: Option<Device>,
-    last_error: String,
+    status: &'static str,
+    retry: i64,
 }
 
 impl Track {
@@ -220,29 +315,42 @@ impl Track {
             },
             packets: VecDeque::new(),
             device: None,
-            last_error: String::new(),
+            status: "",
+            retry: 0,
         }
     }
 
-    /// Returns an error once, when it is a new one.
-    fn poll(&mut self) -> Option<String> {
-        let result = if self.off { Ok(()) } else { self.read() };
-        self.timeline
-            .idle(now(), &mut |p| self.packets.push_back(p));
-        // No device, or it was unplugged. The track goes on in silence, and it is tried again.
-        let error = result.err()?;
-        // Windows has no text for most sound errors.
-        let error = if error.message().is_empty() {
-            format!("Error {:#010x}", error.code().0)
-        } else {
-            error.message()
-        };
-        self.device = None;
-        if error == self.last_error {
-            return None;
+    fn poll(&mut self, name: &str) {
+        let t = now();
+        if t >= self.retry {
+            let result = self.read();
+            let status = self.result(t, result);
+            if status != self.status {
+                self.status = status;
+                println!("{name} {status}");
+            }
         }
-        self.last_error.clone_from(&error);
-        Some(error)
+        self.timeline.idle(t, &mut |p| self.packets.push_back(p));
+    }
+
+    fn result(&mut self, t: i64, outcome: Result<()>) -> &'static str {
+        match outcome {
+            Ok(()) => {
+                self.retry = 0;
+                "1"
+            }
+            Err(e) => {
+                self.device = None;
+                // A denied endpoint may only be retried after a new explicit action.
+                if e.code() == windows::Win32::Foundation::E_ACCESSDENIED {
+                    self.retry = i64::MAX;
+                    "DENIED"
+                } else {
+                    self.retry = t + SECOND;
+                    "LOST"
+                }
+            }
+        }
     }
 
     fn read(&mut self) -> Result<()> {
@@ -267,7 +375,7 @@ impl Track {
     }
 }
 
-/// The wanted device, or the default one while that is not plugged in.
+/// Only use the Windows default when it was selected explicitly.
 fn find_device(
     devices: &IMMDeviceEnumerator,
     kind: EDataFlow,

@@ -11,6 +11,12 @@ pub struct Config {
     pub folder: PathBuf,
     pub group: String,
     pub monitor: usize,
+    pub window: usize,
+    pub owner: u32,
+    pub borderless: bool,
+    pub gate: u32,
+    pub listen: u32,
+    pub grace: u32,
     pub width: u32,
     pub height: u32,
     pub fps: u32,
@@ -48,17 +54,17 @@ impl Config {
         let bit = |i| num(i, 0, 1).map(|n| n == 1);
         let synthetic = match f[1] {
             "PATTERN" => true,
-            "DISPLAY" if cfg!(feature = "live") => false,
+            "DISPLAY" | "AUDIO" if cfg!(feature = "live") => false,
             _ => return Err("source"),
         };
+        let audio_only = f[1] == "AUDIO";
         let monitor = f[2].parse().map_err(|_| "monitor")?;
         let width = num(3, 64, 8192)?;
         let height = num(4, 64, 4320)?;
-        let fps = num(5, 30, 60)?;
+        let fps = num(5, 15, 120)?;
         let vendor = f[6].to_string();
         if width % 2 != 0
             || height % 2 != 0
-            || !matches!(fps, 30 | 60)
             || !matches!(vendor.as_str(), "auto" | "amd" | "nvidia" | "intel")
         {
             return Err("video");
@@ -69,7 +75,7 @@ impl Config {
         let duration = num(20, 0, 300)?;
         let save = num(21, 0, 300)?;
         if synthetic && (audio != 0 || pid != 0 || mic || monitor != 0 || duration == 0)
-            || !synthetic && (monitor == 0 || duration != 0 || save != 0)
+            || !synthetic && ((monitor == 0) != audio_only || duration != 0 || save != 0)
             || (audio == 2) != (pid != 0)
         {
             return Err("scope");
@@ -90,11 +96,17 @@ impl Config {
             folder,
             group: String::new(),
             monitor,
+            window: 0,
+            owner: 0,
+            borderless: false,
+            gate: 0,
+            listen: if audio_only { 1 } else { 0 },
+            grace: 0,
             width,
             height,
             fps,
             vendor,
-            bitrate: num(7, 2, 80)? * 1_000_000,
+            bitrate: num(7, 2, 120)? * 1_000_000,
             seconds: num(8, 1, 300)?,
             disk: bit(9)?,
             record: bit(10)?,

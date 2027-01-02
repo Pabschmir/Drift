@@ -76,15 +76,15 @@ const BYTE* glassWave(int mode,DWORD& bytes){
     memcpy(&payload,data+40,4);
     return payload==bytes-44&&payload%4==0?data:nullptr;
 }
-void chime(int mode=studioPrefs::voices[studioPrefs::Reminder],bool preview=false){
+void chime(int mode=studioPrefs::voices[studioPrefs::Reminder],bool preview=false,bool actionFeedback=false){
     if((test&&!auditChimes)||mode<0||mode>studioPrefs::lastGlass||
-       (!preview&&(mode==studioPrefs::silent||!alertVolume||fullscreen||plusui::quiet()||plusui::gaming())))return;
+       (!preview&&(mode==studioPrefs::silent||!alertVolume||plusui::quiet()||(!actionFeedback&&(fullscreen||plusui::gaming())))))return;
     static auto library=LoadLibraryExW(L"winmm.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
     using Play=BOOL(WINAPI*)(LPCWSTR,HMODULE,DWORD);
     static auto play=library?reinterpret_cast<Play>(GetProcAddress(library,"PlaySoundW")):nullptr;
     if(!play)return;
     static ULONGLONG last=0;
-    if(!preview&&last&&GetTickCount64()-last<650)return;
+    if(!preview&&!actionFeedback&&last&&GetTickCount64()-last<650)return;
     play(nullptr,nullptr,0);
     if(!alertVolume||mode==studioPrefs::silent)return;
     last=GetTickCount64();

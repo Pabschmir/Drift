@@ -22,7 +22,7 @@ Str state(int index){
     if(w.kind>=tiles::Cpu&&w.kind<tiles::Count)return utility::hint(w.kind);
     switch(w.barId){
     case ui::CaptureWidget:return captureUI::status();
-    case ui::DesktopRecorder:return recorder::active?L"OBS active":L"Open OBS controls";
+    case ui::DesktopRecorder:return captureUI::viaOBS()?(recorder::active?L"OBS active":L"Open OBS"):captureUI::status();
     case ui::Music:return track.title.empty()?L"No media":track.playing?L"Playing":L"Paused";
     case ui::Weather:if(opt.location.empty())return L"Set location";if(health::blockLookups)return L"Offline";return opt.location;
     case ui::Wireless:return to_wstring(accessories.size())+L" devices";
@@ -75,7 +75,7 @@ void invoke(int index,bool fromDock){
     case ui::BrightnessWidget:hidePanel();run(L"ms-settings:display");break;
     case ui::PowerModes:hidePanel();run(L"ms-settings:powersleep");break;
     case ui::EjectWidget:if(ejectItem.eject)click(EJECTDEV);else utility::tell(L"No removable devices found.");break;
-    case ui::DesktopRecorder:open(RECORDING);break;
+    case ui::DesktopRecorder:captureUI::recordRoute();break;
     case ui::ConnectionsWidget:{
         int n=choose({L"Wi-Fi",L"Bluetooth"},L"");
         if(n>=0)open(n?BT_LIST:WIFI_LIST);

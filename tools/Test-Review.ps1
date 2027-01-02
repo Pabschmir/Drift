@@ -1,6 +1,6 @@
-param([ValidateSet('checks','gallery','pipe','credential','chimes','measure','launch','widgets')][string[]]$Cases=@('checks','gallery','pipe','launch','widgets'),[int]$Rounds=2,[switch]$Unpacked)
+param([ValidateSet('checks','gallery','pipe','credential','chimes','measure','launch','widgets')][string[]]$Cases=@('checks','gallery','pipe','launch','widgets'),[int]$Rounds=2,[switch]$Unpacked,[string]$Work='build/review-0115')
 $ErrorActionPreference='Stop'
-$root=(Resolve-Path "$PSScriptRoot/../build/review-0115").Path
+$root=(Resolve-Path "$PSScriptRoot/../$Work").Path
 function Invoke-ReviewRun([string]$Name,[string]$ArgsLine,[string[]]$Switches,[string]$Build='candidate',[int]$Sample=-1) {
     $bin="$root/$Build"
     if($Build -eq 'baseline'){$bin="$root/../start-monitor/candidate"}

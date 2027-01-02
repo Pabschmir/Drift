@@ -77,11 +77,11 @@ void paint(Paint& p){
             }
             break;}
         case Local:{
-            auto& f=files[h.index];title=f.name;detail=f.path;art=f.preview;
+            auto& f=files[h.index];title=f.name;detail=f.path;art=packs::recent(f.path,f.name,f.preview);
             if(f.folder)icon=0xe8b7;
             break;}
         case Recent:{
-            auto& s=suggestions[picks[h.index]];title=s.name;art=s.image;
+            auto& s=suggestions[picks[h.index]];title=s.name;art=packs::recent(s.path,s.name,s.image);
             detail=s.path.substr(0,s.path.find_first_of(L"?#"));icon=s.kind==2?(s.folder?0xe8b7:0xe7c3):0xe774;
             break;}
         case Online:title=L"Search Google for “"+term()+L"”";detail=L"Open web results";icon=0xe774;break;

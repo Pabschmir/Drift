@@ -17,11 +17,15 @@ void driftLinks(){
     add(Drift,L"Reduce motion",L"animations accessibility",0xe768,L"",17,86);
     for(int i:navOrder){
         if(i==0||i==1||i==2||i==3||i==5)continue;
-        add(Drift,pages[i],i==16?L"keyboard shortcuts hotkeys":L"",pageIcon[i],L"",i);
+        Str aliases=settingsPath(i);
+        if(i==16)aliases+=L" keyboard shortcuts hotkeys";
+        add(Drift,pages[i],aliases,pageIcon[i],L"",i);
     }
 }
 void revealSetting(int target,int control){
     if(target==15)appearanceSection=0;
+    if(target>=0&&target<pageCount&&control)
+        sectionsUI::selected[target]=sectionsUI::index(target,control);
     navigatePrefs(target);
     if(!control||page!=target)return;
     buildRows();

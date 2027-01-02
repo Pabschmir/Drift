@@ -41,7 +41,10 @@ constexpr Command commands[]={
     {L"pdf",L"pdf",L"Merge, extract or compress PDFs"},
     {L"clean",L"clean",L"Review temporary files in Windows"},
     {L"colour",L"colour",L"Pick a colour on screen"},
-    {L"record",L"record",L"OBS Studio recorder controls"},
+    {L"record",L"record",L"Toggle recording · start or stop"},
+    {L"obs",L"obs",L"OBS Studio recorder controls"},
+    {L"saveclip",L"saveclip",L"Save instant replay"},
+    {L"recordings",L"recordings",L"Open recordings folder"},
     {L"updates",L"updates",L"Open Windows Update"},
     {L"documents",L"documents",L"Open Documents"},
     {L"mute",L"mute",L"Toggle system mute"},
@@ -119,7 +122,13 @@ bool extraCommands(Str q){
         add(it->description,L"Create a local copy · Originals stay untouched",[pdf=cmd==L"pdf"]{everyday::open(pdf);});
         rows.back().symbol=cmd==L"pdf"?0xE8A5:0xEB9F;return true;
     }
-    if(cmd==L"record"&&arg.empty()){add(it->description,L"Open recorder",[]{showPanel(RECORDING);});return true;}
+    if(cmd==L"obs"&&arg.empty()){add(it->description,L"Open OBS",[]{showPanel(RECORDING);});return true;}
+    if(cmd==L"record"&&arg.empty()){add(it->description,L"Record",[]{captureUI::recordRoute();});return true;}
+    int operation=cmd==L"record"?(arg==L"start"?5:arg==L"stop"?6:arg==L"toggle"?1:-1):
+        cmd==L"saveclip"&&arg.empty()?0:cmd==L"recordings"&&arg.empty()?4:-1;
+    if(operation>=0){
+        add(operation==5?L"Start recording":operation==6?L"Stop recording":it->description,L"Drift Capture",[operation]{captureUI::action(operation);});return true;
+    }
     if(cmd==L"colour"){add(it->description,L"Select a pixel",[]{picker::start();});return true;}
     if(cmd==L"clean"||cmd==L"updates"){
         add(it->description,L"Open Windows Settings",[cmd]{hidePanel();run(cmd==L"clean"?L"ms-settings:storagesense":L"ms-settings:windowsupdate");});return true;

@@ -54,7 +54,7 @@ inline constexpr WidgetPin widgetPins[]={
     {L"drift:brightness",L"Brightness",0xE706,0x93EBD9,layout::BrightnessWidget,4,12,L"Adjust display brightness",L"Display controls"},
     {L"drift:modes",L"Power modes",0xE945,0x93EBD9,layout::PowerModes,5,12,L"Choose a power plan",L"Windows power settings"},
     {L"drift:eject",L"Eject devices",0xE7F1,0x93EBD9,layout::EjectWidget,7,10,L"Safely remove hardware",L"Removable device"},
-    {L"drift:recorder",L"OBS recorder",0xE7C8,0x93EBD9,layout::DesktopRecorder,8,12,L"Open OBS recording controls",L"OBS Studio"},
+    {L"drift:recorder",L"Record",0xE7C8,0x93EBD9,layout::DesktopRecorder,8,18,L"Start or stop recording",L""},
     {L"drift:connections",L"Connections",0xE701,0x93EBD9,layout::ConnectionsWidget,28,12,L"Choose Wi-Fi or Bluetooth",L"Network adapter"},
     {L"drift:outputs",L"Audio devices",0xE7F5,0x93EBD9,layout::AudioDevices,29,12,L"Choose audio devices",L"Audio endpoint"},
     {L"drift:quick-actions",L"Quick actions",0xE90F,0x93EBD9,layout::QuickActions,30,12,L"Mic, mixer, focus and games",L""},

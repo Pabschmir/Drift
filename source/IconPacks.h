@@ -15,7 +15,7 @@ Preferences preferences(const lib::Path& base){
     for(auto raw:doc.GetNamedArray(L"overrides")){
         auto obj=raw.GetObject();
         auto file=lib::field(obj,L"file");
-        if(file.size()>2&&file[1]==L':'&&pref.overrides.size()<256)
+        if(((file.size()>2&&file[1]==L':')||file==original||file.starts_with(variant))&&pref.overrides.size()<256)
             pref.overrides[lib::field(obj,L"identity")]=file;
     }
     return pref;
@@ -43,18 +43,23 @@ Art decode(const Source& src){
     if(!src.hash.empty()&&lib::hash(lib::read(src.file))!=src.hash)return {};
     return readStartArt(src.file,256);
 }
-Index scan(const Str& path,const lib::Path& base,const Preferences& pref,bool validate){
+}
+#include "IconManifest.h"
+namespace packs {
+Index scan(const Str& path,const lib::Path& base,const Preferences& pref,bool validate,Str* title=nullptr){
     Index index;
     if(path.empty())return index;
-    if(path.starts_with(online)){
+    if(kind(path)==Kind::Remote){
         auto pack=lib::load(base/L"pack.json",time(nullptr));
         int slot=clamp(_wtoi(path.c_str()+online.size()),1,3)-1;
         for(auto& [name,v]:pack.apps){
             auto& a=v[slot<int(v.size())?slot:0];
             if(localFile(a.path(base).wstring()))index[name]={a.path(base).wstring(),a.content,a.synced+lib::life};
         }
-    }else if(path!=custom){
+    }else if(kind(path)==Kind::Local){
         if(PathIsUNCW(path.c_str())||PathIsNetworkPathW(path.c_str()))return {};
+        if(lib::files::exists(lib::Path(path)/L"drift-icons.json"))index=manifest(path,title);
+        else {
         WIN32_FIND_DATAW file{};
         HANDLE h=FindFirstFileW((path+L"\\*").c_str(),&file);
         if(h!=INVALID_HANDLE_VALUE){
@@ -66,9 +71,19 @@ Index scan(const Str& path,const lib::Path& base,const Preferences& pref,bool va
             }while(FindNextFileW(h,&file));
             FindClose(h);
         }
+        }
     }
     if(validate&&path!=custom&&!path.starts_with(online)&&none_of(index.begin(),index.end(),[](auto& kv){return bool(decode(kv.second));}))return {};
-    for(auto& [id,file]:pref.overrides)if(localFile(file))index[L"@"+id]={file};
+    map<Str,Source> options;
+    if(any_of(pref.overrides.begin(),pref.overrides.end(),[](auto& p){return p.second.starts_with(variant);})){
+        auto pack=lib::load(base/L"pack.json",time(nullptr));
+        for(auto& [name,entries]:pack.apps)for(auto& a:entries)
+            options[variant+a.version]={a.path(base).wstring(),a.content,a.synced+lib::life};
+    }
+    for(auto& [id,file]:pref.overrides){
+        if(file==original||localFile(file))index[L"@"+id]={file};
+        else if(options.contains(file))index[L"@"+id]=options.at(file);
+    }
     return index;
 }
 void invalidate(){
@@ -111,7 +126,8 @@ void pump(){
                 for(auto& item:items)if(auto p=match(images,item.path,item.name);p&&ready.contains(p->file))changed.push_back(appIconKey(item));
                 for(auto& it:folders)for(auto& path:it.apps)if(auto p=match(images,path,L"");p&&ready.contains(p->file))changed.push_back(folderIconKey(path));
                 if(!changed.empty()){repaintIcons(changed);outputs::redrawArt(changed);}
-                if(panel==START_APPS)drawPanel();
+                if(panel)drawPanel();
+                drawBar();
             }
             pump();
         });
@@ -125,17 +141,18 @@ void load(Str path,bool save){
         invalidate();return;
     }
     background([to=bar,ticket,path,save]{
-        Index index;
+        Index index;Str name;
         try{
             auto base=lib::root();Preferences p;
             try{p=preferences(base);}catch(...){}
-            index=scan(path,base,p,save);
+            index=scan(path,base,p,save,&name);
         }catch(...){}
-        post(to,[ticket,path,save,index=std::move(index)]()mutable{
+        post(to,[ticket,path,save,name,index=std::move(index)]()mutable{
             if(closing||ticket!=revision)return;
             if(index.empty()&&save&&path!=custom&&!path.starts_with(online)){
                 utility::tell(L"No usable icons found. Check the folder or refresh the download.");return;
             }
+            if(!name.empty())titles[path]=name;
             personal::pack=path;images=std::move(index);
             if(save)personal::io(true);
             invalidate();

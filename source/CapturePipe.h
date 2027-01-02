@@ -15,7 +15,8 @@ struct Session {
     Handle game;
     void enqueue(string command){
         lock_guard lock(guard);
-        if(todo.size()<6)todo.push_back(command);
+        if(command.starts_with("MIX ")&&!todo.empty()&&todo.back().starts_with("MIX ")){todo.back()=command;return;}
+        if(todo.size()<12)todo.push_back(command);
         else stop=true;
     }
     string take(){

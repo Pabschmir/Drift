@@ -1,8 +1,9 @@
 # Package only the allowlisted x64 payload. No signing, activation or installation.
+param([switch]$CaptureRefinement,[string]$ReviewDir='build/review-0115')
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $repo=Split-Path $PSScriptRoot
-$work=(Resolve-Path "$repo/build/review-0115").Path
+$work=(Resolve-Path "$repo/$ReviewDir").Path
 $bin="$work/candidate"
 foreach($exe in 'Drift.exe','DriftCapture.exe'){
     $bytes=[IO.File]::ReadAllBytes("$bin/$exe")
@@ -13,9 +14,12 @@ foreach($exe in 'Drift.exe','DriftCapture.exe'){
 }
 $version=(Get-Item "$bin/Drift.exe").VersionInfo.ProductVersion
 $archive="$work/Drift-$version-Personal-x64.zip"
+if($CaptureRefinement){$archive="$work/Drift-Capture-Refinement-x64.zip"}
+if($CaptureRefinement -and $ReviewDir -eq 'build/live-review'){$archive="$work/Drift-Capture-Live-Review-x64.zip"}
 if(Test-Path $archive){throw 'Existing review candidate. Verify its origin before replacing it.'}
 if((Get-FileHash "$bin/DriftCapture.exe").Hash -ne (Get-FileHash "$repo/build/capture/x64/DriftCapture.exe").Hash){throw 'Helper mismatch'}
 $files=[ordered]@{'Drift.exe'="$bin/Drift.exe";'DriftCapture.exe'="$bin/DriftCapture.exe";'Capture-notices.zip'="$bin/Capture-notices.zip";'WebView2Loader.dll'="$bin/WebView2Loader.dll";'WebView2-LICENSE.txt'="$repo/WebView2-LICENSE.txt";'READ-ME.md'="$repo/docs/Personal-review-0115.md"}
+if($CaptureRefinement){$files['READ-ME.md']="$repo/docs/Capture-Review-Guide.md"}
 & "$PSScriptRoot/Check-Integration.ps1" "$bin/Drift.exe"
 $z=[IO.Compression.ZipFile]::Open($archive,'Create')
 try{

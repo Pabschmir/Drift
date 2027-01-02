@@ -2,6 +2,10 @@
 
 The native Windows host is in ../source. Capture.h owns Settings and session state, CapturePanel.h draws the flyout and CapturePipe.h owns the worker's private child and pipe handles. DriftCapture.exe is an optional sibling of Drift.exe. Running the helper alone cannot opt a user into capture. See [the protocol](PROTOCOL.md), [Crust provenance](UPSTREAM.md) and [licenses](notices/DEPENDENCIES.md).
 
+## Refinement review
+
+See [the latest game replay and border review](../docs/Capture-Live-Review.md) and [prior measurements](../docs/Capture-Refinement.md). The matched pair adds source-specific automatic replay, opt-in audio checks and live input commands. The defaults are manual activation and no microphone. The helper has no desktop fallback for a window. Pair the binaries from this build whenever testing changes to the protocol.
+
 ## Rebuild from the repository root
 
 Use PowerShell 7, the existing Drift compiler toolchain and Rust with the matching targets. The helper has its own locked cargo package. The ordinary standalone host build can run without a helper. Both installer payloads require the helper and notices from build/capture. Leave the shipping names intact. The authenticated launch contract checks the parent path ending in Drift.exe.
@@ -27,6 +31,7 @@ From an empty scratch directory run the Python programs in capture/tests using a
 | Program | Arguments after the script |
 | --- | --- |
 | lifecycle.py | DriftCapture.exe |
+| game_exit.py | DriftCapture.exe and DecodePattern.exe. Checks memory and disk buffers, post-exit save, expiry, restart, manual finalization and GPU/process counters |
 | verify_pattern.py | DriftCapture.exe, DecodePattern.exe, either 1080p30 or 1440p60, and an optional run time of 10–60 seconds |
 | bench.py | DriftCapture.exe, ffmpeg.exe, ffprobe.exe and optionally a separately built control helper |
 | repeat.py, soak.py | DriftCapture.exe, ffmpeg.exe, ffprobe.exe |
@@ -49,3 +54,11 @@ try {
 ```
 
 The reviewer should retain generated measurements, never user content or installer credentials. A successful synthetic run does not validate WGC display access, microphone permission, a real game, runtime registration or driver behavior on other adapters.
+
+## Generated window lifecycle
+
+Run the following only in an interactive test session. It creates a temporary test host named Drift.exe inside a fresh fixture directory. The host draws its own nonactivating animation and asks the paired helper to capture only that window. It never requests a display item, cursor, system audio, microphone or border exemption. It exercises a mismatched owner, closing the generated source, resizing it and restarting on the last connected display. A one-display system runs both successful trials on that display. Use a new output directory for each run.
+
+```powershell
+./capture/tests/Test-WindowReplay.ps1 -Toolchain ./Drift-build -Helper build/live-review/verified/DriftCapture.exe -Decoder build/bench/DecodePattern.exe
+```

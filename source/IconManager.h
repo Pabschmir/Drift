@@ -35,21 +35,30 @@ bool approved(const Str& file,const Str& pack){
 }
 bool blocked(){return health::safe||health::blockLookups.load();}
 void repaint(){if(!closing&&preferencesWindow::visible())drawPanel();}
-void interval(UINT ms){if(!test&&!closing)SetTimer(bar,timer,ms,nullptr);}
+bool manual=false;
+bool consent(){return approved(settings,choice);}
+}
+#include "IconDiscovery.h"
+#include "IconPreview.h"
+namespace iconManager {
+bool remote(){return staging?candidate==choice:active();}
+void interval(UINT ms){
+    if(test||closing)return;
+    if(ms)SetTimer(bar,timer,ms,nullptr);else KillTimer(bar,timer);
+}
 void cancel(){
     ++epoch;pendingApproval=false;scanning=false;
-    if(job)job->auth.cancelled=true;
+    if(job){job->auth.cancelled=true;job.reset();}
+    manual=false;stopPreview();
+    interval(enabled?15000:0);
 }
 void shutdown(){cancel();KillTimer(bar,timer);}
 bool permission(bool on){
-    if(!WritePrivateProfileStringW(L"Personalisation",L"MacIconsAutoV1",on?L"1":L"0",settings.c_str())){
-        utility::tell(L"Drift could not save the matching preference.");return false;
-    }
-    enabled=on;if(!job)interval(enabled?15000:3600000);return true;
+    if(WritePrivateProfileStringW(L"Personalisation",L"MacIconsAutoV1",on?L"1":L"0",settings.c_str()))return true;
+    utility::tell(L"Drift could not save the matching preference.");return false;
 }
 void select(const Str& path){
-    if(!permission(false))return;
-    cancel();status=L"Off";results.clear();
+    enabled=false;cancel();status=L"Off";results.clear();
     packs::load(path,true);
 }
 vector<Str> pinsNow(){
@@ -63,12 +72,14 @@ vector<Str> pinsNow(){
     for(auto& [key,p]:outputs::profiles)
         if(p.enabled&&p.mode==outputs::Independent)collect(p.layout.shortcuts,p.layout.groups);
     for(auto& a:launcher::pinned)if(!a.folder)out.push_back(a.target);
+    for(auto& item:items)if(item.kind==APP&&item.hwnd)out.push_back(item.path);
     return out;
 }
 void submit(bool update){
-    if(job||closing||!enabled||!active()||blocked()||list.names.empty())return;
+    if(job||closing||!remote()||!consent()||blocked()||list.names.empty())return;
     auto task=make_shared<lib::Task>();
     task->names=list.names;task->priority=list.priority;task->automatic=true;task->update=update;
+    if(staging&&task->names.size()>6)task->names.resize(6);
     task->blocked=[](){return health::blockLookups.load();};
     job=task;status=L"Connecting…";results.clear();interval(300);
     background([task]{
@@ -87,51 +98,28 @@ void scan(bool update=false,bool ask=false,bool catalog=true){
     auto snapshot=pinsNow();previousPins=snapshot;
     auto prior=list.names;
     scanning=true;pendingApproval=ask;status=L"Checking apps…";
-    if(catalog)nextScan=GetTickCount64()+10*60000;
-    background([to=bar,version=epoch,snapshot,prior,cache=installed,catalog,update,ask]()mutable{
-        Inventory next;Result saved=Result::locked;
+    if(catalog)nextScan=GetTickCount64()+30*60000;
+    auto provider=remote();
+    background([to=bar,version=epoch,snapshot,prior,cache=installed,catalog,update,ask,provider]()mutable{
+        Inventory next;Result saved=Result::missing;
         try{
-            saved=iconAccount::state();
-            // Use the Windows AppsFolder display name, never a customized Start label,
-            // window title, shortcut argument, local document or nested path.
-            if(catalog){
-                vector<App> data;
-                for(auto& a:launcher::catalog(true)){
-                    Str target=launcher::pinTarget(a);
-                    if(a.folder||target.empty()||!iconAccount::safeName(a.name))continue;
-                    data.push_back({a.name,lib::fold(dockKey(target))});
-                }
-                if(!data.empty())cache=std::move(data);
-            }
-            map<Str,Str> registered;
-            for(auto& a:cache)registered[a.id]=a.name;
-            for(auto& path:snapshot){
-                if(path.empty()||path.starts_with(L"drift:")||PathIsUNCW(path.c_str()))continue;
-                Str id=lib::fold(dockKey(path));
-                if(id.ends_with(L".lnk")&&!PathIsNetworkPathW(path.c_str()))id=lib::fold(readShortcutKey(path));
-                if(registered.contains(id))next.add(registered.at(id),id);
-                else if((id.ends_with(L".exe")&&id.size()>3&&id[1]==L':'&&!PathIsNetworkPathW(id.c_str()))||
-                    packageTarget(dockKey(id))||id==L"windows:notepad"){
-                    auto name=id==L"windows:notepad"?Str(L"Notepad"):dockName(id);
-                    next.add(name,id);
-                }
-            }
-            next.priority=next.names.size();
-            for(auto& a:cache)next.add(a.name,a.id);
+            if(provider)saved=iconAccount::state();
+            discover(next,cache,snapshot,catalog);
         }catch(...){}
         post(to,[version,prior,cache=std::move(cache),next=std::move(next),saved,update,ask]()mutable{
             if(closing||version!=epoch)return;
             scanning=false;account=saved;installed=std::move(cache);
             list=std::move(next);packs::labels=list.labels;
-            if(ask){
-                status=L"Review app names";expanded=true;
-            }else if(enabled&&active()){
-                if(blocked())status=L"Offline";
-                else if(saved!=Result::valid)status=iconAccount::message(saved);
-                else if(list.names.empty())status=L"No eligible apps";
-                else if(update||prior!=list.names||GetTickCount64()>=nextRetry)submit(update);
-                else status=account==Result::denied?iconAccount::message(account):L"Connected";
-            }else status=iconAccount::message(account);
+            if(list.names.empty()){status=L"No eligible applications";pendingApproval=false;}
+            else if(!remote()){preview(staging?candidate:personal::pack);}
+            else if(ask){status=L"Review app names";expanded=true;}
+            else if(blocked()||saved!=Result::valid){
+                status=blocked()?L"Offline":iconAccount::message(saved);
+                preview(staging?candidate:personal::pack);
+            }else if(staging||enabled){
+                if(update||staging||prior!=list.names||GetTickCount64()>=nextRetry)submit(update);
+                else if(expanded)preview(personal::pack);
+            }else preview(personal::pack);
             repaint();
         });
     });
@@ -140,24 +128,26 @@ void scan(bool update=false,bool ask=false,bool catalog=true){
 void tick(){
     if(closing||test||health::safe)return;
     if(job){
+        if(manual)return;
         auto r=job->auth.result.load();
         if(r==Result::pending){
             status=job->auth.cancelled?L"Stopping…":to_wstring(job->done)+L" / "+to_wstring(job->names.size())+L" apps";
             repaint();return;
         }
-        if(!job->auth.cancelled&&enabled&&active()){
+        if(!job->auth.cancelled&&remote()){
             status=iconAccount::message(r);
             results=to_wstring(job->matched)+L" matched · "+to_wstring(job->missing)+L" missing";
             if(r==Result::missing||r==Result::locked||r==Result::denied)account=r;
             if(r==Result::quota)status=L"Limited · "+to_wstring(job->matched)+L" matched";
             if(r==Result::failed&&job->matched)status=L"Partial · "+to_wstring(job->matched)+L" matched";
-            if(r==Result::denied){permission(false);results.clear();}
+            if(r==Result::denied){enabled=false;permission(false);results.clear();}
             nextRetry=GetTickCount64()+(r==Result::valid?6*3600000ULL:r==Result::quota||r==Result::denied?86400000ULL:900000ULL);
-            if(job->changed||job->downloads||r==Result::valid)packs::load(personal::pack);
+            if(!staging&&(job->changed||job->downloads||r==Result::valid))packs::load(personal::pack);
+            if(staging||expanded)preview(staging?candidate:personal::pack);
         }
-        job.reset();interval(enabled?15000:3600000);repaint();return;
+        job.reset();interval(enabled?15000:0);repaint();return;
     }
-    if(scanning||inMenu)return;
+    if(scanning||inMenu||!enabled||!active()||staging)return;
     static ULONGLONG cleanup=0;auto now=GetTickCount64();
     if(now>=cleanup){
         cleanup=now+3600000;
@@ -179,72 +169,57 @@ void tick(){
 void start(){
     if(test||health::safe)return;
     enabled=approved(settings,personal::pack);
-    interval(enabled?15000:3600000);
-    if(enabled)scan();
-    else background([to=bar,version=epoch]{
-        Result saved=iconAccount::state();
-        post(to,[saved,version]{if(!closing&&epoch==version&&!enabled&&!scanning){account=saved;status=iconAccount::message(saved);repaint();}});
-    });
+    if(enabled){interval(15000);scan();}
 }
 void connect(){
     inMenu=true;iconAccount::open(preferencesWindow::window,health::blockLookups);inMenu=false;
     account=iconAccount::state();status=iconAccount::message(account);
-    if(account==Result::missing){permission(false);cancel();}
+    if(account==Result::missing){enabled=false;permission(false);cancel();}
 }
-void chooseProvider(){
-    expanded=true;
-    if(job||scanning)return;
-    account=iconAccount::state();
-    if(account==Result::missing&&!blocked())connect();
-    if(account!=Result::valid||blocked()){
-        status=blocked()?L"Offline":iconAccount::message(account);
-        if(!active()&&blocked())packs::load(choice,true);
-        repaint();return;
+void stage(const Str& path){
+    cancel();expanded=true;staging=true;candidate=path;results.clear();
+    if(path==choice){
+        account=iconAccount::state();
+        if(account==Result::missing&&!blocked())connect();
+        if(!staging){status=L"Connect to match icons";repaint();return;}
     }
-    if(enabled&&active())scan(false,false);
-    else scan(false,true);
+    scan(false,path==choice&&!consent()&&!blocked()&&account==Result::valid);
 }
 void approve(){
     if(!pendingApproval||scanning||list.names.empty()||blocked())return;
-    // Names and the rolling search cap are visible in the native Settings group.
-    const vector<Str> options{L"Cancel matching",L"Review app names",L"Allow current and future apps"};
-    int result=choose(options,options[0]);
+    auto result=choose({L"Allow current and future apps",L"Review app names",L"Cancel"},L"Cancel");
     if(result==1){choose(list.names,L"");return;}
-    if(result==0){pendingApproval=false;status=L"Automatic off";return;}
-    if(result!=2||closing||!pendingApproval||blocked()||!permission(true))return;
+    if(result!=0||closing||!pendingApproval||blocked()||!permission(true))return;
     pendingApproval=false;nextRetry=0;
-    personal::pack=choice;personal::io(true);packs::load(choice);submit(false);repaint();
+    submit(false);repaint();
+}
+void apply(){
+    if(!staging||!ready||job||preparing||pendingApproval)return;
+    Str path=candidate;
+    if(packs::kind(path)==packs::Kind::Local){
+        auto base=lib::root();auto pref=packs::preferences(base);
+        erase(pref.folders,path);pref.folders.insert(pref.folders.begin(),path);
+        if(pref.folders.size()>32)pref.folders.resize(32);
+        packs::remember(base,pref);
+    }
+    enabled=false;cancel();packs::load(path,true);
+    if(path==choice){
+        personal::pack=path;personal::io(true);
+        enabled=consent();interval(enabled?15000:0);
+        if(enabled&&account==Result::valid&&!blocked())submit(false);
+        else preview(path);
+    }else preview(path);
 }
 void localFolder(){
-    BROWSEINFOW b{};b.hwndOwner=preferencesWindow::window;b.lpszTitle=L"Local PNG or ICO files named after apps, e.g. explorer.png";b.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE|BIF_EDITBOX;
+    BROWSEINFOW b{};b.hwndOwner=preferencesWindow::window;b.lpszTitle=L"Choose a Drift pack or a folder of PNG or ICO icons";b.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE|BIF_EDITBOX;
     inMenu=true;auto pid=SHBrowseForFolderW(&b);inMenu=false;
     if(pid){wchar_t dir[MAX_PATH]{};bool ok=SHGetPathFromIDListW(pid,dir);CoTaskMemFree(pid);
-        if(ok&&!PathIsUNCW(dir)&&!PathIsNetworkPathW(dir))select(dir);
+        if(ok&&!PathIsUNCW(dir)&&!PathIsNetworkPathW(dir))stage(dir);
         else utility::tell(L"Choose a local folder.");}
 }
-void customize(){
-    if(list.apps.empty()){scan(false,pendingApproval);return;}
-    vector<Str> labels;auto apps=list.apps;
-    for(auto& a:apps)labels.push_back(a.name);
-    int i=choose(labels,L"");if(i<0)return;
-    int act=choose({L"Choose PNG or ICO…",L"Reset to pack icon"},L"");if(act<0)return;
-    Str path;
-    if(!act){
-        path=chooseFile(L"Choose a local icon",L"Icon\0*.png;*.ico\0\0");
-        if(path.empty())return;
-        if(!packs::localFile(path)||!readStartArt(path,256)){utility::tell(L"Choose a valid local PNG or ICO up to 4 MB.");return;}
-    }
-    auto a=apps[i];auto base=lib::root();auto prefs=packs::preferences(base);
-    vector<Str> keys{a.id};
-    if(count_if(apps.begin(),apps.end(),[&](auto& b){return lib::alias(b.name)==lib::alias(a.name);})==1)
-        keys.push_back(L"name:"+lib::alias(a.name));
-    for(auto& k:keys)if(act)prefs.overrides.erase(k);else prefs.overrides[k]=path;
-    if(prefs.overrides.size()>256){utility::tell(L"Reset an override before adding another.");return;}
-    packs::remember(base,prefs);
-    auto pack=personal::pack.empty()?packs::custom:personal::pack;
-    if(pack==packs::custom&&prefs.overrides.empty())pack.clear();
-    packs::load(pack,true);
 }
+#include "IconEditor.h"
+namespace iconManager {
 void credits(){
     auto base=lib::root();
     auto pack=lib::load(base/L"pack.json",time(nullptr));
@@ -258,30 +233,37 @@ void action(int id){
     if(test||health::safe){if(!test)utility::tell(L"Icon libraries are disabled in safe mode.");return;}
     try{
         if(id==561){
-            vector<Str> choices{L"macOSicons",L"Import local pack…",L"Use system icons"};
-            if(!personal::pack.empty())choices.push_back(L"Reload local cache");
-            int i=choose(choices,active()?choices[0]:personal::pack.empty()?choices[2]:L"");
-            if(i==0)chooseProvider();
-            if(i==1)localFolder();
-            if(i==2)select({});
-            if(i==3)packs::load(personal::pack,true);
+            auto prefs=packs::preferences(lib::root());
+            vector<Str> choices{L"System icons",L"macOS Icons",L"Import local pack…"};
+            auto paths=prefs.folders;
+            if(packs::kind(personal::pack)==packs::Kind::Local&&find(paths.begin(),paths.end(),personal::pack)==paths.end())paths.push_back(personal::pack);
+            for(auto& path:paths)choices.push_back(packs::title(path));
+            int i=choose(choices,packs::title(personal::pack));
+            if(i==0)stage({});else if(i==1)stage(choice);else if(i==2)localFolder();else if(i>=3)stage(paths.at(i-3));
         }else if(id==Provider){
-            if(job){cancel();permission(false);status=L"Stopped";}
-            else if(!expanded&&!active())chooseProvider();
-            else {expanded=!expanded;if(expanded&&!scanning&&list.apps.empty())scan(false,pendingApproval);}
+            if(job&&staging){cancel();status=L"Preview cancelled";}
+            else if(job){cancel();enabled=false;interval(0);if(active())permission(false);status=L"Stopped";}
+            else if(staging){cancel();if(enabled)scan();}
+            else if(!expanded){
+                expanded=true;
+                scan();
+            }else expanded=false;
         }else if(id==Account&&!job){
-            connect();if(account==Result::valid){if(!enabled)chooseProvider();else scan();}
+            connect();if(account==Result::valid){if(!enabled)stage(choice);else scan();}
         }else if(id==Auto){
-            if(enabled||pendingApproval){cancel();permission(false);status=L"Automatic off";}
-            else chooseProvider();
-        }else if(id==Names){
-            if(list.names.empty()){scan(false,pendingApproval);return;}
-            auto names=list.names;choose(names,L"");
-        }else if(id==Approve)approve();
-        else if(id==Refresh&&!job){if(enabled)scan(true,false);else chooseProvider();}
-        else if(id==Manual)customize();
+            if(enabled||pendingApproval){enabled=false;cancel();permission(false);status=L"Automatic off";}
+            else stage(choice);
+        }else if(id==Names){auto names=list.names;choose(names,L"");}
+        else if(id==Approve)approve();
+        else if(id==Refresh&&!job){
+            if(enabled)scan(true,false);
+            else if(active())stage(choice);
+            else {packs::load(personal::pack);scan();}
+        }else if(id==Manual)customize();
         else if(id==System)select({});
         else if(id==Credits)credits();
+        else if(id==Apply)apply();
+        else if(id==Preview)showSamples();
     }catch(...){utility::tell(L"Could not read or save the icon library.");}
     repaint();
 }

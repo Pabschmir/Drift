@@ -61,7 +61,7 @@ void inboxUI(Paint& p){
     for(int i=0;i<noticeRows();i++){
         auto& a=visible[i+scrollNotices];int y=85+i*86;
         p.box(14,y,316,79,12,0x3A3A3C,.59f);
-        if(!paintLogo(p,a.logo,25,y+6,24)){
+        if(!paintLogo(p,packs::lookup(a.source,a.app,a.logo),25,y+6,24)){
             auto match=find_if(items.begin(),items.end(),[&](auto& app){return !app.path.empty()&&lower(app.name)==lower(a.app);});
             if(match!=items.end())icon(p,match->path,25,y+6,24);
             else p.glyph(0xECAA,37,y+18,18,accent);

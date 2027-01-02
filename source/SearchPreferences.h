@@ -8,7 +8,7 @@ constexpr PCWSTR names[]={L"Applications",L"Windows Settings",L"Control Panel",L
 constexpr PCWSTR labels[]={L"Prioritize applications",L"Show Windows settings",L"Show Control Panel",L"Show Drift settings",L"Show folders",L"Show files",L"Show web suggestions"};
 enum Option { Priority, Modern, Panel, Internal, Dirs, Items, Suggestions, Options };
 constexpr int first=4640,customize=first+1+Options,slot=customize+1;
-bool customizing=false;
+
 struct Config {
     int category=All;
     array<bool,Options> enabled{true,true,true,true,true,true,false};
