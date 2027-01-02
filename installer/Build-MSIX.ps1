@@ -15,8 +15,8 @@ foreach($cpu in 'x64','arm64'){
     $stage=New-Item -ItemType Directory -Path "$work/$cpu"
     $exe="Drift-$cpu.exe"
     $version=(Get-Item $exe).VersionInfo.FileVersion
-    if($version -ne '0.11.5.0'){throw "Unexpected version for $cpu"}
-    $manifest=(Get-Content installer/AppxManifest.xml -Raw).Replace('ARCHITECTURE',$cpu).Replace('0.11.5.0',$version)
+    if($version -ne '0.11.6.0'){throw "Unexpected version for $cpu"}
+    $manifest=(Get-Content installer/AppxManifest.xml -Raw).Replace('ARCHITECTURE',$cpu).Replace('0.11.6.0',$version)
     [IO.File]::WriteAllText("$stage/AppxManifest.xml",$manifest)
     Copy-Item $exe "$stage/Drift.exe"
     Copy-Item "build/capture/$cpu/DriftCapture.exe","build/capture/$cpu/Capture-notices.zip" -Destination $stage.FullName

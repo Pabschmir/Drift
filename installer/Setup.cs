@@ -8,12 +8,11 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
 [assembly: AssemblyTitle("Drift Setup")]
-[assembly: AssemblyInformationalVersion("1.0 Preview")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyInformationalVersion("0.11.6")]
+[assembly: AssemblyVersion("0.11.6.0")]
 class Setup {
-    // Personal preview. Preserve the registered identity and consent across file rollback.
-    const string IdentityVersion="0.11.5";
-    const string Display="1.0 Preview";
+    const string Version="0.11.6";
+    const string Display="0.11.6";
     const string AppId=@"shell:AppsFolder\Drift.Desktop_sdwnykv89he3t!Drift";
     const string Uninstall=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DriftDesktop";
     static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Drift");
@@ -47,7 +46,7 @@ class Setup {
             }
             $app=Get-AppxPackage -Name Drift.Desktop | Where-Object { $_.InstallLocation -eq $root }
             " + (remove ? @"if($app){Remove-AppxPackage -Package $app.PackageFullName -PreserveApplicationData}" :
-            @"if(!$app -or $app.Version -ne [version]'"+IdentityVersion+@".0'){
+            @"if(!$app -or $app.Version -ne [version]'"+Version+@".0'){
                 Add-AppxPackage -Register (Join-Path $root 'AppxManifest.xml')
             }
             $app=Get-AppxPackage -Name Drift.Desktop | Where-Object { $_.InstallLocation -eq $root }
@@ -202,11 +201,11 @@ class Setup {
         Directory.CreateDirectory(Target("Quick Notes"));
         File.WriteAllText(Target(@"Quick Notes\9.json"),"{\"title\":\"preserve\"}");
         File.WriteAllText(Target("Drift-notes.txt"),"legacy");
-        foreach(string arch in new[]{"x64"}){
+        foreach(string arch in new[]{"arm64","x64"}){
             Install(arch,true);Install(arch,true);
             var xml=new System.Xml.XmlDocument();xml.Load(Target("AppxManifest.xml"));
             var identity=xml.SelectSingleNode("//*[local-name()='Identity']");
-            if(identity.Attributes["ProcessorArchitecture"].Value!=arch||identity.Attributes["Version"].Value!=IdentityVersion+".0"||
+            if(identity.Attributes["ProcessorArchitecture"].Value!=arch||identity.Attributes["Version"].Value!=Version+".0"||
                xml.SelectSingleNode("//*[local-name()='Capability' and @Name='userNotificationListener']")==null||
                !DeclaresLogin(xml))
                 throw new Exception("Invalid Windows identity");
@@ -279,8 +278,7 @@ class Setup {
             if(!automatic&&!preview&&MessageBox.Show(text,"Drift Setup",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;
             if(remove){Remove();return 0;}
             string cpu=Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432")??Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE");
-            if(!String.Equals(cpu,"AMD64",StringComparison.OrdinalIgnoreCase))throw new Exception("This personal preview requires x64 Windows.");
-            string arch="x64";
+            string arch=String.Equals(cpu,"ARM64",StringComparison.OrdinalIgnoreCase)?"arm64":"x64";
             if(preview){PreviewUpdate(args[1],arch);return 0;}
             Identity(false,true);
             Install(arch,false);

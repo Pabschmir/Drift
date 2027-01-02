@@ -1,6 +1,6 @@
 # Drift quick guide
 
-**0.11.5** adds [Instant Replay](#drift-capture) and a [searchable widget library](#widgets-and-appearance). [Release notes and rollback](docs/Release-0.11.5.md)
+**0.11.6** groups Settings into tabs and lets you reorder search results by category. [Release notes and rollback](docs/Release-0.11.6.md)
 
 ## Desktop controls
 

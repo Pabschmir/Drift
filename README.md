@@ -4,17 +4,13 @@
 
 <h1 align="center">Drift</h1>
 
-> **1.0 Preview · testing branch**
->
-> This source snapshot includes the fixed Settings sidebar, tabbed preferences, search result ordering, icon packs, Capture refinements and runtime fixes. Existing download links below point to the stable release. The classic preview keeps the 0.11.5 registration identity. Live provider matching, gaming performance and ARM64 execution still need validation.
-
 <p align="center">
   A customizable desktop bar, app dock and launcher for Windows 11.<br>
   Keep your apps, music and widgets close across multiple displays.
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.11.5">Download 0.11.5</a></strong>
+  <strong><a href="https://github.com/Pabschmir/Drift/releases/tag/v0.11.6">Download 0.11.6</a></strong>
   &nbsp; · &nbsp; <a href="INSTALL.md">Installation</a>
   &nbsp; · &nbsp; <a href="docs/Gallery.md">Screenshots</a>
   &nbsp; · &nbsp; <a href="Quick-guide.md">Quick guide</a>
@@ -23,11 +19,19 @@
 
 ![Drift bar layouts, glass Control Center, lyrics, weather, timer and dock with open app labels](docs/images/islands.png)
 
-<p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Stable 0.11.5 &nbsp; · &nbsp; Screenshots use sample data</sub></p>
+<p align="center"><sub>Windows 11 &nbsp; · &nbsp; x64 and ARM64 &nbsp; · &nbsp; Stable 0.11.6 &nbsp; · &nbsp; Screenshots use sample data</sub></p>
 
-## What’s new in 0.11.5
+## What’s new in 0.11.6
 
-[Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.11.5) · [Checks and rollback](docs/Release-0.11.5.md)
+[Release notes](https://github.com/Pabschmir/Drift/releases/tag/v0.11.6) · [Checks and rollback](docs/Release-0.11.6.md)
+
+Open **Settings → Updates → Check for updates** and confirm the update. Finish any recordings first.
+
+- Settings keeps the sidebar visible as you move between pages. Related options are grouped in tabs.
+- In Start & search, use Result order to move apps, files and other categories up or down.
+- This release also refines icon packs, Capture controls and widget placement.
+
+## Capture and widgets
 
 **Save the last few seconds** with [Drift Capture](Quick-guide.md#drift-capture). Type `>capture` in Start, turn on Instant Replay and confirm the display. When you see **Ready**, select **Save clip** or press **Ctrl+Alt+F10**. You can also start a manual recording. Capture starts off and microphone access requires separate consent.
 
@@ -43,8 +47,8 @@ Choose one installer for Windows 11. Both include x64 and ARM64.
 
 | I want to… | Download | First step |
 | --- | --- | --- |
-| Install Drift for my Windows account | [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.11.5/Drift-Setup.exe) | [Check the file](INSTALL.md#check-a-download), run Setup and open Drift from Start. Notification registration may be limited. |
-| Sync Windows notifications using MSIX | [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.11.5/Drift.msixbundle) | Follow the [certificate and installation guide](INSTALL.md#msix-with-notification-support) first. This self-signed package requires administrator access to establish trust. |
+| Install Drift for my Windows account | [Drift-Setup.exe](https://github.com/Pabschmir/Drift/releases/download/v0.11.6/Drift-Setup.exe) | [Check the file](INSTALL.md#check-a-download), run Setup and open Drift from Start. Notification registration may be limited. |
+| Sync Windows notifications using MSIX | [Drift.msixbundle](https://github.com/Pabschmir/Drift/releases/download/v0.11.6/Drift.msixbundle) | Follow the [certificate and installation guide](INSTALL.md#msix-with-notification-support) first. This self-signed package requires administrator access to establish trust. |
 
 **Already installed?** Save your previous installer and data before upgrading. From 0.9.10 onward use **Settings → Updates → Check for updates**. For earlier versions, portable copies or a change of installer, follow the [upgrade steps](INSTALL.md#update-drift).
 
@@ -167,7 +171,7 @@ Drag the Settings header to move the window or any edge to resize it. Under **De
 | **Crosshair** | Toggle with **>xhair**. Open **>xhair setting** to choose a shape or local image and adjust position, color, size and opacity. The overlay starts off each session. |
 | **Screenshots** | Choose Snipping Tool, ShareX region capture or a local app under **Quick tools → Screenshot app**. |
 | **Mini player** | The second monitor has compact playback controls. Click the current track for album art, playback controls and player volume. Seeking, shuffle and repeat depend on the player. |
-| **Clocks & calendar** | Display up to three time zones, read events from a local `.ics` file and highlight Indonesian public holidays and joint leave dates. New Google sign-ins are unavailable in 0.11.5. iCloud is experimental and has only been tested offline. See [calendar limits](docs/Release-0.11.5.md#calendar). |
+| **Clocks & calendar** | Display up to three time zones, read events from a local `.ics` file and highlight Indonesian public holidays and joint leave dates. New Google sign-ins are unavailable in 0.11.6. iCloud is experimental and has only been tested offline. See [calendar limits](docs/Release-0.11.6.md#calendar). |
 | **System widgets** | Track CPU, GPU, RAM, disk usage and network speed. See local weather and wireless device battery levels. |
 | **Screen recording** | Save replays or record a display with Drift Capture. The separate OBS integration remains available. |
 

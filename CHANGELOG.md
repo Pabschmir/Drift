@@ -1,5 +1,11 @@
 # Drift changes
 
+## [0.11.6](https://github.com/Pabschmir/Drift/releases/tag/v0.11.6)
+
+- Settings keeps the sidebar visible as you move between pages. Related options are grouped in tabs.
+- In Start & search, use Result order to move apps, files and other categories up or down.
+- This release also refines icon packs, Capture controls and widget placement.
+
 ## [0.11.5](https://github.com/Pabschmir/Drift/releases/tag/v0.11.5)
 
 - Added optional Instant Replay, manual recording and a Capture widget with shared controls, a separate microphone choice and visible recording status.
